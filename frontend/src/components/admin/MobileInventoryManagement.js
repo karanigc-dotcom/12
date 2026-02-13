@@ -101,11 +101,27 @@ const MobileInventoryManagement = () => {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'completed':
-        return <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-700">Completed</span>;
+        return <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-700">Verified</span>;
+      case 'review_needed':
+        return <span className="px-2 py-1 text-xs rounded-full bg-yellow-100 text-yellow-700">Review Needed</span>;
       case 'partial':
-        return <span className="px-2 py-1 text-xs rounded-full bg-yellow-100 text-yellow-700">In Progress</span>;
+        return <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-700">In Progress</span>;
       default:
         return <span className="px-2 py-1 text-xs rounded-full bg-gray-100 text-gray-700">Pending</span>;
+    }
+  };
+
+  const getVerificationBadge = (verification) => {
+    if (!verification) return null;
+    switch (verification.status) {
+      case 'verified':
+        return <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">{verification.confidence}% match</span>;
+      case 'review_needed':
+        return <span className="px-1.5 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">Review</span>;
+      case 'failed':
+        return <span className="px-1.5 py-0.5 text-xs rounded bg-red-100 text-red-700">Not Found</span>;
+      default:
+        return <span className="px-1.5 py-0.5 text-xs rounded bg-gray-100 text-gray-700">Error</span>;
     }
   };
 
