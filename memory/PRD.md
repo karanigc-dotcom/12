@@ -116,6 +116,13 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
   - Monthly (Last 30 Days) correct audit percentage
   - Breakdown: Verified, Needs Review, Failed, Total Audits
 
+## Deployment Optimizations (Feb 13, 2026)
+- [x] Added explicit `load_dotenv(override=False)` for Kubernetes
+- [x] JWT_SECRET now required with warning fallback
+- [x] Added pagination to all list endpoints (DEFAULT_PAGE_SIZE=100, MAX_PAGE_SIZE=500)
+- [x] Fixed duplicate function and unused variables
+- [x] Added pywebpush to requirements.txt
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
