@@ -257,7 +257,7 @@ const HeadDashboard = () => {
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center space-x-8">
               <div>
-                <h1 className="text-2xl font-bold text-primary">RetailFlow - Retail Head</h1>
+                <h1 className="text-2xl font-bold text-primary">VALUE PLUS - Retail Head</h1>
                 <p className="text-xs text-muted-foreground">{user?.email}</p>
               </div>
               <div className="hidden md:flex space-x-1">
