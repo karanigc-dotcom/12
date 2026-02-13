@@ -285,6 +285,36 @@ const DetailedAnalytics = () => {
         </Card>
       </div>
 
+      {/* Monthly Chart (30 days) */}
+      <Card data-testid="monthly-chart">
+        <CardHeader>
+          <CardTitle className="text-lg">30-Day Monthly Trend</CardTitle>
+          <CardDescription>Monthly submission overview with daily breakdown</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={analytics.monthlyChartData || []}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis 
+                dataKey="date" 
+                stroke="#64748B"
+                fontSize={10}
+                tickFormatter={(value) => new Date(value).toLocaleDateString('en-US', { day: 'numeric' })}
+                interval={2}
+              />
+              <YAxis stroke="#64748B" fontSize={12} />
+              <Tooltip 
+                contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' }}
+                labelFormatter={(value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+              />
+              <Legend />
+              <Bar dataKey="completed" fill="#10B981" name="Completed" radius={[2, 2, 0, 0]} />
+              <Bar dataKey="pending" fill="#F59E0B" name="Pending" radius={[2, 2, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
       {/* Store-wise Summary Table */}
       <Card data-testid="store-summary-card">
         <CardHeader>
