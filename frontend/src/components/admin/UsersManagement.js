@@ -116,7 +116,10 @@ const UsersManagement = () => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">User Management</h2>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={(isOpen) => {
+          setOpen(isOpen);
+          if (!isOpen) resetForm();
+        }}>
           <DialogTrigger asChild>
             <Button className="btn-primary" data-testid="create-user-button">
               <UserPlus className="w-4 h-4 mr-2" />
@@ -125,8 +128,10 @@ const UsersManagement = () => {
           </DialogTrigger>
           <DialogContent data-testid="create-user-dialog">
             <DialogHeader>
-              <DialogTitle>Create New User</DialogTitle>
-              <DialogDescription>Add a new store manager or retail head</DialogDescription>
+              <DialogTitle>{editMode ? 'Edit User' : 'Create New User'}</DialogTitle>
+              <DialogDescription>
+                {editMode ? 'Update user information' : 'Add a new store manager or retail head'}
+              </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div>
@@ -137,15 +142,16 @@ const UsersManagement = () => {
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="user@example.com"
                   data-testid="user-email-input"
+                  disabled={editMode}
                 />
               </div>
               <div>
-                <Label>Password</Label>
+                <Label>Password {editMode && '(leave empty to keep current)'}</Label>
                 <Input
                   type="password"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Enter password"
+                  placeholder={editMode ? 'Enter new password or leave empty' : 'Enter password'}
                   data-testid="user-password-input"
                 />
               </div>
@@ -179,7 +185,7 @@ const UsersManagement = () => {
                 </div>
               )}
               <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-user-button">
-                Create User
+                {editMode ? 'Update User' : 'Create User'}
               </Button>
             </div>
           </DialogContent>
