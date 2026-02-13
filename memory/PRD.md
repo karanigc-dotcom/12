@@ -104,7 +104,9 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - [x] Implemented browser push notifications
 - [x] **Implemented geo-fencing for store submissions**
 - [x] Admin can add lat/long to stores
-- [x] Managers must be within 100m to submit
+- [x] Bulk update coordinates feature
+- [x] **Mobile Inventory Audit system**
+- [x] **AI-powered serial number verification using OpenAI GPT-4o Vision**
 
 ## Future Enhancements
 - Native mobile app
