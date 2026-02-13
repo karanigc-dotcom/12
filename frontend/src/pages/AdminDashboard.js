@@ -47,6 +47,7 @@ const AdminDashboard = () => {
     { path: '/admin/users', label: 'Users', icon: Users },
     { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
     { path: '/admin/stores', label: 'Stores', icon: Store },
+    { path: '/admin/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
   ];
 
   return (
