@@ -42,6 +42,7 @@ const AdminDashboard = () => {
   const navItems = [
     { path: '/admin', label: 'Overview', icon: BarChart3 },
     { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
+    { path: '/admin/submissions', label: 'Submissions', icon: Image },
     { path: '/admin/users', label: 'Users', icon: Users },
     { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
     { path: '/admin/stores', label: 'Stores', icon: Store },
