@@ -1040,6 +1040,166 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
 
+@api_router.post('/admin/bulk-update-coordinates')
+async def bulk_update_coordinates(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk update coordinates for existing stores"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        # Expected columns: StoreId, Latitude, Longitude
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):  # Skip empty rows
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                store_id = str(row[0]).strip() if row[0] else None
+                latitude = float(row[1]) if row[1] else None
+                longitude = float(row[2]) if row[2] else None
+                
+                if not store_id:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': 'N/A',
+                        'error': 'StoreId is required'
+                    })
+                    continue
+                
+                if latitude is None or longitude is None:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': 'Both Latitude and Longitude are required'
+                    })
+                    continue
+                
+                # Validate coordinates
+                if not (-90 <= latitude <= 90):
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Invalid latitude: {latitude}. Must be between -90 and 90'
+                    })
+                    continue
+                
+                if not (-180 <= longitude <= 180):
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Invalid longitude: {longitude}. Must be between -180 and 180'
+                    })
+                    continue
+                
+                # Find and update store
+                result = await db.stores.update_one(
+                    {'storeId': store_id},
+                    {'$set': {'latitude': latitude, 'longitude': longitude}}
+                )
+                
+                if result.matched_count == 0:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Store with ID {store_id} not found'
+                    })
+                    continue
+                
+                results['success'].append({
+                    'row': row_idx,
+                    'storeId': store_id,
+                    'latitude': latitude,
+                    'longitude': longitude
+                })
+                
+            except ValueError as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': f'Invalid number format: {str(e)}'
+                })
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+@api_router.get('/admin/export-stores-for-coordinates')
+async def export_stores_for_coordinates(current_user: User = Depends(get_current_user)):
+    """Export existing stores to Excel for adding coordinates"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    stores = await db.stores.find({}, {'_id': 0}).to_list(1000)
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Store Coordinates'
+    
+    # Header styling
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['StoreId', 'Latitude', 'Longitude', 'StoreName (Reference)']
+    ws.append(headers)
+    
+    # Add existing stores with current coordinates (if any)
+    for store in stores:
+        ws.append([
+            store.get('storeId', ''),
+            store.get('latitude', ''),
+            store.get('longitude', ''),
+            store.get('name', '')
+        ])
+    
+    # Style headers
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    # Add note about reference column
+    ws.cell(row=1, column=4).comment = openpyxl.comments.Comment(
+        'This column is for reference only - it will not be updated', 'System'
+    )
+    
+    # Adjust column widths
+    ws.column_dimensions['A'].width = 15
+    ws.column_dimensions['B'].width = 15
+    ws.column_dimensions['C'].width = 15
+    ws.column_dimensions['D'].width = 25
+    
+    # Save to bytes
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename=stores_coordinates.xlsx'}
+    )
+
 @api_router.get('/admin/download-template/{template_type}')
 async def download_template(template_type: str, current_user: User = Depends(get_current_user)):
     if current_user.role != 'admin':
