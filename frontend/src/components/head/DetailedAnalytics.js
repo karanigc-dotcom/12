@@ -129,6 +129,62 @@ const DetailedAnalytics = () => {
         </div>
       </div>
 
+      {/* Advanced Filters */}
+      <Card data-testid="filters-card">
+        <CardHeader>
+          <CardTitle className="text-base">Advanced Filters</CardTitle>
+          <CardDescription>Filter analytics by date range and store</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+              <Label className="text-sm">Start Date</Label>
+              <Input
+                type="date"
+                value={filters.startDate}
+                onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
+                className="mt-1"
+                data-testid="filter-start-date"
+              />
+            </div>
+            <div>
+              <Label className="text-sm">End Date</Label>
+              <Input
+                type="date"
+                value={filters.endDate}
+                onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
+                className="mt-1"
+                data-testid="filter-end-date"
+              />
+            </div>
+            <div>
+              <Label className="text-sm">Store</Label>
+              <Select value={filters.storeId} onValueChange={(value) => setFilters({ ...filters, storeId: value })}>
+                <SelectTrigger className="mt-1" data-testid="filter-store-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Stores</SelectItem>
+                  {Object.entries(analytics.storeSummary).map(([storeId, data]) => (
+                    <SelectItem key={storeId} value={storeId}>
+                      {data.storeName} ({storeId})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end space-x-2">
+              <Button onClick={applyFilters} className="btn-primary" data-testid="apply-filters-button">
+                Apply
+              </Button>
+              <Button variant="outline" onClick={resetFilters} data-testid="reset-filters-button">
+                Reset
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card data-testid="on-time-card">
