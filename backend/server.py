@@ -1247,11 +1247,11 @@ async def get_vapid_public_key():
 @api_router.post('/push/subscribe')
 async def subscribe_push(subscription_data: dict, current_user: User = Depends(get_current_user)):
     """Subscribe a user to push notifications"""
+    subscription = subscription_data.get('subscription')
+    if not subscription:
+        raise HTTPException(status_code=400, detail='Subscription data required')
+    
     try:
-        subscription = subscription_data.get('subscription')
-        if not subscription:
-            raise HTTPException(status_code=400, detail='Subscription data required')
-        
         # Store or update subscription for this user
         await db.push_subscriptions.update_one(
             {'userId': current_user.id},
