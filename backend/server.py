@@ -1060,13 +1060,13 @@ async def download_template(template_type: str, current_user: User = Depends(get
         
     elif template_type == 'stores':
         ws.title = 'Stores Template'
-        headers = ['StoreId', 'Name', 'RetailHeadEmail']
+        headers = ['StoreId', 'Name', 'RetailHeadEmail', 'Latitude', 'Longitude']
         ws.append(headers)
         
-        # Example rows
-        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com'])
-        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com'])
-        ws.append(['STR003', 'Mall Store', 'head@retailflow.com'])
+        # Example rows with sample coordinates (Lucknow area)
+        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', 26.8467, 80.9462])
+        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 26.8500, 80.9500])
+        ws.append(['STR003', 'Mall Store', 'head@retailflow.com', 26.8550, 80.9550])
     
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
