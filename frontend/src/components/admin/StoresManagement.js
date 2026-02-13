@@ -166,14 +166,24 @@ const StoresManagement = () => {
                   <CardTitle className="text-base">{store.name}</CardTitle>
                   <CardDescription className="text-xs mt-1">ID: {store.storeId}</CardDescription>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDelete(store.id)}
-                  data-testid={`delete-store-${store.id}`}
-                >
-                  <Trash2 className="w-4 h-4 text-red-500" />
-                </Button>
+                <div className="flex space-x-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleEdit(store)}
+                    data-testid={`edit-store-${store.id}`}
+                  >
+                    <Edit className="w-4 h-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete(store.id)}
+                    data-testid={`delete-store-${store.id}`}
+                  >
+                    <Trash2 className="w-4 h-4 text-red-500" />
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
