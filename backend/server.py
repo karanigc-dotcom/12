@@ -606,18 +606,14 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     if current_user.role != 'head':
         raise HTTPException(status_code=403, detail='Retail head access required')
     
-    # Get date range
-    if period == 'daily':
-        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        end_date = start_date
-    else:
-        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    # Always get 30 days of data for monthly chart
+    end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     
     # Get all task templates
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
     
-    # Get all submissions for assigned stores
+    # Get all submissions for assigned stores (30 days)
     submissions = await db.submissions.find(
         {
             'storeId': {'$in': current_user.assignedStores or []},
@@ -671,17 +667,30 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
                 'pendingReviews': len([s for s in store_submissions if s.get('status') == 'pending'])
             }
     
-    # Daily chart data for last 7 days
-    chart_data = []
+    # Daily chart data (7 days)
+    daily_chart_data = []
     for i in range(7):
         date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
         day_submissions = [s for s in submissions if s['date'] == date]
         
-        chart_data.append({
+        daily_chart_data.append({
             'date': date,
             'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
             'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
             'onTime': len([s for s in day_submissions if s.get('status') == 'approved'])
+        })
+    
+    # Monthly chart data (30 days)
+    monthly_chart_data = []
+    for i in range(30):
+        date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        monthly_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'total': len(day_submissions)
         })
     
     return {
@@ -689,7 +698,8 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         'lateCount': late_count,
         'notSubmittedCount': not_submitted_count,
         'storeSummary': store_summary,
-        'chartData': chart_data,
+        'chartData': daily_chart_data,
+        'monthlyChartData': monthly_chart_data,
         'totalStores': len(current_user.assignedStores or []),
         'totalTasks': len(tasks)
     }
