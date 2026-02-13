@@ -19,6 +19,11 @@ const DetailedAnalytics = () => {
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [filters, setFilters] = useState({
+    startDate: '',
+    endDate: '',
+    storeId: 'all'
+  });
 
   useEffect(() => {
     fetchDetailedAnalytics();
