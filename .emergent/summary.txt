@@ -1,175 +1,1974 @@
-<analysis>original_problem_statement:
-The user wants to build a reporting app for store managers in a retail chain with approximately 100 managers.
+<analysis>**original_problem_statement:**
+The user wants to build a comprehensive reporting application for a retail chain named VALUE PLUS. The app needs to support three roles: Admin, Retail Head, and Store Manager.
 
 **PRODUCT REQUIREMENTS:**
--   **Store Manager Role**:
-    -   Must complete around 10 mandatory tasks daily.
-    -   Upload pictures for tasks that require them.
-    -   Receive a 30-minute reminder for tasks with a deadline.
-    -   Upload photos directly by using their mobile camera.
--   **Retail Head Role**:
-    -   Review submissions from store managers mapped to them.
-    -   Approve or reject submissions with comments.
-    -   Rate submissions on a scale of 1-5.
-    -   View daily and monthly analytics charts for on-time task completion.
-    -   Access detailed Excel reports.
--   **Admin Role**:
-    -   Create and manage store manager credentials (ID and password).
-    -   Define and modify the list of tasks for store managers.
-    -   Set a max limit of 3 pictures per task.
-    -   Map stores to their respective retail heads.
-    -   View a summary of which stores have completed tasks.
-    -   Access detailed Excel reports.
-    -   Ability to create multiple admin users.
-    -   Ability to edit user and store details.
-    -   Ability to bulk-create users and stores via Excel upload.
--   **General**:
-    -   The app should have a professional, corporate look.
-    -   The app should be branded with the company name VALUE PLUS and its logo.
-    -   Admin and Retail Heads should be able to see all photos submitted by store managers.
+*   **Store Manager Role**:
+    *   Complete daily mandatory tasks, including uploading photos directly from their mobile camera.
+    *   Receive browser push notifications as 30-minute reminders for tasks with deadlines.
+    *   Submissions must be made within 100 meters of the store's geo-tagged location (geo-fencing).
+    *   Perform a daily Mobile Audit task, which requires photographing 3 randomly selected mobile phones to verify their serial numbers.
+*   **Retail Head Role**:
+    *   Review, approve/reject, rate (1-5), and comment on submissions from their assigned store managers.
+    *   View daily and monthly analytics charts for task completion.
+    *   View a dedicated dashboard for Mobile Audit results, with items needing manual review highlighted.
+    *   Export detailed analytics to Excel.
+*   **Admin Role**:
+    *   Full CRUD capabilities for users, stores, and tasks.
+    *   Ability to create other admin users.
+    *   Map stores to Retail Heads.
+    *   Upload a daily stock sheet (Store Code, Model, Serial Number) to generate the Mobile Audit tasks.
+    *   Bulk upload/update users and stores (including geo-coordinates) via Excel.
+    *   View system-wide analytics and access detailed Excel reports.
+*   **General Features**:
+    *   Photos submitted by managers should be viewable by Admins and Retail Heads.
+    *   All submitted photos are automatically deleted from the system after 30 days.
+    *   AI-powered image verification to automatically check if the serial number in an uploaded audit photo matches the expected serial number.
 
 **User's preferred language**: English
 
 **what currently exists?**
-A full-stack application has been built with a React frontend and a FastAPI backend using a MongoDB database. The application supports three user roles: Admin, Retail Head, and Store Manager, each with a dedicated dashboard and functionalities as per the requirements. Key features include user authentication, task management, a complete submission-and-review workflow, analytics dashboards with charts and filters, Excel export functionality, deadline reminders, and bulk data upload capabilities. The application has been branded as VALUE PLUS.
+A full-stack application with a React frontend and a FastAPI backend using MongoDB. The application fully implements the three user roles with role-based access control and dedicated dashboards. All core features from the product requirements have been built, including task management, the complete submission-and-review workflow, analytics dashboards with charts, Excel exports, push notifications, geo-fencing, and the entire mobile audit system with AI-powered image verification.
 
 **Last working item**:
--   **Last item agent was working:** The user reported an error on the analytics page (Failed to load analytics). The agent identified that the backend API endpoint  was missing from , which caused a 404 error. The agent added the missing endpoint, restarted the backend, and verified through screenshots that both the Admin and Retail Head analytics pages now load correctly.
--   **Status**: USER VERIFICATION PENDING
--   **Agent Testing Done**: Y
--   **Which testing method agent to use?**: Manual confirmation from the user is needed first. The agent should ask the user to verify the fix. If the issue persists, use the frontend testing agent to debug the analytics page flow.
--   **User Testing Done**: N
+*   **Last item agent was working:** The user requested to add mobile audit analytics to both the Admin and Retail Head analytics pages. These analytics should show the weekly and monthly percentage of correct audits.
+*   **Status**: NOT STARTED
+*   **Agent Testing Done**: N/A
+*   **Which testing method agent to use?**: Both. The backend testing agent to verify the new data calculations in the analytics API endpoints, and the frontend testing agent to confirm the new statistics are displayed correctly on the UI.
+*   **User Testing Done**: N
 
 **All Pending/In progress Issue list**:
--   **Issue 1**: Analytics page was showing an error.
-    -   **Attempted fixes**: The agent identified a missing API endpoint () in  and added it. The agent then verified with screenshots that the analytics pages for both Admin and Retail Head roles are now loading data correctly.
-    -   **Next debug checklist**:
-        1.  Ask the user to confirm if the analytics page is working for them now.
-        2.  If the user still reports an error, check the browser console logs for any new frontend errors.
-        3.  Verify that the API endpoints ( and ) return the correct data structure using .
-        4.  Inspect the frontend components  and  to ensure they are parsing the API response correctly.
-    -   **Why fix this issue and what will be achieved with the fix?**: This is a critical feature for Admins and Retail Heads to monitor store performance. Fixing it will restore access to key data visualizations and reports.
-    -   **Status**: USER VERIFICATION PENDING
-    -   **Is recurring issue?**: N
-    -   **Should Test frontend/backend/both after fix?**: Both
-    -   **Blocked on other issue**: None
+*   None. All previously identified issues (analytics page error, serial number display truncation, and AI verification bug) have been resolved.
 
 **In progress Task List**:
--   None
+*   None.
 
 **Upcoming and Future Tasks**
--   **P1: Verify Excel Export Functionality**: The agent added backend routes and frontend buttons for exporting analytics to Excel. However, the end-to-end flow of clicking the button and downloading the file was not tested. This needs to be verified for both Admin and Retail Head roles.
--   **P2: Confirm Charting Requirements**: The user requested daily and monthly charts. The agent implemented a 7-day trend chart with a date range filter. The agent should confirm with the user if this implementation meets their monthly chart requirement or if a different visualization is needed.
+*   **P0: Add Mobile Audit Analytics to Dashboards**: Implement the last user request. This involves updating the backend analytics endpoints to calculate and return the percentage of correct mobile audits (weekly and monthly) and updating the frontend analytics components to display this new data for both Admins and Retail Heads.
+*   **P1: Create Admin Training Video Script**: The agent has already provided scripts for Store Managers and Retail Heads. A script for the Admin role, covering user/store management, task creation, and bulk uploads, should be created.
+*   **P2: Refactor the Backend**: The  file has grown to over 2000 lines and contains all API logic. This is a significant technical debt. Propose to the user a refactoring task to break  into a scalable structure using FastAPI's  for different domains (e.g., , , ).
 
 **Completed work in this session**
--   **Application Scaffolding**: Built the initial full-stack application with a React frontend, FastAPI backend, and MongoDB.
--   **Role-Based Access Control**: Implemented authentication and separate dashboards for Admin, Store Manager, and Retail Head roles.
--   **Core Task-Submission Workflow**:
-    -   Admin can create, edit, and delete tasks ().
-    -   Store managers can view and submit tasks with image uploads ().
-    -   Retail heads can review, rate, and comment on submissions ().
--   **Advanced Features**:
-    -   **Analytics Dashboards**: Created analytics pages for Admin and Retail Head with charts, summary cards, and advanced filters (, ).
-    -   **Deadline Reminders**: Implemented toast notifications for store managers 30 minutes before a task deadline ().
-    -   **Mobile Camera Capture**: Enabled direct camera access for photo uploads on mobile devices.
-    -   **Admin CRUD/Bulk Operations**: Added functionality for admins to edit and bulk-upload users and stores via Excel (, ).
--   **Branding**: Rebranded the application to VALUE PLUS, including a custom logo on the login page ().
--   **Multi-Admin Support**: Enabled admins to create other admin-level users.
--   **Photo Gallery**: Implemented a submissions view for Admins to see all photos.
--   **Bug Fixes**: Resolved a critical 404 error preventing the analytics pages from loading.
+*   **Core Application**: Built the foundational full-stack app with React, FastAPI, and MongoDB, including role-based access for Admin, Retail Head, and Store Manager.
+*   **Task & Review Workflow**: Implemented the entire lifecycle of task creation (Admin), submission (Manager), and review (Head).
+*   **Analytics Suite**: Developed analytics dashboards for Admin and Head with summary cards, 7-day and 30-day trend charts, and Excel export functionality.
+*   **Notification System**: Implemented both in-app  toasts and browser-based Web Push Notifications for deadline reminders.
+*   **Geo-fencing**: Added a feature to block task submissions if the Store Manager is not within 100 meters of the store's registered latitude and longitude.
+*   **Bulk Data Management**: Enabled Admins to bulk-upload new stores/users and bulk-update coordinates for existing stores via Excel.
+*   **Mobile Inventory Audit Feature**:
+    *   Created a full workflow for a daily random audit of mobile phone inventory.
+    *   Built UI for Admins to upload stock sheets and view audit progress.
+    *   Built UI for Managers to see the audit task and submit photos.
+*   **AI Image Verification**:
+    *   Integrated OpenAI GPT-4 Vision to perform OCR on uploaded photos, extract serial numbers, and automatically verify them against the audit task.
+    *   Fixed a URL too long bug by correctly handling base64 image data.
+*   **Retail Head Audit Dashboard**: Created a dedicated view for Retail Heads to monitor audit results for their stores, with items requiring manual review clearly highlighted.
+*   **Bug Fixes & UX Improvements**:
+    *   Resolved a critical 404 error and a React hydration issue on the analytics pages.
+    *   Fixed a bug where 15-digit serial numbers were being truncated on the manager's UI.
+*   **User Training Aids**: Authored detailed video scripts for training Store Managers and Retail Heads on how to use the application.
 
 **Earlier issues found/mentioned but not fixed**
--   **Issue 1**: During a deployment health check, the deployer agent reported missing  files. The main agent manually verified that the files (, ) exist and have the correct content. This was dismissed as a false positive but could indicate a subtle configuration issue that might affect a real deployment.
-    -   **Debug checklist**: If deployment issues arise, re-verify the paths and permissions of the  files. Ensure the deployment script or environment has access to them at build/runtime.
-    -   **Why to solve this issue and what will be achieved with this?**: Ensures smooth deployment and avoids environment-related failures in production.
-    -   **Should Test frontend/backend/both after fix**: Backend
-    -   **Is recurring issue?**: N
+*   **Issue 1**: A potential deployment issue where  files were reported as missing by a deployer agent, though they existed. This was dismissed as a false positive but could indicate a subtle configuration or permissions issue that may surface during a real deployment.
+    *   **Debug checklist**: If deployment fails, check  file paths and read permissions for the deployment user/service.
+    *   **Why to solve this issue and what will be achieved with this?**: Ensures a smooth and predictable deployment process.
+    *   **Should Test frontend/backend/both after fix**: Backend
+    *   **Is recurring issue?**: N
 
 **Known issue recurrence from previous fork**
--   None.
+*   None.
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
--   **Frontend**: React, Tailwind CSS,  (for charts),  (for notifications).
--   **Backend**: FastAPI, Pydantic, ,  (for password hashing),  (for JWT).
--   **Database**: MongoDB.
--   **Authentication**: JWT-based token authentication.
--   **File Handling**:  for Excel uploads/downloads.
+*   **Frontend**: React, Tailwind CSS, , , Service Workers, Geolocation API.
+*   **Backend**: FastAPI, Pydantic, , , JWT,  (for background jobs), , , .
+*   **Database**: MongoDB.
+*   **AI Integration**: OpenAI GPT-4 Vision via  for Serial Number OCR.
 
 **key DB schema**
--   **users**: 
--   **stores**: 
--   **tasks**: 
--   **submissions**: 
+*   **users**: 
+*   **stores**: 
+*   **tasks**: 
+*   **submissions**: 
+*   **push_subscriptions**: 
+*   **mobile_inventory**: 
+*   **mobile_audit_tasks**: 
 
 **changes in tech stack**
--   None.
+*   Added  for background jobs,  for notifications,  for distance calculation, and  for AI.
 
 **All files of reference**
--   : The single source for all backend API logic.
--   : Contains the main React router setup.
--   : The login page, updated with VALUE PLUS branding.
--   : Main container for all admin-related components and routes.
--   : Main container for all retail-head-related components and routes.
--   : Dashboard for store managers to view and submit tasks.
--   : Component that renders the admin analytics dashboard.
--   : Component that renders the retail head analytics dashboard.
--   : Contains credentials for the seeded test users.
+*   : Contains all backend logic. It has been heavily modified to add geo-fencing, push notifications, background jobs, mobile audit logic, and AI verification.
+*   : Admin's mobile audit management UI.
+*   : Updated to handle location services and the mobile audit task.
+*   : Retail Head's mobile audit review UI.
+*   : Target for adding new audit analytics.
+*   : Target for adding new audit analytics.
+*   : Contains the latest product requirements.
 
 **Areas that need refactoring**
--   The dashboard components (, ) have become large and contain nested routing and component definitions. It would be beneficial to break them down further, extracting sub-views (like ) into their own dedicated component files to improve maintainability.
+*   ****: This is a high-priority refactoring candidate. The file is over 2000 lines long and handles all application logic. It should be broken down into a scalable folder structure using FastAPI's  to separate concerns (e.g., , , ).
 
 **key api endpoints**
--   
--    (GET, POST, PUT)
--    (GET, POST, PUT)
--    (GET, POST, PUT, DELETE)
--   ,  (POST)
--   ,  (GET)
--    (GET, POST)
--    (PUT)
--   ,  (GET)
+*   
+*   
+*    (POST, GET)
+*    (POST)
+*    (GET)
+*    (POST)
+*    (GET)
+*    (GET)
 
 **Critical Info for New Agent**
--   The user is non-technical. Start by providing clear confirmation of the recent fix and then ask what they would like to do next. Do not assume they know the technical status.
--   Test credentials for all three roles are available in . Use these to test any new features or bug fixes from the perspective of each user type.
--   The last user message was: i dont understand what to do next... is the issue resolved for analytics. This is a direct cue to confirm the fix and guide the user.
+*   The highest priority is to implement the pending Mobile Audit Analytics feature.
+*   The second highest priority should be proposing and executing the refactoring of the monolithic  file. This is crucial for the long-term maintainability of the application.
+*   The  is required for the AI image verification feature and is already integrated.
+*   User credentials have been updated during the session; refer to the  file for the latest passwords.
 
 **documents and test reports created in this job**
--   
+*   
+*   Multiple test reports in 
 
 **Last 10 User Messages and any pending HUMAN messages**
-1.   - **Pending**. The user is waiting for confirmation and next steps.
-2.   - **Resolved**. The agent fixed the broken analytics page.
-3.   - **Completed**.
-4.   - **Completed**.
+1.   - **Pending**. This is the highest priority next task.
+2.   - **Completed**.
+3.   - **Resolved**.
+4.   - **Resolved**.
 5.   - **Completed**.
 6.   - **Completed**.
 7.   - **Completed**.
 8.   - **Completed**.
 9.   - **Completed**.
-10.  - **Completed**.
+10.  - **Answered**.
 
 **Project Health Check:**
--   **Broken**: None. A critical bug on the analytics page was just fixed.
--   **Mocked**: None.
+*   **Broken**: None.
+*   **Mocked**: None.
 
 **3rd Party Integrations**
--   None.
+*   **OpenAI GPT-4 Vision**: Used for OCR on mobile phone serial numbers. This integration uses the Emergent LLM Key.
 
 **Testing status**
--   **Testing agent used after significant changes**: Yes
--   **Troubleshoot agent used after agent stuck in loop**: No
--   **Test files created**: None
--   **Known regressions**: None
+*   **Testing agent used after significant changes**: YES
+*   **Troubleshoot agent used after agent stuck in loop**: NO
+*   **Test files created**: None. This is a gap. No persistent test files (e.g., using pytest) have been created for the backend.
+*   **Known regressions**: None
 
 **Credentials to test flow:**
-Credentials for all roles (Admin, Retail Head, Store Manager) are available in .
--   **Admin**:  / 
--   **Retail Head**:  / 
--   **Store Manager**:  / 
+Credentials for all roles are in .
+*   **Admin**:  / 
+*   **Retail Head**:  / 
+*   **Store Manager**:  / 
 
 **What agent forgot to execute**
--   The agent implemented the backend endpoints and frontend buttons for Export Excel but never performed an end-to-end test to confirm that clicking the button successfully downloads a file with the correct data. This functionality needs verification.</analysis>
+*   **Backend Refactoring**: The agent did not address the growing complexity of the  file, which is now a large monolith.
+*   **Persistent Tests**: No ============================= test session starts ==============================
+platform linux -- Python 3.11.14, pytest-9.0.2, pluggy-1.6.0
+rootdir: /app
+plugins: anyio-4.12.1
+collected 36 items
+
+backend/tests/test_analytics_charts.py FFFsssssssssFsss                  [ 44%]
+backend/tests/test_geofencing.py EEEEEEE                                 [ 63%]
+backend/tests/test_push_notifications.py FFFFFFFFFFFFF                   [100%]
+
+==================================== ERRORS ====================================
+___ ERROR at setup of TestGeoFencing.test_admin_can_get_stores_with_location ___
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a8610>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+__ ERROR at setup of TestGeoFencing.test_admin_can_update_store_with_location __
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a9410>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+__ ERROR at setup of TestGeoFencing.test_admin_can_create_store_with_location __
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864e8190>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_ ERROR at setup of TestGeoFencing.test_manager_submission_blocked_when_far_from_store _
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a88d0>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_ ERROR at setup of TestGeoFencing.test_manager_submission_succeeds_within_100m _
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a8fd0>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+__ ERROR at setup of TestGeoFencing.test_submission_blocked_just_outside_100m __
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a98d0>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_ ERROR at setup of TestGeoFencing.test_store_without_geofencing_shows_null_coordinates _
+
+self = <test_geofencing.TestGeoFencing object at 0xfe7e864a82d0>
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Setup test tokens"""
+        # Admin login
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD
+        })
+
+backend/tests/test_geofencing.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+=================================== FAILURES ===================================
+_____________________ TestAuthentication.test_admin_login ______________________
+
+self = <test_analytics_charts.TestAuthentication object at 0xfe7e863a7850>
+
+    def test_admin_login(self):
+        """Test admin can login successfully"""
+        response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": "admin@retailflow.com",
+            "password": "admin123"
+        })
+>       assert response.status_code == 200, f"Admin login failed: {response.text}"
+E       AssertionError: Admin login failed: <!DOCTYPE html>
+E         <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 8]>    <html class="no-js ie8 oldie" lang="en-US"> <![endif]-->
+E         <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]-->
+E         <head>
+E         
+E         
+E         <title>head-reports.cluster-0.preview.emergentcf.cloud | 520: Web server is returning an unknown error</title>
+E         <meta charset="UTF-8" />
+E         <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+E         <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+E         <meta name="robots" content="noindex, nofollow" />
+E         <meta name="viewport" content="width=device-width,initial-scale=1" />
+E         <link rel="stylesheet" id="cf_styles-css" href="/cdn-cgi/styles/main.css" />
+E         
+E         
+E         </head>
+E         <body>
+E         <div id="cf-wrapper">
+E             <div id="cf-error-details" class="p-0">
+E                 <header class="mx-auto pt-10 lg:pt-6 lg:px-8 w-240 lg:w-full mb-8">
+E                     <h1 class="inline-block sm:block sm:mb-2 font-light text-60 lg:text-4xl text-black-dark leading-tight mr-2">
+E                       <span class="inline-block">Web server is returning an unknown error</span>
+E                       <span class="code-label">Error code 520</span>
+E                     </h1>
+E                     <div>
+E                        Visit <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">cloudflare.com</a> for more information.
+E                     </div>
+E                     <div class="mt-3">2026-02-13 11:43:21 UTC</div>
+E                 </header>
+E                 <div class="my-8 bg-gradient-gray">
+E                     <div class="w-240 lg:w-full mx-auto">
+E                         <div class="clearfix md:px-8">
+E                           
+E         <div id="cf-browser-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-browser block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">You</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Browser
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-cloudflare-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             <span class="cf-icon-cloud block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             </a>
+E           </div>
+E           <span class="md:block w-full truncate">Chicago</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             Cloudflare
+E             </a>
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-host-status" class="cf-error-source relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-server block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-error w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">head-reports.cluster-0.preview.emergentcf.cloud</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Host
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-red-error">Error</span>
+E         </div>
+E         
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="w-240 lg:w-full mx-auto mb-8 lg:px-8">
+E                     <div class="clearfix">
+E                         <div class="w-1/2 md:w-full float-left pr-6 md:pb-10 md:pr-0 leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What happened?</h2>
+E                             <p>There is an unknown connection issue between Cloudflare and the origin web server. As a result, the web page can not be displayed.</p>
+E                         </div>
+E                         <div class="w-1/2 md:w-full float-left leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What can I do?</h2>
+E                                   <h3 class="text-15 font-semibold mb-2">If you are a visitor of this website:</h3>
+E               <p class="mb-6">Please try again in a few minutes.</p>
+E         
+E               <h3 class="text-15 font-semibold mb-2">If you are the owner of this website:</h3>
+E               <p><span>There is an issue between Cloudflare's cache and your origin web server. Cloudflare monitors for these errors and automatically investigates the cause. To help support the investigation, you can pull the corresponding error log from your web server and submit it our support team.  Please include the Ray ID (which is at the bottom of this error page).</span> <a rel="noopener noreferrer" href="https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-520/">Additional troubleshooting resources</a>.</p>
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="cf-error-footer cf-wrapper w-240 lg:w-full py-10 sm:py-4 sm:px-8 mx-auto text-center sm:text-left border-solid border-0 border-t border-gray-300">
+E           <p class="text-13">
+E             <span class="cf-footer-item sm:block sm:mb-1">Cloudflare Ray ID: <strong class="font-semibold">9cd41151567cf83e</strong></span>
+E             <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             <span id="cf-footer-item-ip" class="cf-footer-item hidden sm:block sm:mb-1">
+E               Your IP:
+E               <button type="button" id="cf-footer-ip-reveal" class="cf-footer-ip-reveal-btn">Click to reveal</button>
+E               <span class="hidden" id="cf-footer-ip">35.184.53.215</span>
+E               <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             </span>
+E             <span class="cf-footer-item sm:block sm:mb-1"><span>Performance &amp; security by</span> <a rel="noopener noreferrer" href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" id="brand_link" target="_blank">Cloudflare</a></span>
+E             
+E           </p>
+E           <script>(function(){function d(){var b=a.getElementById("cf-footer-item-ip"),c=a.getElementById("cf-footer-ip-reveal");b&&"classList"in b&&(b.classList.remove("hidden"),c.addEventListener("click",function(){c.classList.add("hidden");a.getElementById("cf-footer-ip").classList.remove("hidden")}))}var a=document;document.addEventListener&&a.addEventListener("DOMContentLoaded",d)})();</script>
+E         </div><!-- /.error-footer -->
+E         
+E         
+E             </div>
+E         </div>
+E         </body>
+E         </html>
+E         
+E       assert 520 == 200
+E        +  where 520 = <Response [520]>.status_code
+
+backend/tests/test_analytics_charts.py:23: AssertionError
+______________________ TestAuthentication.test_head_login ______________________
+
+self = <test_analytics_charts.TestAuthentication object at 0xfe7e8658fd90>
+
+    def test_head_login(self):
+        """Test retail head can login successfully"""
+        response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": "head@retailflow.com",
+            "password": "head123"
+        })
+>       assert response.status_code == 200, f"Head login failed: {response.text}"
+E       AssertionError: Head login failed: <!DOCTYPE html>
+E         <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 8]>    <html class="no-js ie8 oldie" lang="en-US"> <![endif]-->
+E         <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]-->
+E         <head>
+E         
+E         
+E         <title>head-reports.cluster-0.preview.emergentcf.cloud | 520: Web server is returning an unknown error</title>
+E         <meta charset="UTF-8" />
+E         <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+E         <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+E         <meta name="robots" content="noindex, nofollow" />
+E         <meta name="viewport" content="width=device-width,initial-scale=1" />
+E         <link rel="stylesheet" id="cf_styles-css" href="/cdn-cgi/styles/main.css" />
+E         
+E         
+E         </head>
+E         <body>
+E         <div id="cf-wrapper">
+E             <div id="cf-error-details" class="p-0">
+E                 <header class="mx-auto pt-10 lg:pt-6 lg:px-8 w-240 lg:w-full mb-8">
+E                     <h1 class="inline-block sm:block sm:mb-2 font-light text-60 lg:text-4xl text-black-dark leading-tight mr-2">
+E                       <span class="inline-block">Web server is returning an unknown error</span>
+E                       <span class="code-label">Error code 520</span>
+E                     </h1>
+E                     <div>
+E                        Visit <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">cloudflare.com</a> for more information.
+E                     </div>
+E                     <div class="mt-3">2026-02-13 11:43:22 UTC</div>
+E                 </header>
+E                 <div class="my-8 bg-gradient-gray">
+E                     <div class="w-240 lg:w-full mx-auto">
+E                         <div class="clearfix md:px-8">
+E                           
+E         <div id="cf-browser-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-browser block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">You</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Browser
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-cloudflare-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             <span class="cf-icon-cloud block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             </a>
+E           </div>
+E           <span class="md:block w-full truncate">Chicago</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             Cloudflare
+E             </a>
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-host-status" class="cf-error-source relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-server block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-error w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">head-reports.cluster-0.preview.emergentcf.cloud</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Host
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-red-error">Error</span>
+E         </div>
+E         
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="w-240 lg:w-full mx-auto mb-8 lg:px-8">
+E                     <div class="clearfix">
+E                         <div class="w-1/2 md:w-full float-left pr-6 md:pb-10 md:pr-0 leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What happened?</h2>
+E                             <p>There is an unknown connection issue between Cloudflare and the origin web server. As a result, the web page can not be displayed.</p>
+E                         </div>
+E                         <div class="w-1/2 md:w-full float-left leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What can I do?</h2>
+E                                   <h3 class="text-15 font-semibold mb-2">If you are a visitor of this website:</h3>
+E               <p class="mb-6">Please try again in a few minutes.</p>
+E         
+E               <h3 class="text-15 font-semibold mb-2">If you are the owner of this website:</h3>
+E               <p><span>There is an issue between Cloudflare's cache and your origin web server. Cloudflare monitors for these errors and automatically investigates the cause. To help support the investigation, you can pull the corresponding error log from your web server and submit it our support team.  Please include the Ray ID (which is at the bottom of this error page).</span> <a rel="noopener noreferrer" href="https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-520/">Additional troubleshooting resources</a>.</p>
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="cf-error-footer cf-wrapper w-240 lg:w-full py-10 sm:py-4 sm:px-8 mx-auto text-center sm:text-left border-solid border-0 border-t border-gray-300">
+E           <p class="text-13">
+E             <span class="cf-footer-item sm:block sm:mb-1">Cloudflare Ray ID: <strong class="font-semibold">9cd41152a229f60c</strong></span>
+E             <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             <span id="cf-footer-item-ip" class="cf-footer-item hidden sm:block sm:mb-1">
+E               Your IP:
+E               <button type="button" id="cf-footer-ip-reveal" class="cf-footer-ip-reveal-btn">Click to reveal</button>
+E               <span class="hidden" id="cf-footer-ip">35.184.53.215</span>
+E               <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             </span>
+E             <span class="cf-footer-item sm:block sm:mb-1"><span>Performance &amp; security by</span> <a rel="noopener noreferrer" href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" id="brand_link" target="_blank">Cloudflare</a></span>
+E             
+E           </p>
+E           <script>(function(){function d(){var b=a.getElementById("cf-footer-item-ip"),c=a.getElementById("cf-footer-ip-reveal");b&&"classList"in b&&(b.classList.remove("hidden"),c.addEventListener("click",function(){c.classList.add("hidden");a.getElementById("cf-footer-ip").classList.remove("hidden")}))}var a=document;document.addEventListener&&a.addEventListener("DOMContentLoaded",d)})();</script>
+E         </div><!-- /.error-footer -->
+E         
+E         
+E             </div>
+E         </div>
+E         </body>
+E         </html>
+E         
+E       assert 520 == 200
+E        +  where 520 = <Response [520]>.status_code
+
+backend/tests/test_analytics_charts.py:35: AssertionError
+____________________ TestAuthentication.test_manager_login _____________________
+
+self = <test_analytics_charts.TestAuthentication object at 0xfe7e8658d990>
+
+    def test_manager_login(self):
+        """Test manager can login successfully"""
+        response = requests.post(f"{BASE_URL}/api/auth/login", json={
+            "email": "manager@retailflow.com",
+            "password": "manager123"
+        })
+>       assert response.status_code == 200, f"Manager login failed: {response.text}"
+E       AssertionError: Manager login failed: <!DOCTYPE html>
+E         <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+E         <!--[if IE 8]>    <html class="no-js ie8 oldie" lang="en-US"> <![endif]-->
+E         <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]-->
+E         <head>
+E         
+E         
+E         <title>head-reports.cluster-0.preview.emergentcf.cloud | 520: Web server is returning an unknown error</title>
+E         <meta charset="UTF-8" />
+E         <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+E         <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+E         <meta name="robots" content="noindex, nofollow" />
+E         <meta name="viewport" content="width=device-width,initial-scale=1" />
+E         <link rel="stylesheet" id="cf_styles-css" href="/cdn-cgi/styles/main.css" />
+E         
+E         
+E         </head>
+E         <body>
+E         <div id="cf-wrapper">
+E             <div id="cf-error-details" class="p-0">
+E                 <header class="mx-auto pt-10 lg:pt-6 lg:px-8 w-240 lg:w-full mb-8">
+E                     <h1 class="inline-block sm:block sm:mb-2 font-light text-60 lg:text-4xl text-black-dark leading-tight mr-2">
+E                       <span class="inline-block">Web server is returning an unknown error</span>
+E                       <span class="code-label">Error code 520</span>
+E                     </h1>
+E                     <div>
+E                        Visit <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">cloudflare.com</a> for more information.
+E                     </div>
+E                     <div class="mt-3">2026-02-13 11:43:22 UTC</div>
+E                 </header>
+E                 <div class="my-8 bg-gradient-gray">
+E                     <div class="w-240 lg:w-full mx-auto">
+E                         <div class="clearfix md:px-8">
+E                           
+E         <div id="cf-browser-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-browser block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">You</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Browser
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-cloudflare-status" class=" relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             <span class="cf-icon-cloud block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-ok w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             </a>
+E           </div>
+E           <span class="md:block w-full truncate">Chicago</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             <a href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" target="_blank" rel="noopener noreferrer">
+E             Cloudflare
+E             </a>
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-green-success">Working</span>
+E         </div>
+E         
+E         <div id="cf-host-status" class="cf-error-source relative w-1/3 md:w-full py-15 md:p-0 md:py-8 md:text-left md:border-solid md:border-0 md:border-b md:border-gray-400 overflow-hidden float-left md:float-none text-center">
+E           <div class="relative mb-10 md:m-0">
+E             
+E             <span class="cf-icon-server block md:hidden h-20 bg-center bg-no-repeat"></span>
+E             <span class="cf-icon-error w-12 h-12 absolute left-1/2 md:left-auto md:right-0 md:top-0 -ml-6 -bottom-4"></span>
+E             
+E           </div>
+E           <span class="md:block w-full truncate">head-reports.cluster-0.preview.emergentcf.cloud</span>
+E           <h3 class="md:inline-block mt-3 md:mt-0 text-2xl text-gray-600 font-light leading-1.3">
+E             
+E             Host
+E             
+E           </h3>
+E           <span class="leading-1.3 text-2xl text-red-error">Error</span>
+E         </div>
+E         
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="w-240 lg:w-full mx-auto mb-8 lg:px-8">
+E                     <div class="clearfix">
+E                         <div class="w-1/2 md:w-full float-left pr-6 md:pb-10 md:pr-0 leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What happened?</h2>
+E                             <p>There is an unknown connection issue between Cloudflare and the origin web server. As a result, the web page can not be displayed.</p>
+E                         </div>
+E                         <div class="w-1/2 md:w-full float-left leading-relaxed">
+E                             <h2 class="text-3xl font-normal leading-1.3 mb-4">What can I do?</h2>
+E                                   <h3 class="text-15 font-semibold mb-2">If you are a visitor of this website:</h3>
+E               <p class="mb-6">Please try again in a few minutes.</p>
+E         
+E               <h3 class="text-15 font-semibold mb-2">If you are the owner of this website:</h3>
+E               <p><span>There is an issue between Cloudflare's cache and your origin web server. Cloudflare monitors for these errors and automatically investigates the cause. To help support the investigation, you can pull the corresponding error log from your web server and submit it our support team.  Please include the Ray ID (which is at the bottom of this error page).</span> <a rel="noopener noreferrer" href="https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-520/">Additional troubleshooting resources</a>.</p>
+E                         </div>
+E                     </div>
+E                 </div>
+E         
+E                 <div class="cf-error-footer cf-wrapper w-240 lg:w-full py-10 sm:py-4 sm:px-8 mx-auto text-center sm:text-left border-solid border-0 border-t border-gray-300">
+E           <p class="text-13">
+E             <span class="cf-footer-item sm:block sm:mb-1">Cloudflare Ray ID: <strong class="font-semibold">9cd41153b6711058</strong></span>
+E             <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             <span id="cf-footer-item-ip" class="cf-footer-item hidden sm:block sm:mb-1">
+E               Your IP:
+E               <button type="button" id="cf-footer-ip-reveal" class="cf-footer-ip-reveal-btn">Click to reveal</button>
+E               <span class="hidden" id="cf-footer-ip">35.184.53.215</span>
+E               <span class="cf-footer-separator sm:hidden">&bull;</span>
+E             </span>
+E             <span class="cf-footer-item sm:block sm:mb-1"><span>Performance &amp; security by</span> <a rel="noopener noreferrer" href="https://www.cloudflare.com/5xx-error-landing?utm_source=errorcode_520&utm_campaign=head-reports.cluster-0.preview.emergentcf.cloud" id="brand_link" target="_blank">Cloudflare</a></span>
+E             
+E           </p>
+E           <script>(function(){function d(){var b=a.getElementById("cf-footer-item-ip"),c=a.getElementById("cf-footer-ip-reveal");b&&"classList"in b&&(b.classList.remove("hidden"),c.addEventListener("click",function(){c.classList.add("hidden");a.getElementById("cf-footer-ip").classList.remove("hidden")}))}var a=document;document.addEventListener&&a.addEventListener("DOMContentLoaded",d)})();</script>
+E         </div><!-- /.error-footer -->
+E         
+E         
+E             </div>
+E         </div>
+E         </body>
+E         </html>
+E         
+E       assert 520 == 200
+E        +  where 520 = <Response [520]>.status_code
+
+backend/tests/test_analytics_charts.py:47: AssertionError
+_________________ TestPhotoCleanup.test_cleanup_requires_admin _________________
+
+self = <test_analytics_charts.TestPhotoCleanup object at 0xfe7e864e9550>
+
+    def test_cleanup_requires_admin(self):
+        """Test cleanup endpoint requires admin role"""
+        # Try without auth
+        response = requests.post(f"{BASE_URL}/api/admin/cleanup-old-photos")
+>       assert response.status_code in [401, 403], "Cleanup should require authentication"
+E       AssertionError: Cleanup should require authentication
+E       assert 520 in [401, 403]
+E        +  where 520 = <Response [520]>.status_code
+
+backend/tests/test_analytics_charts.py:245: AssertionError
+___________ TestPushNotifications.test_vapid_public_key_returns_200 ____________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e864a9c50>
+
+    def test_vapid_public_key_returns_200(self):
+        """Test that VAPID public key endpoint returns 200"""
+>       response = requests.get(f"{BASE_URL}/api/push/vapid-public-key")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:40: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [GET]>, url = '/api/push/vapid-public-key'
+params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/push/vapid-public-key': No scheme supplied. Perhaps you meant https:///api/push/vapid-public-key?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+___________ TestPushNotifications.test_vapid_public_key_returns_key ____________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e864ab850>
+
+    def test_vapid_public_key_returns_key(self):
+        """Test that VAPID public key endpoint returns a publicKey field"""
+>       response = requests.get(f"{BASE_URL}/api/push/vapid-public-key")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [GET]>, url = '/api/push/vapid-public-key'
+params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/push/vapid-public-key': No scheme supplied. Perhaps you meant https:///api/push/vapid-public-key?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_________ TestPushNotifications.test_vapid_public_key_no_auth_required _________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86495dd0>
+
+    def test_vapid_public_key_no_auth_required(self):
+        """Test that VAPID public key endpoint does not require authentication"""
+        # No auth header
+>       response = requests.get(f"{BASE_URL}/api/push/vapid-public-key")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [GET]>, url = '/api/push/vapid-public-key'
+params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/push/vapid-public-key': No scheme supplied. Perhaps you meant https:///api/push/vapid-public-key?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+______________ TestPushNotifications.test_subscribe_requires_auth ______________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86497d10>
+
+    def test_subscribe_requires_auth(self):
+        """Test that subscribe endpoint requires authentication"""
+>       response = requests.post(f"{BASE_URL}/api/push/subscribe", json=self.mock_subscription)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/push/subscribe'
+params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/push/subscribe': No scheme supplied. Perhaps you meant https:///api/push/subscribe?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_________________ TestPushNotifications.test_subscribe_success _________________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86495550>
+
+    def test_subscribe_success(self):
+        """Test successful subscription"""
+>       token = self.get_auth_token(self.manager_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+________ TestPushNotifications.test_subscribe_without_subscription_data ________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86494ad0>
+
+    def test_subscribe_without_subscription_data(self):
+        """Test subscribe fails without subscription data"""
+>       token = self.get_auth_token(self.manager_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:88: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+____________ TestPushNotifications.test_subscribe_updates_existing _____________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e864948d0>
+
+    def test_subscribe_updates_existing(self):
+        """Test that subscribing again updates existing subscription"""
+>       token = self.get_auth_token(self.manager_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:102: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_____________ TestPushNotifications.test_unsubscribe_requires_auth _____________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86495bd0>
+
+    def test_unsubscribe_requires_auth(self):
+        """Test that unsubscribe endpoint requires authentication"""
+>       response = requests.post(f"{BASE_URL}/api/push/unsubscribe")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:136: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/push/unsubscribe'
+params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/push/unsubscribe': No scheme supplied. Perhaps you meant https:///api/push/unsubscribe?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+________________ TestPushNotifications.test_unsubscribe_success ________________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86496c50>
+
+    def test_unsubscribe_success(self):
+        """Test successful unsubscription"""
+>       token = self.get_auth_token(self.manager_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+______________ TestPushNotifications.test_unsubscribe_idempotent _______________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e86496690>
+
+    def test_unsubscribe_idempotent(self):
+        """Test that unsubscribe is idempotent (can be called multiple times)"""
+>       token = self.get_auth_token(self.manager_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:165: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+________________ TestPushNotifications.test_admin_can_subscribe ________________
+
+self = <test_push_notifications.TestPushNotifications object at 0xfe7e864ab090>
+
+    def test_admin_can_subscribe(self):
+        """Test that admin can also subscribe to notifications"""
+>       token = self.get_auth_token(self.admin_credentials)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:180: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+backend/tests/test_push_notifications.py:31: in get_auth_token
+    response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+__________ TestBackgroundDeadlineTask.test_tasks_with_deadline_exist ___________
+
+self = <test_push_notifications.TestBackgroundDeadlineTask object at 0xfe7e86495ad0>
+
+    def test_tasks_with_deadline_exist(self):
+        """Verify that tasks with deadlines can be created/exist"""
+        credentials = {"email": "admin@retailflow.com", "password": "admin123"}
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:212: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+_____________ TestBackgroundDeadlineTask.test_manager_today_status _____________
+
+self = <test_push_notifications.TestBackgroundDeadlineTask object at 0xfe7e86496e50>
+
+    def test_manager_today_status(self):
+        """Test manager today status endpoint works (used by deadline checker)"""
+        credentials = {"email": "manager@retailflow.com", "password": "manager123"}
+>       response = requests.post(f"{BASE_URL}/api/auth/login", json=credentials)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend/tests/test_push_notifications.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.venv/lib/python3.11/site-packages/requests/api.py:115: in post
+    return request("post", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:575: in request
+    prep = self.prepare_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:484: in prepare_request
+    p.prepare(
+/root/.venv/lib/python3.11/site-packages/requests/models.py:367: in prepare
+    self.prepare_url(url, params)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <PreparedRequest [POST]>, url = '/api/auth/login', params = OrderedDict()
+
+    def prepare_url(self, url, params):
+        """Prepares the given HTTP URL."""
+        #: Accept objects that have string representations.
+        #: We're unable to blindly call unicode/str functions
+        #: as this will include the bytestring indicator (b'')
+        #: on python 3.x.
+        #: https://github.com/psf/requests/pull/2238
+        if isinstance(url, bytes):
+            url = url.decode("utf8")
+        else:
+            url = str(url)
+    
+        # Remove leading whitespaces from url
+        url = url.lstrip()
+    
+        # Don't do any URL preparation for non-HTTP schemes like `mailto`,
+        # `data` etc to work around exceptions from `url_parse`, which
+        # handles RFC 3986 only.
+        if ":" in url and not url.lower().startswith("http"):
+            self.url = url
+            return
+    
+        # Support for unicode domain names and paths.
+        try:
+            scheme, auth, host, port, path, query, fragment = parse_url(url)
+        except LocationParseError as e:
+            raise InvalidURL(*e.args)
+    
+        if not scheme:
+>           raise MissingSchema(
+                f"Invalid URL {url!r}: No scheme supplied. "
+                f"Perhaps you meant https://{url}?"
+            )
+E           requests.exceptions.MissingSchema: Invalid URL '/api/auth/login': No scheme supplied. Perhaps you meant https:///api/auth/login?
+
+/root/.venv/lib/python3.11/site-packages/requests/models.py:438: MissingSchema
+=========================== short test summary info ============================
+FAILED backend/tests/test_analytics_charts.py::TestAuthentication::test_admin_login
+FAILED backend/tests/test_analytics_charts.py::TestAuthentication::test_head_login
+FAILED backend/tests/test_analytics_charts.py::TestAuthentication::test_manager_login
+FAILED backend/tests/test_analytics_charts.py::TestPhotoCleanup::test_cleanup_requires_admin
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_vapid_public_key_returns_200
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_vapid_public_key_returns_key
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_vapid_public_key_no_auth_required
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_subscribe_requires_auth
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_subscribe_success
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_subscribe_without_subscription_data
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_subscribe_updates_existing
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_unsubscribe_requires_auth
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_unsubscribe_success
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_unsubscribe_idempotent
+FAILED backend/tests/test_push_notifications.py::TestPushNotifications::test_admin_can_subscribe
+FAILED backend/tests/test_push_notifications.py::TestBackgroundDeadlineTask::test_tasks_with_deadline_exist
+FAILED backend/tests/test_push_notifications.py::TestBackgroundDeadlineTask::test_manager_today_status
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_admin_can_get_stores_with_location
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_admin_can_update_store_with_location
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_admin_can_create_store_with_location
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_manager_submission_blocked_when_far_from_store
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_manager_submission_succeeds_within_100m
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_submission_blocked_just_outside_100m
+ERROR backend/tests/test_geofencing.py::TestGeoFencing::test_store_without_geofencing_shows_null_coordinates
+=================== 17 failed, 12 skipped, 7 errors in 4.30s =================== files were created for the backend. For a project with this much business logic (geo-fencing, AI verification, complex analytics), this is a major risk for future development and maintenance.</analysis>
