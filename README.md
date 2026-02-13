@@ -143,8 +143,8 @@ python seed_test_users.py
 ```
 
 ### Access Application
-- **URL**: https://store-daily-reports.preview.emergentagent.com
-- **Backend API**: https://store-daily-reports.preview.emergentagent.com/api
+- **URL**: https://valueplus-reports.preview.emergentagent.com
+- **Backend API**: https://valueplus-reports.preview.emergentagent.com/api
 
 ## 📝 Notes
 
