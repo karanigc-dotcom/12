@@ -298,6 +298,7 @@ const HeadDashboard = () => {
         <Routes>
           <Route path="/" element={<SubmissionsView />} />
           <Route path="/submissions" element={<SubmissionsView />} />
+          <Route path="/mobile-audit" element={<HeadMobileAudit />} />
           <Route path="/analytics" element={<DetailedAnalytics />} />
         </Routes>
       </main>
