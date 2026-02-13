@@ -1,0 +1,403 @@
+"""Admin bulk operations - upload users, stores, coordinates."""
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi.responses import StreamingResponse
+from datetime import datetime, timezone
+import io
+import uuid
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+import openpyxl
+
+from models.user import User
+from core.database import db
+from core.security import hash_password, get_current_user
+from core.config import MAX_PAGE_SIZE
+
+router = APIRouter(prefix="/admin", tags=["Admin Bulk Operations"])
+
+
+def require_admin(current_user: User):
+    """Verify user is admin."""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+
+@router.post('/bulk-upload-users')
+async def bulk_upload_users(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk upload users from Excel file."""
+    require_admin(current_user)
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        # Expected columns: Email, Password, Role, StoreId, StoreName
+        # headers = [cell.value for cell in ws[1]]  # Available for validation if needed
+        
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                email = str(row[0]).strip() if row[0] else None
+                password = str(row[1]).strip() if row[1] else None
+                role = str(row[2]).strip().lower() if row[2] else 'manager'
+                store_id = str(row[3]).strip() if row[3] and len(row) > 3 else None
+                store_name = str(row[4]).strip() if row[4] and len(row) > 4 else None
+                
+                if not email or not password:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'email': email or 'N/A',
+                        'error': 'Email and password are required'
+                    })
+                    continue
+                
+                existing = await db.users.find_one({'email': email})
+                if existing:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'email': email,
+                        'error': 'User already exists'
+                    })
+                    continue
+                
+                user_dict = {
+                    'email': email,
+                    'password': hash_password(password),
+                    'role': role,
+                    'storeId': store_id,
+                    'storeName': store_name,
+                    'assignedStores': [],
+                    'id': str(uuid.uuid4()),
+                    'createdAt': datetime.now(timezone.utc).isoformat()
+                }
+                
+                await db.users.insert_one(user_dict)
+                results['success'].append({
+                    'row': row_idx,
+                    'email': email,
+                    'role': role
+                })
+                
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'email': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+
+@router.post('/bulk-upload-stores')
+async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk upload stores from Excel file."""
+    require_admin(current_user)
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                store_id = str(row[0]).strip() if row[0] else None
+                name = str(row[1]).strip() if row[1] else None
+                retail_head_email = str(row[2]).strip() if row[2] else None
+                latitude = float(row[3]) if len(row) > 3 and row[3] else None
+                longitude = float(row[4]) if len(row) > 4 and row[4] else None
+                
+                if not store_id or not name or not retail_head_email:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id or 'N/A',
+                        'error': 'StoreId, Name, and RetailHeadEmail are required'
+                    })
+                    continue
+                
+                retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
+                if not retail_head:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Retail head with email {retail_head_email} not found'
+                    })
+                    continue
+                
+                existing = await db.stores.find_one({'storeId': store_id})
+                if existing:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': 'Store already exists'
+                    })
+                    continue
+                
+                store_dict = {
+                    'id': str(uuid.uuid4()),
+                    'storeId': store_id,
+                    'name': name,
+                    'retailHeadId': retail_head['id'],
+                    'retailHeadName': retail_head['email'],
+                    'latitude': latitude,
+                    'longitude': longitude,
+                    'createdAt': datetime.now(timezone.utc).isoformat()
+                }
+                
+                await db.stores.insert_one(store_dict)
+                
+                await db.users.update_one(
+                    {'id': retail_head['id']},
+                    {'$addToSet': {'assignedStores': store_id}}
+                )
+                
+                results['success'].append({
+                    'row': row_idx,
+                    'storeId': store_id,
+                    'name': name
+                })
+                
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+
+@router.post('/bulk-update-coordinates')
+async def bulk_update_coordinates(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk update store coordinates from Excel file."""
+    require_admin(current_user)
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                store_id = str(row[0]).strip() if row[0] else None
+                latitude = float(row[1]) if row[1] else None
+                longitude = float(row[2]) if row[2] else None
+                
+                if not store_id:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': 'N/A',
+                        'error': 'StoreId is required'
+                    })
+                    continue
+                
+                if latitude is None or longitude is None:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': 'Both Latitude and Longitude are required'
+                    })
+                    continue
+                
+                if not (-90 <= latitude <= 90):
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Invalid latitude: {latitude}. Must be between -90 and 90'
+                    })
+                    continue
+                
+                if not (-180 <= longitude <= 180):
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Invalid longitude: {longitude}. Must be between -180 and 180'
+                    })
+                    continue
+                
+                result = await db.stores.update_one(
+                    {'storeId': store_id},
+                    {'$set': {'latitude': latitude, 'longitude': longitude}}
+                )
+                
+                if result.matched_count == 0:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Store with ID {store_id} not found'
+                    })
+                    continue
+                
+                results['success'].append({
+                    'row': row_idx,
+                    'storeId': store_id,
+                    'latitude': latitude,
+                    'longitude': longitude
+                })
+                
+            except ValueError as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': f'Invalid number format: {str(e)}'
+                })
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+
+@router.get('/export-stores-for-coordinates')
+async def export_stores_for_coordinates(current_user: User = Depends(get_current_user)):
+    """Export stores template for adding coordinates."""
+    require_admin(current_user)
+    
+    stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Store Coordinates'
+    
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['StoreId', 'Latitude', 'Longitude', 'StoreName (Reference)']
+    ws.append(headers)
+    
+    for store in stores:
+        ws.append([
+            store.get('storeId', ''),
+            store.get('latitude', ''),
+            store.get('longitude', ''),
+            store.get('name', '')
+        ])
+    
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    ws.column_dimensions['A'].width = 15
+    ws.column_dimensions['B'].width = 15
+    ws.column_dimensions['C'].width = 15
+    ws.column_dimensions['D'].width = 25
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename=stores_coordinates.xlsx'}
+    )
+
+
+@router.get('/download-template/{template_type}')
+async def download_template(template_type: str, current_user: User = Depends(get_current_user)):
+    """Download template for bulk upload."""
+    require_admin(current_user)
+    
+    wb = Workbook()
+    ws = wb.active
+    
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    if template_type == 'users':
+        ws.title = 'Users Template'
+        headers = ['Email', 'Password', 'Role', 'StoreId', 'StoreName']
+        ws.append(headers)
+        ws.append(['manager1@store.com', 'password123', 'manager', 'STR001', 'Downtown Store'])
+        ws.append(['manager2@store.com', 'password123', 'manager', 'STR002', 'Uptown Store'])
+        ws.append(['head1@store.com', 'password123', 'head', '', ''])
+        
+    elif template_type == 'stores':
+        ws.title = 'Stores Template'
+        headers = ['StoreId', 'Name', 'RetailHeadEmail', 'Latitude', 'Longitude']
+        ws.append(headers)
+        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', 26.8467, 80.9462])
+        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 26.8500, 80.9500])
+        ws.append(['STR003', 'Mall Store', 'head@retailflow.com', 26.8550, 80.9550])
+    
+    else:
+        raise HTTPException(status_code=400, detail='Invalid template type')
+    
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    for column in ws.columns:
+        max_length = 0
+        column_letter = column[0].column_letter
+        for cell in column:
+            if cell.value:
+                max_length = max(max_length, len(str(cell.value)))
+        ws.column_dimensions[column_letter].width = max_length + 2
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'{template_type}_template.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
