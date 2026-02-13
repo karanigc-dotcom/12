@@ -1471,6 +1471,371 @@ async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
     
     return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
 
+# ============ MOBILE INVENTORY & AUDIT ENDPOINTS ============
+
+@api_router.post('/admin/upload-mobile-inventory')
+async def upload_mobile_inventory(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Upload daily mobile inventory stock sheet"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0,
+            'date': today
+        }
+        
+        # Delete previous inventory for today (replace mode)
+        await db.mobile_inventory.delete_many({'uploadDate': today})
+        
+        # Expected columns: StoreCode, ModelName, SerialNumber
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                store_code = str(row[0]).strip() if row[0] else None
+                model_name = str(row[1]).strip() if row[1] else None
+                serial_number = str(row[2]).strip() if row[2] else None
+                
+                if not store_code or not model_name or not serial_number:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'error': 'StoreCode, ModelName, and SerialNumber are required'
+                    })
+                    continue
+                
+                # Verify store exists
+                store = await db.stores.find_one({'storeId': store_code})
+                if not store:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeCode': store_code,
+                        'error': f'Store {store_code} not found'
+                    })
+                    continue
+                
+                # Insert inventory item
+                inventory_item = {
+                    'id': str(uuid.uuid4()),
+                    'storeId': store_code,
+                    'modelName': model_name,
+                    'serialNumber': serial_number,
+                    'uploadDate': today,
+                    'createdAt': datetime.now(timezone.utc).isoformat()
+                }
+                
+                await db.mobile_inventory.insert_one(inventory_item)
+                results['success'].append({
+                    'row': row_idx,
+                    'storeCode': store_code,
+                    'model': model_name,
+                    'serial': serial_number
+                })
+                
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'error': str(e)
+                })
+        
+        # After uploading inventory, generate audit tasks for all stores
+        await generate_mobile_audit_tasks(today)
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+async def generate_mobile_audit_tasks(date: str):
+    """Generate random mobile audit tasks for each store"""
+    import random
+    
+    # Get all stores
+    stores = await db.stores.find({}, {'_id': 0}).to_list(1000)
+    
+    for store in stores:
+        store_id = store['storeId']
+        
+        # Get inventory for this store today
+        inventory = await db.mobile_inventory.find(
+            {'storeId': store_id, 'uploadDate': date},
+            {'_id': 0}
+        ).to_list(1000)
+        
+        if len(inventory) < 3:
+            continue  # Skip stores with less than 3 phones
+        
+        # Randomly select 3 phones
+        selected_mobiles = random.sample(inventory, 3)
+        
+        # Check if audit task already exists for today
+        existing = await db.mobile_audit_tasks.find_one({
+            'storeId': store_id,
+            'date': date
+        })
+        
+        if existing:
+            # Update existing task with new mobiles
+            await db.mobile_audit_tasks.update_one(
+                {'storeId': store_id, 'date': date},
+                {'$set': {
+                    'assignedMobiles': [
+                        {'id': m['id'], 'modelName': m['modelName'], 'serialNumber': m['serialNumber']}
+                        for m in selected_mobiles
+                    ],
+                    'status': 'pending',
+                    'submittedImages': []
+                }}
+            )
+        else:
+            # Create new audit task
+            audit_task = {
+                'id': str(uuid.uuid4()),
+                'storeId': store_id,
+                'date': date,
+                'assignedMobiles': [
+                    {'id': m['id'], 'modelName': m['modelName'], 'serialNumber': m['serialNumber']}
+                    for m in selected_mobiles
+                ],
+                'submittedImages': [],
+                'status': 'pending',
+                'createdAt': datetime.now(timezone.utc).isoformat()
+            }
+            await db.mobile_audit_tasks.insert_one(audit_task)
+
+@api_router.get('/admin/mobile-inventory')
+async def get_mobile_inventory(date: str = None, store_id: str = None, current_user: User = Depends(get_current_user)):
+    """Get mobile inventory for admin"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    query = {}
+    if date:
+        query['uploadDate'] = date
+    if store_id:
+        query['storeId'] = store_id
+    
+    inventory = await db.mobile_inventory.find(query, {'_id': 0}).to_list(1000)
+    return inventory
+
+@api_router.get('/admin/mobile-inventory-stats')
+async def get_mobile_inventory_stats(current_user: User = Depends(get_current_user)):
+    """Get mobile inventory statistics"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    # Get today's inventory count by store
+    pipeline = [
+        {'$match': {'uploadDate': today}},
+        {'$group': {'_id': '$storeId', 'count': {'$sum': 1}}}
+    ]
+    store_counts = await db.mobile_inventory.aggregate(pipeline).to_list(100)
+    
+    # Get today's audit task status
+    audit_tasks = await db.mobile_audit_tasks.find({'date': today}, {'_id': 0}).to_list(100)
+    
+    return {
+        'date': today,
+        'totalPhones': sum(s['count'] for s in store_counts),
+        'storeInventory': {s['_id']: s['count'] for s in store_counts},
+        'auditTasks': len(audit_tasks),
+        'completedAudits': len([t for t in audit_tasks if t['status'] == 'completed']),
+        'pendingAudits': len([t for t in audit_tasks if t['status'] in ['pending', 'partial']])
+    }
+
+@api_router.get('/admin/download-inventory-template')
+async def download_inventory_template(current_user: User = Depends(get_current_user)):
+    """Download mobile inventory Excel template"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Mobile Inventory'
+    
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['StoreCode', 'ModelName', 'SerialNumber']
+    ws.append(headers)
+    
+    # Example rows
+    ws.append(['STR001', 'iPhone 15 Pro', 'IMEI123456789'])
+    ws.append(['STR001', 'Samsung Galaxy S24', 'IMEI987654321'])
+    ws.append(['STR002', 'iPhone 15', 'IMEI111222333'])
+    
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center')
+    
+    ws.column_dimensions['A'].width = 15
+    ws.column_dimensions['B'].width = 25
+    ws.column_dimensions['C'].width = 20
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename=mobile_inventory_template.xlsx'}
+    )
+
+@api_router.get('/manager/mobile-audit')
+async def get_manager_mobile_audit(current_user: User = Depends(get_current_user)):
+    """Get today's mobile audit task for store manager"""
+    if current_user.role != 'manager':
+        raise HTTPException(status_code=403, detail='Manager access required')
+    
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    audit_task = await db.mobile_audit_tasks.find_one(
+        {'storeId': current_user.storeId, 'date': today},
+        {'_id': 0}
+    )
+    
+    if not audit_task:
+        return {'hasAudit': False, 'message': 'No mobile audit assigned for today'}
+    
+    return {
+        'hasAudit': True,
+        'auditTask': audit_task
+    }
+
+@api_router.post('/manager/submit-mobile-audit')
+async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get_current_user)):
+    """Submit mobile audit photo"""
+    if current_user.role != 'manager':
+        raise HTTPException(status_code=403, detail='Manager access required')
+    
+    mobile_id = audit_data.get('mobileId')
+    image_url = audit_data.get('imageUrl')
+    latitude = audit_data.get('latitude')
+    longitude = audit_data.get('longitude')
+    
+    if not mobile_id or not image_url:
+        raise HTTPException(status_code=400, detail='mobileId and imageUrl are required')
+    
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    # Get audit task
+    audit_task = await db.mobile_audit_tasks.find_one(
+        {'storeId': current_user.storeId, 'date': today}
+    )
+    
+    if not audit_task:
+        raise HTTPException(status_code=404, detail='No audit task found for today')
+    
+    # Verify mobile is in assigned list
+    assigned_ids = [m['id'] for m in audit_task['assignedMobiles']]
+    if mobile_id not in assigned_ids:
+        raise HTTPException(status_code=400, detail='This mobile is not assigned for audit')
+    
+    # Verify location if store has coordinates
+    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+    if store and store.get('latitude') and store.get('longitude') and latitude and longitude:
+        distance = calculate_distance_meters(latitude, longitude, store['latitude'], store['longitude'])
+        if distance > GEOFENCE_RADIUS_METERS:
+            raise HTTPException(
+                status_code=403,
+                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store. Current distance: {int(distance)} meters'
+            )
+    
+    # Check if already submitted for this mobile
+    existing_submissions = audit_task.get('submittedImages', [])
+    already_submitted = any(s['mobileId'] == mobile_id for s in existing_submissions)
+    
+    if already_submitted:
+        raise HTTPException(status_code=400, detail='Photo already submitted for this mobile')
+    
+    # Add submission
+    submission = {
+        'mobileId': mobile_id,
+        'imageUrl': image_url,
+        'submittedAt': datetime.now(timezone.utc).isoformat(),
+        'location': {'latitude': latitude, 'longitude': longitude} if latitude and longitude else None
+    }
+    
+    existing_submissions.append(submission)
+    
+    # Update status
+    new_status = 'completed' if len(existing_submissions) >= 3 else 'partial'
+    
+    await db.mobile_audit_tasks.update_one(
+        {'storeId': current_user.storeId, 'date': today},
+        {'$set': {
+            'submittedImages': existing_submissions,
+            'status': new_status
+        }}
+    )
+    
+    return {
+        'success': True,
+        'message': 'Audit photo submitted',
+        'submittedCount': len(existing_submissions),
+        'totalRequired': 3,
+        'status': new_status
+    }
+
+@api_router.get('/admin/mobile-audit-results')
+async def get_mobile_audit_results(date: str = None, current_user: User = Depends(get_current_user)):
+    """Get mobile audit results for admin"""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    if not date:
+        date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    audit_tasks = await db.mobile_audit_tasks.find({'date': date}, {'_id': 0}).to_list(1000)
+    
+    # Enrich with store names
+    stores = {s['storeId']: s['name'] for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(1000)}
+    
+    for task in audit_tasks:
+        task['storeName'] = stores.get(task['storeId'], task['storeId'])
+    
+    return audit_tasks
+
+@api_router.get('/head/mobile-audit-results')
+async def get_head_mobile_audit_results(date: str = None, current_user: User = Depends(get_current_user)):
+    """Get mobile audit results for retail head's stores"""
+    if current_user.role != 'head':
+        raise HTTPException(status_code=403, detail='Retail head access required')
+    
+    if not date:
+        date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    audit_tasks = await db.mobile_audit_tasks.find(
+        {'date': date, 'storeId': {'$in': current_user.assignedStores or []}},
+        {'_id': 0}
+    ).to_list(1000)
+    
+    # Enrich with store names
+    stores = {s['storeId']: s['name'] for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(1000)}
+    
+    for task in audit_tasks:
+        task['storeName'] = stores.get(task['storeId'], task['storeId'])
+    
+    return audit_tasks
+
 # ============ PUSH NOTIFICATION ENDPOINTS ============
 
 @api_router.get('/push/vapid-public-key')
