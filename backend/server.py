@@ -182,6 +182,31 @@ async def create_user(user_data: UserCreate, current_user: User = Depends(get_cu
     await db.users.insert_one(doc)
     return user_obj
 
+@api_router.put('/admin/users/{user_id}', response_model=User)
+async def update_user(user_id: str, user_data: UserCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    user_dict = user_data.model_dump()
+    
+    # Only hash password if it's being updated (not empty)
+    if user_dict.get('password'):
+        user_dict['password'] = hash_password(user_dict['password'])
+    else:
+        # If password is empty, don't update it
+        user_dict.pop('password', None)
+    
+    # Remove fields that shouldn't be updated
+    update_dict = {k: v for k, v in user_dict.items() if k != 'password' or user_dict.get('password')}
+    
+    await db.users.update_one(
+        {'id': user_id},
+        {'$set': update_dict}
+    )
+    
+    updated_user = await db.users.find_one({'id': user_id}, {'_id': 0, 'password': 0})
+    return User(**updated_user)
+
 @api_router.get('/admin/users', response_model=List[User])
 async def get_users(current_user: User = Depends(get_current_user)):
     if current_user.role != 'admin':
