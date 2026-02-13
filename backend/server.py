@@ -1036,7 +1036,7 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
         }
         
         # Expected columns: Email, Password, Role, StoreId, StoreName
-        headers = [cell.value for cell in ws[1]]
+        # headers = [cell.value for cell in ws[1]]  # Available for validation if needed
         
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):  # Skip empty rows
