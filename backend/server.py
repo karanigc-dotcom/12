@@ -806,12 +806,6 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         {'_id': 0}
     ).to_list(1000)
     
-    # Get store managers for assigned stores
-    managers = await db.users.find(
-        {'role': 'manager', 'storeId': {'$in': current_user.assignedStores or []}},
-        {'_id': 0}
-    ).to_list(1000)
-    
     # ============ MOBILE AUDIT ANALYTICS ============
     # Get mobile audit tasks for weekly and monthly periods (only for assigned stores)
     monthly_audit_tasks = await db.mobile_audit_tasks.find(
