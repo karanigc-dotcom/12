@@ -225,9 +225,34 @@ const MobileAuditTask = () => {
                     </div>
                   </div>
                   {submitted ? (
-                    <div className="flex items-center gap-2 text-green-600">
-                      <CheckCircle className="w-5 h-5" />
-                      <span className="text-sm font-medium">Submitted</span>
+                    <div className="flex flex-col items-end gap-1">
+                      <div className="flex items-center gap-2">
+                        {verificationStatus === 'verified' ? (
+                          <CheckCircle className="w-5 h-5 text-green-600" />
+                        ) : verificationStatus === 'failed' ? (
+                          <AlertCircle className="w-5 h-5 text-red-600" />
+                        ) : verificationStatus === 'review_needed' ? (
+                          <AlertCircle className="w-5 h-5 text-yellow-600" />
+                        ) : (
+                          <CheckCircle className="w-5 h-5 text-blue-600" />
+                        )}
+                        <span className={`text-sm font-medium ${
+                          verificationStatus === 'verified' ? 'text-green-600' :
+                          verificationStatus === 'failed' ? 'text-red-600' :
+                          verificationStatus === 'review_needed' ? 'text-yellow-600' :
+                          'text-blue-600'
+                        }`}>
+                          {verificationStatus === 'verified' ? 'Verified' :
+                           verificationStatus === 'failed' ? 'Not Found' :
+                           verificationStatus === 'review_needed' ? 'Under Review' :
+                           'Submitted'}
+                        </span>
+                      </div>
+                      {submission?.verification?.confidence > 0 && (
+                        <span className="text-xs text-muted-foreground">
+                          {submission.verification.confidence}% confidence
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <Button
