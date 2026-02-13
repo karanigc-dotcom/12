@@ -109,6 +109,7 @@ const StoresManagement = () => {
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Store Management</h2>
         <div className="flex space-x-2">
+          <BulkUpdateCoordinates onUploadComplete={fetchStores} />
           <BulkUploadStores onUploadComplete={fetchStores} />
           <Dialog open={open} onOpenChange={(isOpen) => {
             setOpen(isOpen);
