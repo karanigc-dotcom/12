@@ -321,7 +321,9 @@ async def create_store(store_data: StoreCreate, current_user: User = Depends(get
         storeId=store_data.storeId,
         name=store_data.name,
         retailHeadId=store_data.retailHeadId,
-        retailHeadName=retail_head['email']
+        retailHeadName=retail_head['email'],
+        latitude=store_data.latitude,
+        longitude=store_data.longitude
     )
     
     doc = store_obj.model_dump()
