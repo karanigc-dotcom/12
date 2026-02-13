@@ -130,6 +130,15 @@ class ReviewSubmission(BaseModel):
     rating: int
     comments: str
 
+# Push notification subscription model
+class PushSubscription(BaseModel):
+    endpoint: str
+    keys: dict
+
+class PushSubscriptionCreate(BaseModel):
+    subscription: dict
+    userId: str
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
