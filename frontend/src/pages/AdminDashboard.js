@@ -100,6 +100,7 @@ const AdminDashboard = () => {
           <Route path="/users" element={<UsersManagement />} />
           <Route path="/tasks" element={<TasksManagement />} />
           <Route path="/stores" element={<StoresManagement />} />
+          <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
         </Routes>
       </main>
     </div>
