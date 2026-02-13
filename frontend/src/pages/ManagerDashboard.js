@@ -358,6 +358,13 @@ const ManagerDashboard = () => {
                 </div>
               </div>
             )}
+            
+            {/* Location Notice */}
+            <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
+              <MapPin className="w-4 h-4 flex-shrink-0" />
+              <span>Your location will be verified when you submit. Make sure you're at the store.</span>
+            </div>
+            
             <div className="flex space-x-3">
               <Button
                 variant="outline"
