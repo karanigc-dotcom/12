@@ -290,10 +290,11 @@ const ManagerDashboard = () => {
                   {uploadedImages.length < selectedTask.maxImages && (
                     <label className="aspect-square border-2 border-dashed border-border rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-secondary transition-colors">
                       <Upload className="w-6 h-6 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground mt-1">Upload</span>
+                      <span className="text-xs text-muted-foreground mt-1">Capture</span>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         multiple
                         onChange={handleImageUpload}
                         className="hidden"
