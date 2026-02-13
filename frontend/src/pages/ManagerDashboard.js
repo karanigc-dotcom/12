@@ -1,0 +1,333 @@
+import { useState, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import { toast } from 'sonner';
+import { CheckCircle2, Clock, Upload, LogOut, Image as ImageIcon, Calendar } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { format } from 'date-fns';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+const ManagerDashboard = () => {
+  const { user, logout } = useAuth();
+  const [tasks, setTasks] = useState([]);
+  const [todayStatus, setTodayStatus] = useState(null);
+  const [submissions, setSubmissions] = useState([]);
+  const [selectedTask, setSelectedTask] = useState(null);
+  const [uploadedImages, setUploadedImages] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    fetchTasks();
+    fetchTodayStatus();
+    fetchSubmissions();
+  }, []);
+
+  const fetchTasks = async () => {
+    try {
+      const response = await axios.get(`${API}/manager/tasks`);
+      setTasks(response.data);
+    } catch (error) {
+      console.error('Failed to fetch tasks:', error);
+    }
+  };
+
+  const fetchTodayStatus = async () => {
+    try {
+      const response = await axios.get(`${API}/manager/today-status`);
+      setTodayStatus(response.data);
+    } catch (error) {
+      console.error('Failed to fetch status:', error);
+    }
+  };
+
+  const fetchSubmissions = async () => {
+    try {
+      const response = await axios.get(`${API}/manager/submissions`);
+      setSubmissions(response.data);
+    } catch (error) {
+      console.error('Failed to fetch submissions:', error);
+    }
+  };
+
+  const handleImageUpload = async (e) => {
+    const files = Array.from(e.target.files);
+    if (uploadedImages.length + files.length > 3) {
+      toast.error('Maximum 3 images allowed per task');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const uploadPromises = files.map(async (file) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await axios.post(`${API}/manager/upload-image`, formData);
+        return response.data.imageUrl;
+      });
+
+      const imageUrls = await Promise.all(uploadPromises);
+      setUploadedImages([...uploadedImages, ...imageUrls]);
+      toast.success('Images uploaded successfully');
+    } catch (error) {
+      toast.error('Failed to upload images');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (selectedTask.requiresImages && uploadedImages.length === 0) {
+      toast.error('Please upload at least one image');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await axios.post(`${API}/manager/submit`, {
+        taskTemplateId: selectedTask.id,
+        images: uploadedImages,
+      });
+      toast.success('Task submitted successfully!');
+      setSelectedTask(null);
+      setUploadedImages([]);
+      fetchTodayStatus();
+      fetchSubmissions();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to submit task');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    toast.success('Logged out successfully');
+  };
+
+  const completionPercentage = todayStatus
+    ? Math.round((todayStatus.completedTasks / todayStatus.totalTasks) * 100)
+    : 0;
+
+  return (
+    <div className="min-h-screen bg-surface">
+      <nav className="bg-white border-b border-border">
+        <div className="max-w-3xl mx-auto px-4 py-4">
+          <div className="flex justify-between items-center">
+            <div>
+              <h1 className="text-xl font-bold text-primary">RetailFlow</h1>
+              <p className="text-xs text-muted-foreground">{user?.storeName || user?.email}</p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+              data-testid="logout-button"
+            >
+              <LogOut className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </nav>
+
+      <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+        {todayStatus && (
+          <Card className="card-hover" data-testid="today-progress-card">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-lg">Today's Progress</CardTitle>
+                  <CardDescription className="text-sm mt-1">
+                    {format(new Date(), 'EEEE, MMMM d, yyyy')}
+                  </CardDescription>
+                </div>
+                <div className="text-right">
+                  <div className="text-3xl font-bold text-primary">{completionPercentage}%</div>
+                  <div className="text-xs text-muted-foreground">
+                    {todayStatus.completedTasks}/{todayStatus.totalTasks} completed
+                  </div>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Progress value={completionPercentage} className="h-3" />
+            </CardContent>
+          </Card>
+        )}
+
+        <Tabs defaultValue="today" className="w-full">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="today" data-testid="tab-today">Today's Tasks</TabsTrigger>
+            <TabsTrigger value="history" data-testid="tab-history">History</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="today" className="space-y-4 mt-6">
+            {tasks.map((task) => {
+              const isCompleted = todayStatus?.submittedTaskIds?.includes(task.id);
+              return (
+                <Card
+                  key={task.id}
+                  className={`card-hover ${isCompleted ? 'opacity-60' : ''}`}
+                  data-testid={`task-card-${task.id}`}
+                >
+                  <CardHeader>
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <CardTitle className="text-base flex items-center space-x-2">
+                          <span>{task.title}</span>
+                          {isCompleted && <CheckCircle2 className="w-5 h-5 text-green-600" />}
+                        </CardTitle>
+                        <CardDescription className="text-sm mt-1">
+                          {task.description}
+                        </CardDescription>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-4 mt-3 text-xs text-muted-foreground">
+                      {task.requiresImages && (
+                        <div className="flex items-center space-x-1">
+                          <ImageIcon className="w-4 h-4" />
+                          <span>Max {task.maxImages} photos</span>
+                        </div>
+                      )}
+                      {task.hasDeadline && (
+                        <div className="flex items-center space-x-1">
+                          <Clock className="w-4 h-4" />
+                          <span>Due: {task.deadlineTime}</span>
+                        </div>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <Button
+                      onClick={() => {
+                        setSelectedTask(task);
+                        setUploadedImages([]);
+                      }}
+                      disabled={isCompleted}
+                      className="w-full btn-primary"
+                      data-testid={`submit-task-button-${task.id}`}
+                    >
+                      {isCompleted ? 'Completed' : 'Submit Task'}
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </TabsContent>
+
+          <TabsContent value="history" className="space-y-4 mt-6">
+            {submissions.map((submission) => (
+              <Card key={submission.id} className="card-hover" data-testid={`submission-${submission.id}`}>
+                <CardHeader>
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
+                      <CardDescription className="text-xs mt-1">
+                        {format(new Date(submission.submittedAt), 'MMM d, yyyy - h:mm a')}
+                      </CardDescription>
+                    </div>
+                    <span className={`status-badge status-${submission.status}`}>
+                      {submission.status}
+                    </span>
+                  </div>
+                </CardHeader>
+                {(submission.rating || submission.comments) && (
+                  <CardContent>
+                    {submission.rating && (
+                      <div className="mb-2">
+                        <Label className="text-xs text-muted-foreground">Rating</Label>
+                        <div className="flex items-center space-x-1 mt-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <span
+                              key={star}
+                              className={`text-lg ${
+                                star <= submission.rating ? 'text-yellow-500' : 'text-gray-300'
+                              }`}
+                            >
+                              ★
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {submission.comments && (
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Feedback</Label>
+                        <p className="text-sm mt-1">{submission.comments}</p>
+                      </div>
+                    )}
+                  </CardContent>
+                )}
+              </Card>
+            ))}
+          </TabsContent>
+        </Tabs>
+      </main>
+
+      <Dialog open={!!selectedTask} onOpenChange={() => setSelectedTask(null)}>
+        <DialogContent data-testid="submit-task-dialog">
+          <DialogHeader>
+            <DialogTitle>{selectedTask?.title}</DialogTitle>
+            <DialogDescription>{selectedTask?.description}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            {selectedTask?.requiresImages && (
+              <div className="space-y-3">
+                <Label>Upload Images (Max {selectedTask.maxImages})</Label>
+                <div className="grid grid-cols-3 gap-3">
+                  {uploadedImages.map((img, idx) => (
+                    <div key={idx} className="image-preview aspect-square">
+                      <img src={img} alt={`Upload ${idx + 1}`} />
+                    </div>
+                  ))}
+                  {uploadedImages.length < selectedTask.maxImages && (
+                    <label className="aspect-square border-2 border-dashed border-border rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-secondary transition-colors">
+                      <Upload className="w-6 h-6 text-muted-foreground" />
+                      <span className="text-xs text-muted-foreground mt-1">Upload</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleImageUpload}
+                        className="hidden"
+                        disabled={uploading}
+                        data-testid="image-upload-input"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="flex space-x-3">
+              <Button
+                variant="outline"
+                onClick={() => setSelectedTask(null)}
+                className="flex-1"
+                data-testid="cancel-submit-button"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleSubmit}
+                disabled={submitting || uploading}
+                className="flex-1 btn-primary"
+                data-testid="confirm-submit-button"
+              >
+                {submitting ? 'Submitting...' : 'Submit'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default ManagerDashboard;
