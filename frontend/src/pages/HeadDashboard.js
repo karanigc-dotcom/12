@@ -19,6 +19,7 @@ const API = `${BACKEND_URL}/api`;
 
 const HeadDashboard = () => {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const [submissions, setSubmissions] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [period, setPeriod] = useState('daily');
@@ -29,9 +30,16 @@ const HeadDashboard = () => {
   const [reviewing, setReviewing] = useState(false);
 
   useEffect(() => {
-    fetchSubmissions();
-    fetchAnalytics('daily');
-  }, []);
+    if (location.pathname === '/head' || location.pathname === '/head/submissions') {
+      fetchSubmissions();
+      fetchAnalytics('daily');
+    }
+  }, [location]);
+
+  const navItems = [
+    { path: '/head', label: 'Submissions', icon: List },
+    { path: '/head/analytics', label: 'Analytics', icon: BarChart3 },
+  ];
 
   const fetchSubmissions = async () => {
     try {
