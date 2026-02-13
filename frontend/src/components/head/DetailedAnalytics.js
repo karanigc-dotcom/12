@@ -305,7 +305,7 @@ const DetailedAnalytics = () => {
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(analytics.storeSummary).map(([storeId, data]) => (
+                {filteredStoreSummary.map(([storeId, data]) => (
                   <tr key={storeId} className="border-b border-border hover:bg-secondary" data-testid={`store-row-${storeId}`}>
                     <td className="py-3 px-4">
                       <div className="font-medium">{data.storeName}</div>
