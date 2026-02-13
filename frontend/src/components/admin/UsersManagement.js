@@ -16,6 +16,8 @@ const UsersManagement = () => {
   const [users, setUsers] = useState([]);
   const [stores, setStores] = useState([]);
   const [open, setOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
