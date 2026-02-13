@@ -281,11 +281,19 @@ async def update_user(user_id: str, user_data: UserCreate, current_user: User = 
     return User(**updated_user)
 
 @api_router.get('/admin/users', response_model=List[User])
-async def get_users(current_user: User = Depends(get_current_user)):
+async def get_users(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
     
-    users = await db.users.find({}, {'_id': 0, 'password': 0}).to_list(1000)
+    # Ensure page_size doesn't exceed maximum
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    users = await db.users.find({}, {'_id': 0, 'password': 0}).skip(skip).limit(page_size).to_list(page_size)
     return [User(**u) for u in users]
 
 @api_router.delete('/admin/users/{user_id}')
@@ -309,11 +317,18 @@ async def create_task(task_data: TaskTemplateCreate, current_user: User = Depend
     return task_obj
 
 @api_router.get('/admin/tasks', response_model=List[TaskTemplate])
-async def get_tasks(current_user: User = Depends(get_current_user)):
+async def get_tasks(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
     
-    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    tasks = await db.task_templates.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
     return [TaskTemplate(**t) for t in tasks]
 
 @api_router.put('/admin/tasks/{task_id}', response_model=TaskTemplate)
@@ -406,11 +421,18 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
     return Store(**updated_store)
 
 @api_router.get('/admin/stores', response_model=List[Store])
-async def get_stores(current_user: User = Depends(get_current_user)):
+async def get_stores(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
     
-    stores = await db.stores.find({}, {'_id': 0}).to_list(1000)
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    stores = await db.stores.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
     return [Store(**s) for s in stores]
 
 @api_router.delete('/admin/stores/{store_id}')
@@ -439,11 +461,18 @@ async def get_admin_analytics(current_user: User = Depends(get_current_user)):
     }
 
 @api_router.get('/admin/all-submissions', response_model=List[DailySubmission])
-async def get_all_submissions(current_user: User = Depends(get_current_user)):
+async def get_all_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
     
-    submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).to_list(1000)
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     return [DailySubmission(**s) for s in submissions]
 
 @api_router.get('/admin/detailed-analytics')
