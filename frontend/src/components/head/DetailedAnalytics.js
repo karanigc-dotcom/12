@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { Download, TrendingUp, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Download, TrendingUp, Clock, CheckCircle, XCircle, AlertCircle, Smartphone, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
@@ -223,6 +223,108 @@ const DetailedAnalytics = () => {
           </CardContent>
         </Card>
       </div>
+
+      {/* Mobile Audit Analytics */}
+      {analytics.mobileAuditAnalytics && (
+        <Card data-testid="mobile-audit-analytics-card">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center">
+              <Smartphone className="w-5 h-5 mr-2 text-indigo-600" />
+              Mobile Audit Analytics
+            </CardTitle>
+            <CardDescription>AI-verified serial number audit performance for your stores</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Weekly Stats */}
+              <div className="p-4 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-lg border border-indigo-100">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-indigo-900">Weekly (Last 7 Days)</h3>
+                  <span className={`text-2xl font-bold ${
+                    analytics.mobileAuditAnalytics.weekly.correctPercentage >= 80 ? 'text-green-600' :
+                    analytics.mobileAuditAnalytics.weekly.correctPercentage >= 50 ? 'text-yellow-600' :
+                    'text-red-600'
+                  }`} data-testid="weekly-audit-percentage">
+                    {analytics.mobileAuditAnalytics.weekly.correctPercentage}%
+                  </span>
+                </div>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <ShieldCheck className="w-4 h-4 mr-1 text-green-600" />
+                      Verified
+                    </span>
+                    <span className="font-medium text-green-700">{analytics.mobileAuditAnalytics.weekly.verifiedAudits}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <AlertTriangle className="w-4 h-4 mr-1 text-yellow-600" />
+                      Needs Review
+                    </span>
+                    <span className="font-medium text-yellow-700">{analytics.mobileAuditAnalytics.weekly.needsReviewAudits}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <XCircle className="w-4 h-4 mr-1 text-red-600" />
+                      Failed
+                    </span>
+                    <span className="font-medium text-red-700">{analytics.mobileAuditAnalytics.weekly.failedAudits}</span>
+                  </div>
+                  <div className="pt-2 border-t border-indigo-200">
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600">Total Audits</span>
+                      <span className="font-semibold text-indigo-700">{analytics.mobileAuditAnalytics.weekly.totalAudits}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Monthly Stats */}
+              <div className="p-4 bg-gradient-to-br from-emerald-50 to-teal-50 rounded-lg border border-emerald-100">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-emerald-900">Monthly (Last 30 Days)</h3>
+                  <span className={`text-2xl font-bold ${
+                    analytics.mobileAuditAnalytics.monthly.correctPercentage >= 80 ? 'text-green-600' :
+                    analytics.mobileAuditAnalytics.monthly.correctPercentage >= 50 ? 'text-yellow-600' :
+                    'text-red-600'
+                  }`} data-testid="monthly-audit-percentage">
+                    {analytics.mobileAuditAnalytics.monthly.correctPercentage}%
+                  </span>
+                </div>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <ShieldCheck className="w-4 h-4 mr-1 text-green-600" />
+                      Verified
+                    </span>
+                    <span className="font-medium text-green-700">{analytics.mobileAuditAnalytics.monthly.verifiedAudits}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <AlertTriangle className="w-4 h-4 mr-1 text-yellow-600" />
+                      Needs Review
+                    </span>
+                    <span className="font-medium text-yellow-700">{analytics.mobileAuditAnalytics.monthly.needsReviewAudits}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center text-gray-600">
+                      <XCircle className="w-4 h-4 mr-1 text-red-600" />
+                      Failed
+                    </span>
+                    <span className="font-medium text-red-700">{analytics.mobileAuditAnalytics.monthly.failedAudits}</span>
+                  </div>
+                  <div className="pt-2 border-t border-emerald-200">
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600">Total Audits</span>
+                      <span className="font-semibold text-emerald-700">{analytics.mobileAuditAnalytics.monthly.totalAudits}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
