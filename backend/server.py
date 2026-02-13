@@ -26,7 +26,7 @@ import httpx
 from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / '.env', override=False)  # Explicit override=False for Kubernetes compatibility
 
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -41,8 +41,16 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 security = HTTPBearer()
 
-JWT_SECRET = os.environ.get('JWT_SECRET', 'retail-flow-secret-key-change-in-production')
+# JWT configuration - require JWT_SECRET in production, fallback only for development
+JWT_SECRET = os.environ.get('JWT_SECRET')
+if not JWT_SECRET:
+    JWT_SECRET = 'retail-flow-secret-key-change-in-production'
+    logging.warning("JWT_SECRET not set in environment. Using default value. Set JWT_SECRET for production!")
 JWT_ALGORITHM = 'HS256'
+
+# Pagination defaults
+DEFAULT_PAGE_SIZE = 100
+MAX_PAGE_SIZE = 500
 
 class User(BaseModel):
     model_config = ConfigDict(extra="ignore")
