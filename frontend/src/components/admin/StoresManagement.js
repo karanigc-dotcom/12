@@ -50,14 +50,36 @@ const StoresManagement = () => {
 
   const handleCreate = async () => {
     try {
-      await axios.post(`${API}/admin/stores`, formData);
-      toast.success('Store created successfully');
+      if (editMode) {
+        await axios.put(`${API}/admin/stores/${currentStore.id}`, formData);
+        toast.success('Store updated successfully');
+      } else {
+        await axios.post(`${API}/admin/stores`, formData);
+        toast.success('Store created successfully');
+      }
       setOpen(false);
-      setFormData({ storeId: '', name: '', retailHeadId: '' });
+      resetForm();
       fetchStores();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to create store');
+      toast.error(error.response?.data?.detail || 'Failed to save store');
     }
+  };
+
+  const handleEdit = (store) => {
+    setCurrentStore(store);
+    setFormData({
+      storeId: store.storeId,
+      name: store.name,
+      retailHeadId: store.retailHeadId,
+    });
+    setEditMode(true);
+    setOpen(true);
+  };
+
+  const resetForm = () => {
+    setFormData({ storeId: '', name: '', retailHeadId: '' });
+    setEditMode(false);
+    setCurrentStore(null);
   };
 
   const handleDelete = async (storeId) => {
