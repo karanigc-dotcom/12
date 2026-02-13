@@ -53,11 +53,16 @@ const StoresManagement = () => {
 
   const handleCreate = async () => {
     try {
+      const payload = {
+        ...formData,
+        latitude: formData.latitude ? parseFloat(formData.latitude) : null,
+        longitude: formData.longitude ? parseFloat(formData.longitude) : null,
+      };
       if (editMode) {
-        await axios.put(`${API}/admin/stores/${currentStore.id}`, formData);
+        await axios.put(`${API}/admin/stores/${currentStore.id}`, payload);
         toast.success('Store updated successfully');
       } else {
-        await axios.post(`${API}/admin/stores`, formData);
+        await axios.post(`${API}/admin/stores`, payload);
         toast.success('Store created successfully');
       }
       setOpen(false);
@@ -74,13 +79,15 @@ const StoresManagement = () => {
       storeId: store.storeId,
       name: store.name,
       retailHeadId: store.retailHeadId,
+      latitude: store.latitude || '',
+      longitude: store.longitude || '',
     });
     setEditMode(true);
     setOpen(true);
   };
 
   const resetForm = () => {
-    setFormData({ storeId: '', name: '', retailHeadId: '' });
+    setFormData({ storeId: '', name: '', retailHeadId: '', latitude: '', longitude: '' });
     setEditMode(false);
     setCurrentStore(null);
   };
