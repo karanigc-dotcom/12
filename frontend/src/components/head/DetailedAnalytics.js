@@ -66,6 +66,17 @@ const DetailedAnalytics = () => {
     }
   };
 
+  const applyFilters = () => {
+    fetchDetailedAnalytics();
+    toast.success('Filters applied');
+  };
+
+  const resetFilters = () => {
+    setFilters({ startDate: '', endDate: '', storeId: 'all' });
+    fetchDetailedAnalytics();
+    toast.success('Filters reset');
+  };
+
   if (loading || !analytics) {
     return <div className="flex items-center justify-center py-12">Loading analytics...</div>;
   }
