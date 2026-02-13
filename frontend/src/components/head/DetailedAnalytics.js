@@ -87,6 +87,10 @@ const DetailedAnalytics = () => {
     { name: 'Not Submitted', value: analytics.notSubmittedCount, color: '#EF4444' },
   ];
 
+  const filteredStoreSummary = filters.storeId === 'all'
+    ? Object.entries(analytics.storeSummary)
+    : Object.entries(analytics.storeSummary).filter(([storeId]) => storeId === filters.storeId);
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
