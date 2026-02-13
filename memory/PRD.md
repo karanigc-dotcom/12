@@ -53,6 +53,10 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - **30-Day Monthly Trend Chart**: Bar chart showing submissions over last 30 days
 - Advanced filters (date range, store)
 - Store-wise performance summary table
+- **Mobile Audit Analytics** (Added Feb 13, 2026):
+  - Weekly and Monthly correct audit percentage
+  - Breakdown: Verified, Needs Review, Failed, Total Audits
+  - Available for both Admin and Retail Head dashboards
 
 ### Mobile Inventory Audit
 - **Admin uploads daily stock sheet** (StoreCode, ModelName, SerialNumber)
