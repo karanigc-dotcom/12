@@ -200,11 +200,17 @@ const MobileAuditTask = () => {
           <div className="space-y-3">
             {task.assignedMobiles.map((mobile, idx) => {
               const submitted = isSubmitted(mobile.id);
+              const submission = getSubmission(mobile.id);
+              const verificationStatus = submission?.verification?.status;
+              
               return (
                 <div
                   key={mobile.id}
                   className={`flex items-center justify-between p-4 rounded-lg border ${
-                    submitted ? 'bg-green-50 border-green-200' : 'bg-secondary'
+                    verificationStatus === 'verified' ? 'bg-green-50 border-green-200' :
+                    verificationStatus === 'failed' ? 'bg-red-50 border-red-200' :
+                    verificationStatus === 'review_needed' ? 'bg-yellow-50 border-yellow-200' :
+                    submitted ? 'bg-blue-50 border-blue-200' : 'bg-secondary'
                   }`}
                 >
                   <div className="flex-1">
