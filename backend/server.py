@@ -516,6 +516,22 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
     if not task:
         raise HTTPException(status_code=404, detail='Task not found')
     
+    # Verify manager's location against store's geo-tagged location
+    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+    if store and store.get('latitude') and store.get('longitude'):
+        store_lat = store['latitude']
+        store_lon = store['longitude']
+        user_lat = submission_data.latitude
+        user_lon = submission_data.longitude
+        
+        distance = calculate_distance_meters(user_lat, user_lon, store_lat, store_lon)
+        
+        if distance > GEOFENCE_RADIUS_METERS:
+            raise HTTPException(
+                status_code=403, 
+                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit tasks. Current distance: {int(distance)} meters'
+            )
+    
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     
     existing = await db.submissions.find_one({
@@ -541,6 +557,11 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
     
     doc = submission_obj.model_dump()
     doc['submittedAt'] = doc['submittedAt'].isoformat()
+    # Store the submission location for audit purposes
+    doc['submissionLocation'] = {
+        'latitude': submission_data.latitude,
+        'longitude': submission_data.longitude
+    }
     
     await db.submissions.insert_one(doc)
     return submission_obj
