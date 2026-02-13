@@ -674,14 +674,21 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
     return submission_obj
 
 @api_router.get('/manager/submissions', response_model=List[DailySubmission])
-async def get_manager_submissions(current_user: User = Depends(get_current_user)):
+async def get_manager_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'manager':
         raise HTTPException(status_code=403, detail='Manager access required')
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
     
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id},
         {'_id': 0}
-    ).sort('submittedAt', -1).to_list(1000)
+    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     
     return [DailySubmission(**s) for s in submissions]
 
@@ -691,11 +698,11 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail='Manager access required')
     
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id, 'date': today},
         {'_id': 0}
-    ).to_list(1000)
+    ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
     
     submitted_task_ids = {s['taskTemplateId'] for s in submissions}
     
@@ -707,14 +714,21 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
     }
 
 @api_router.get('/head/submissions', response_model=List[DailySubmission])
-async def get_head_submissions(current_user: User = Depends(get_current_user)):
+async def get_head_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
     if current_user.role != 'head':
         raise HTTPException(status_code=403, detail='Retail head access required')
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
     
     submissions = await db.submissions.find(
         {'storeId': {'$in': current_user.assignedStores or []}},
         {'_id': 0}
-    ).sort('submittedAt', -1).to_list(1000)
+    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     
     return [DailySubmission(**s) for s in submissions]
 
