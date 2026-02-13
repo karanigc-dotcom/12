@@ -97,7 +97,10 @@ const StoresManagement = () => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Store Management</h2>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={(isOpen) => {
+          setOpen(isOpen);
+          if (!isOpen) resetForm();
+        }}>
           <DialogTrigger asChild>
             <Button className="btn-primary" data-testid="create-store-button">
               <StoreIcon className="w-4 h-4 mr-2" />
@@ -106,8 +109,10 @@ const StoresManagement = () => {
           </DialogTrigger>
           <DialogContent data-testid="create-store-dialog">
             <DialogHeader>
-              <DialogTitle>Create New Store</DialogTitle>
-              <DialogDescription>Add a store and assign to a retail head</DialogDescription>
+              <DialogTitle>{editMode ? 'Edit Store' : 'Create New Store'}</DialogTitle>
+              <DialogDescription>
+                {editMode ? 'Update store information' : 'Add a store and assign to a retail head'}
+              </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div>
@@ -117,6 +122,7 @@ const StoresManagement = () => {
                   onChange={(e) => setFormData({ ...formData, storeId: e.target.value })}
                   placeholder="e.g., STR001"
                   data-testid="store-id-input"
+                  disabled={editMode}
                 />
               </div>
               <div>
@@ -144,7 +150,7 @@ const StoresManagement = () => {
                 </Select>
               </div>
               <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-store-button">
-                Create Store
+                {editMode ? 'Update Store' : 'Create Store'}
               </Button>
             </div>
           </DialogContent>
