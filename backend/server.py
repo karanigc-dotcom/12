@@ -454,6 +454,329 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
         'averageRating': round(avg_rating, 2)
     }
 
+@api_router.get('/head/detailed-analytics')
+async def get_head_detailed_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'head':
+        raise HTTPException(status_code=403, detail='Retail head access required')
+    
+    # Get date range
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Get all task templates
+    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    
+    # Get all submissions for assigned stores
+    submissions = await db.submissions.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).to_list(1000)
+    
+    # Get store managers for assigned stores
+    managers = await db.users.find(
+        {'role': 'manager', 'storeId': {'$in': current_user.assignedStores or []}},
+        {'_id': 0}
+    ).to_list(1000)
+    
+    # Calculate on-time vs late submissions
+    on_time_count = 0
+    late_count = 0
+    not_submitted_count = 0
+    
+    for task in tasks:
+        if task.get('hasDeadline'):
+            for submission in submissions:
+                if submission.get('taskTemplateId') == task['id']:
+                    submitted_time = datetime.fromisoformat(submission['submittedAt'].replace('Z', '+00:00'))
+                    deadline_time_str = task.get('deadlineTime', '23:59')
+                    deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
+                    
+                    submission_date = datetime.fromisoformat(submission['date'])
+                    deadline = submission_date.replace(hour=deadline_hour, minute=deadline_minute, tzinfo=timezone.utc)
+                    
+                    if submitted_time <= deadline:
+                        on_time_count += 1
+                    else:
+                        late_count += 1
+    
+    # Store-wise completion summary
+    store_summary = {}
+    for store_id in current_user.assignedStores or []:
+        store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+        if store:
+            store_submissions = [s for s in submissions if s['storeId'] == store_id]
+            completed_tasks = len(store_submissions)
+            total_tasks = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
+            
+            store_summary[store_id] = {
+                'storeName': store['name'],
+                'completedTasks': completed_tasks,
+                'totalTasks': total_tasks,
+                'completionRate': round((completed_tasks / total_tasks * 100) if total_tasks > 0 else 0, 2),
+                'onTimeSubmissions': len([s for s in store_submissions if s.get('status') != 'pending']),
+                'pendingReviews': len([s for s in store_submissions if s.get('status') == 'pending'])
+            }
+    
+    # Daily chart data for last 7 days
+    chart_data = []
+    for i in range(7):
+        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'onTime': len([s for s in day_submissions if s.get('status') == 'approved'])
+        })
+    
+    return {
+        'onTimeCount': on_time_count,
+        'lateCount': late_count,
+        'notSubmittedCount': not_submitted_count,
+        'storeSummary': store_summary,
+        'chartData': chart_data,
+        'totalStores': len(current_user.assignedStores or []),
+        'totalTasks': len(tasks)
+    }
+
+@api_router.get('/head/export-report')
+async def export_head_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'head':
+        raise HTTPException(status_code=403, detail='Retail head access required')
+    
+    # Get date range
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Get all data
+    submissions = await db.submissions.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).sort('date', -1).to_list(1000)
+    
+    # Create Excel workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Task Report'
+    
+    # Header styling
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    # Headers
+    headers = ['Date', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Reviewed By', 'Comments']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    # Data rows
+    for row_idx, submission in enumerate(submissions, 2):
+        ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
+        ws.cell(row=row_idx, column=2, value=submission.get('storeName', ''))
+        ws.cell(row=row_idx, column=3, value=submission.get('storeManagerName', ''))
+        ws.cell(row=row_idx, column=4, value=submission.get('taskTitle', ''))
+        ws.cell(row=row_idx, column=5, value=submission.get('status', '').upper())
+        ws.cell(row=row_idx, column=6, value=submission.get('rating', 'N/A'))
+        ws.cell(row=row_idx, column=7, value=submission.get('submittedAt', ''))
+        ws.cell(row=row_idx, column=8, value=submission.get('reviewedBy', 'N/A'))
+        ws.cell(row=row_idx, column=9, value=submission.get('comments', ''))
+        
+        # Status color coding
+        status_cell = ws.cell(row=row_idx, column=5)
+        if submission.get('status') == 'approved':
+            status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+            status_cell.font = Font(color='10B981', bold=True)
+        elif submission.get('status') == 'rejected':
+            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
+            status_cell.font = Font(color='EF4444', bold=True)
+        else:
+            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+            status_cell.font = Font(color='F59E0B', bold=True)
+    
+    # Adjust column widths
+    ws.column_dimensions['A'].width = 12
+    ws.column_dimensions['B'].width = 20
+    ws.column_dimensions['C'].width = 25
+    ws.column_dimensions['D'].width = 30
+    ws.column_dimensions['E'].width = 12
+    ws.column_dimensions['F'].width = 10
+    ws.column_dimensions['G'].width = 20
+    ws.column_dimensions['H'].width = 25
+    ws.column_dimensions['I'].width = 40
+    
+    # Save to bytes
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'RetailFlow_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
+
+@api_router.get('/admin/detailed-analytics')
+async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    # Get date range
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Get all submissions
+    submissions = await db.submissions.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).to_list(1000)
+    
+    # Get all stores
+    stores = await db.stores.find({}, {'_id': 0}).to_list(1000)
+    
+    # Get all tasks
+    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    
+    # Store-wise summary
+    store_summary = {}
+    for store in stores:
+        store_submissions = [s for s in submissions if s.get('storeId') == store['storeId']]
+        completed = len(store_submissions)
+        total_expected = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
+        
+        store_summary[store['storeId']] = {
+            'storeName': store['name'],
+            'retailHeadName': store['retailHeadName'],
+            'completedTasks': completed,
+            'totalTasks': total_expected,
+            'completionRate': round((completed / total_expected * 100) if total_expected > 0 else 0, 2),
+            'approvedTasks': len([s for s in store_submissions if s.get('status') == 'approved']),
+            'rejectedTasks': len([s for s in store_submissions if s.get('status') == 'rejected']),
+            'pendingTasks': len([s for s in store_submissions if s.get('status') == 'pending'])
+        }
+    
+    # Daily chart data
+    chart_data = []
+    for i in range(7):
+        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending'])
+        })
+    
+    return {
+        'storeSummary': store_summary,
+        'chartData': chart_data,
+        'totalSubmissions': len(submissions),
+        'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
+        'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
+        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending'])
+    }
+
+@api_router.get('/admin/export-report')
+async def export_admin_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    # Get date range
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Get all submissions
+    submissions = await db.submissions.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).sort('date', -1).to_list(1000)
+    
+    # Create Excel workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'System Report'
+    
+    # Header styling
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    # Headers
+    headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Reviewed By', 'Comments']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    # Data rows
+    for row_idx, submission in enumerate(submissions, 2):
+        ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
+        ws.cell(row=row_idx, column=2, value=submission.get('storeId', ''))
+        ws.cell(row=row_idx, column=3, value=submission.get('storeName', ''))
+        ws.cell(row=row_idx, column=4, value=submission.get('storeManagerName', ''))
+        ws.cell(row=row_idx, column=5, value=submission.get('taskTitle', ''))
+        ws.cell(row=row_idx, column=6, value=submission.get('status', '').upper())
+        ws.cell(row=row_idx, column=7, value=submission.get('rating', 'N/A'))
+        ws.cell(row=row_idx, column=8, value=submission.get('submittedAt', ''))
+        ws.cell(row=row_idx, column=9, value=submission.get('reviewedBy', 'N/A'))
+        ws.cell(row=row_idx, column=10, value=submission.get('comments', ''))
+        
+        # Status color coding
+        status_cell = ws.cell(row=row_idx, column=6)
+        if submission.get('status') == 'approved':
+            status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+            status_cell.font = Font(color='10B981', bold=True)
+        elif submission.get('status') == 'rejected':
+            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
+            status_cell.font = Font(color='EF4444', bold=True)
+        else:
+            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+            status_cell.font = Font(color='F59E0B', bold=True)
+    
+    # Adjust column widths
+    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
+        ws.column_dimensions[col].width = 15 if col in ['A', 'B', 'F', 'G'] else 25
+    ws.column_dimensions['J'].width = 40
+    
+    # Save to bytes
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'RetailFlow_System_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
+
 app.include_router(api_router)
 
 app.add_middleware(
