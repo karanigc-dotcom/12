@@ -123,7 +123,7 @@ const ManagerDashboard = () => {
         <div className="max-w-3xl mx-auto px-4 py-4">
           <div className="flex justify-between items-center">
             <div>
-              <h1 className="text-xl font-bold text-primary">RetailFlow</h1>
+              <h1 className="text-xl font-bold text-primary">VALUE PLUS</h1>
               <p className="text-xs text-muted-foreground">{user?.storeName || user?.email}</p>
             </div>
             <Button
