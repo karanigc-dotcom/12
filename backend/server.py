@@ -1722,9 +1722,97 @@ async def get_manager_mobile_audit(current_user: User = Depends(get_current_user
         'auditTask': audit_task
     }
 
+async def verify_serial_number_in_image(image_url: str, expected_serial: str) -> dict:
+    """Use OpenAI Vision to verify if the image contains the expected serial number"""
+    try:
+        # Download the image and convert to base64
+        async with httpx.AsyncClient() as client:
+            response = await client.get(image_url, timeout=30.0)
+            if response.status_code != 200:
+                return {'verified': False, 'error': 'Could not download image', 'confidence': 0}
+            
+            image_data = response.content
+            image_base64 = base64.b64encode(image_data).decode('utf-8')
+        
+        # Initialize LlmChat with OpenAI Vision
+        api_key = os.environ.get('EMERGENT_LLM_KEY')
+        if not api_key:
+            logger.error("EMERGENT_LLM_KEY not found")
+            return {'verified': False, 'error': 'AI verification not configured', 'confidence': 0}
+        
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"audit-verify-{uuid.uuid4()}",
+            system_message="""You are a serial number verification assistant. Your job is to:
+1. Look at the image of a mobile phone
+2. Find any serial numbers, IMEI numbers, or identification codes visible in the image
+3. Check if the expected serial number is present in the image
+4. Respond in JSON format only."""
+        ).with_model("openai", "gpt-4o")
+        
+        # Create message with image
+        image_content = ImageContent(image_base64=image_base64)
+        
+        user_message = UserMessage(
+            text=f"""Analyze this image of a mobile phone and check if you can see the serial number: "{expected_serial}"
+
+Look for:
+- Serial numbers on stickers
+- IMEI numbers
+- Any text that matches or contains "{expected_serial}"
+
+Respond ONLY with JSON in this exact format:
+{{
+    "found_serials": ["list of any serial/IMEI numbers you can see"],
+    "expected_serial_found": true or false,
+    "confidence": 0-100 (how confident you are),
+    "match_type": "exact" or "partial" or "none",
+    "notes": "brief explanation"
+}}""",
+            file_contents=[image_content]
+        )
+        
+        response = await chat.send_message(user_message)
+        
+        # Parse the response
+        try:
+            # Clean up response - remove markdown code blocks if present
+            response_text = response.strip()
+            if response_text.startswith('```'):
+                response_text = response_text.split('\n', 1)[1]
+            if response_text.endswith('```'):
+                response_text = response_text.rsplit('\n', 1)[0]
+            response_text = response_text.replace('```json', '').replace('```', '').strip()
+            
+            result = json.loads(response_text)
+            
+            verified = result.get('expected_serial_found', False)
+            confidence = result.get('confidence', 0)
+            
+            return {
+                'verified': verified,
+                'confidence': confidence,
+                'found_serials': result.get('found_serials', []),
+                'match_type': result.get('match_type', 'none'),
+                'notes': result.get('notes', ''),
+                'error': None
+            }
+        except json.JSONDecodeError:
+            logger.error(f"Failed to parse AI response: {response}")
+            return {
+                'verified': False,
+                'error': 'Failed to parse verification result',
+                'confidence': 0,
+                'raw_response': response[:500]
+            }
+            
+    except Exception as e:
+        logger.error(f"Error verifying serial number: {e}")
+        return {'verified': False, 'error': str(e), 'confidence': 0}
+
 @api_router.post('/manager/submit-mobile-audit')
 async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get_current_user)):
-    """Submit mobile audit photo"""
+    """Submit mobile audit photo with AI verification"""
     if current_user.role != 'manager':
         raise HTTPException(status_code=403, detail='Manager access required')
     
@@ -1746,9 +1834,14 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
     if not audit_task:
         raise HTTPException(status_code=404, detail='No audit task found for today')
     
-    # Verify mobile is in assigned list
-    assigned_ids = [m['id'] for m in audit_task['assignedMobiles']]
-    if mobile_id not in assigned_ids:
+    # Find the mobile in assigned list
+    assigned_mobile = None
+    for m in audit_task['assignedMobiles']:
+        if m['id'] == mobile_id:
+            assigned_mobile = m
+            break
+    
+    if not assigned_mobile:
         raise HTTPException(status_code=400, detail='This mobile is not assigned for audit')
     
     # Verify location if store has coordinates
@@ -1768,18 +1861,52 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
     if already_submitted:
         raise HTTPException(status_code=400, detail='Photo already submitted for this mobile')
     
-    # Add submission
+    # Verify serial number using AI Vision
+    expected_serial = assigned_mobile['serialNumber']
+    verification_result = await verify_serial_number_in_image(image_url, expected_serial)
+    
+    # Determine verification status
+    if verification_result.get('error'):
+        verification_status = 'error'
+    elif verification_result.get('verified') and verification_result.get('confidence', 0) >= 70:
+        verification_status = 'verified'
+    elif verification_result.get('confidence', 0) >= 40:
+        verification_status = 'review_needed'
+    else:
+        verification_status = 'failed'
+    
+    # Add submission with verification result
     submission = {
         'mobileId': mobile_id,
         'imageUrl': image_url,
         'submittedAt': datetime.now(timezone.utc).isoformat(),
-        'location': {'latitude': latitude, 'longitude': longitude} if latitude and longitude else None
+        'location': {'latitude': latitude, 'longitude': longitude} if latitude and longitude else None,
+        'verification': {
+            'status': verification_status,
+            'verified': verification_result.get('verified', False),
+            'confidence': verification_result.get('confidence', 0),
+            'found_serials': verification_result.get('found_serials', []),
+            'match_type': verification_result.get('match_type', 'none'),
+            'notes': verification_result.get('notes', ''),
+            'error': verification_result.get('error')
+        }
     }
     
     existing_submissions.append(submission)
     
-    # Update status
-    new_status = 'completed' if len(existing_submissions) >= 3 else 'partial'
+    # Update status - only mark complete if all are verified
+    all_verified = all(
+        s.get('verification', {}).get('status') == 'verified' 
+        for s in existing_submissions
+    )
+    
+    if len(existing_submissions) >= 3:
+        if all_verified:
+            new_status = 'completed'
+        else:
+            new_status = 'review_needed'
+    else:
+        new_status = 'partial'
     
     await db.mobile_audit_tasks.update_one(
         {'storeId': current_user.storeId, 'date': today},
@@ -1789,12 +1916,27 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         }}
     )
     
+    # Prepare response message based on verification
+    if verification_status == 'verified':
+        message = f'Photo verified! Serial number {expected_serial} confirmed.'
+    elif verification_status == 'review_needed':
+        message = f'Photo submitted for review. Could not fully verify serial number.'
+    elif verification_status == 'failed':
+        message = f'Warning: Serial number {expected_serial} not found in photo. Photo submitted for admin review.'
+    else:
+        message = 'Photo submitted. Verification encountered an error - will be reviewed manually.'
+    
     return {
         'success': True,
-        'message': 'Audit photo submitted',
+        'message': message,
         'submittedCount': len(existing_submissions),
         'totalRequired': 3,
-        'status': new_status
+        'status': new_status,
+        'verification': {
+            'status': verification_status,
+            'verified': verification_result.get('verified', False),
+            'confidence': verification_result.get('confidence', 0)
+        }
     }
 
 @api_router.get('/admin/mobile-audit-results')
