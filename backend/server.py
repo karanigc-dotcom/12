@@ -760,13 +760,13 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
         submissions = await db.submissions.find(
             {'storeId': {'$in': current_user.assignedStores or []}, 'date': today},
             {'_id': 0}
-        ).to_list(1000)
+        ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
         submissions = await db.submissions.find(
             {'storeId': {'$in': current_user.assignedStores or []}, 'date': {'$gte': start_date}},
             {'_id': 0}
-        ).to_list(1000)
+        ).limit(5000).to_list(5000)  # Higher limit for analytics aggregation
     
     total = len(submissions)
     approved = len([s for s in submissions if s.get('status') == 'approved'])
