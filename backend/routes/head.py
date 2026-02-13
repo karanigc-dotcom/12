@@ -1,0 +1,317 @@
+"""Retail Head routes - review submissions and analytics."""
+from fastapi import APIRouter, HTTPException, Depends
+from fastapi.responses import StreamingResponse
+from typing import List
+from datetime import datetime, timezone, timedelta
+import io
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+
+from models.user import User
+from models.submission import DailySubmission, ReviewSubmission
+from core.database import db
+from core.security import get_current_user
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+
+router = APIRouter(prefix="/head", tags=["Retail Head"])
+
+
+def require_head(current_user: User):
+    """Verify user is a retail head."""
+    if current_user.role != 'head':
+        raise HTTPException(status_code=403, detail='Retail head access required')
+
+
+@router.get('/submissions', response_model=List[DailySubmission])
+async def get_head_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get submissions from assigned stores with pagination."""
+    require_head(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    submissions = await db.submissions.find(
+        {'storeId': {'$in': current_user.assignedStores or []}},
+        {'_id': 0}
+    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    
+    return [DailySubmission(**s) for s in submissions]
+
+
+@router.post('/review')
+async def review_submission(review_data: ReviewSubmission, current_user: User = Depends(get_current_user)):
+    """Review and approve/reject a submission."""
+    require_head(current_user)
+    
+    submission = await db.submissions.find_one({'id': review_data.submissionId}, {'_id': 0})
+    if not submission:
+        raise HTTPException(status_code=404, detail='Submission not found')
+    
+    if submission.get('storeId') not in (current_user.assignedStores or []):
+        raise HTTPException(status_code=403, detail='You can only review submissions from assigned stores')
+    
+    await db.submissions.update_one(
+        {'id': review_data.submissionId},
+        {'$set': {
+            'status': review_data.status,
+            'rating': review_data.rating,
+            'comments': review_data.comments,
+            'reviewedBy': current_user.email,
+            'reviewedAt': datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    return {'success': True}
+
+
+@router.get('/analytics')
+async def get_head_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
+    """Get analytics summary."""
+    require_head(current_user)
+    
+    if period == 'daily':
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        submissions = await db.submissions.find(
+            {'storeId': {'$in': current_user.assignedStores or []}, 'date': today},
+            {'_id': 0}
+        ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+    else:
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+        submissions = await db.submissions.find(
+            {'storeId': {'$in': current_user.assignedStores or []}, 'date': {'$gte': start_date}},
+            {'_id': 0}
+        ).limit(5000).to_list(5000)
+    
+    total = len(submissions)
+    approved = len([s for s in submissions if s.get('status') == 'approved'])
+    rejected = len([s for s in submissions if s.get('status') == 'rejected'])
+    pending = len([s for s in submissions if s.get('status') == 'pending'])
+    
+    ratings = [s.get('rating') for s in submissions if s.get('rating')]
+    avg_rating = sum(ratings) / len(ratings) if ratings else 0
+    
+    return {
+        'total': total,
+        'approved': approved,
+        'rejected': rejected,
+        'pending': pending,
+        'averageRating': round(avg_rating, 2)
+    }
+
+
+@router.get('/detailed-analytics')
+async def get_head_detailed_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
+    """Get detailed analytics with charts and mobile audit stats."""
+    require_head(current_user)
+    
+    end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
+    
+    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+    
+    submissions = await db.submissions.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).to_list(5000)
+    
+    # Mobile Audit Analytics
+    monthly_audit_tasks = await db.mobile_audit_tasks.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).to_list(5000)
+    
+    weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
+    
+    def calculate_audit_stats(audit_tasks):
+        total_audits = 0
+        verified_audits = 0
+        needs_review_audits = 0
+        failed_audits = 0
+        
+        for task in audit_tasks:
+            submitted_images = task.get('submittedImages', [])
+            for img in submitted_images:
+                total_audits += 1
+                status = img.get('verificationStatus', '').lower()
+                if status == 'verified':
+                    verified_audits += 1
+                elif status == 'needs_review':
+                    needs_review_audits += 1
+                elif status == 'failed':
+                    failed_audits += 1
+        
+        correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
+        return {
+            'totalAudits': total_audits,
+            'verifiedAudits': verified_audits,
+            'needsReviewAudits': needs_review_audits,
+            'failedAudits': failed_audits,
+            'correctPercentage': correct_percentage
+        }
+    
+    weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
+    monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
+    
+    # On-time vs late submissions
+    on_time_count = 0
+    late_count = 0
+    not_submitted_count = 0
+    
+    for task in tasks:
+        if task.get('hasDeadline'):
+            for submission in submissions:
+                if submission.get('taskTemplateId') == task['id']:
+                    submitted_time = datetime.fromisoformat(submission['submittedAt'].replace('Z', '+00:00'))
+                    deadline_time_str = task.get('deadlineTime', '23:59')
+                    deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
+                    
+                    submission_date = datetime.fromisoformat(submission['date'])
+                    deadline = submission_date.replace(hour=deadline_hour, minute=deadline_minute, tzinfo=timezone.utc)
+                    
+                    if submitted_time <= deadline:
+                        on_time_count += 1
+                    else:
+                        late_count += 1
+    
+    # Store-wise completion summary
+    store_summary = {}
+    for store_id in current_user.assignedStores or []:
+        store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+        if store:
+            store_submissions = [s for s in submissions if s['storeId'] == store_id]
+            completed_tasks = len(store_submissions)
+            total_tasks = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
+            
+            store_summary[store_id] = {
+                'storeName': store['name'],
+                'completedTasks': completed_tasks,
+                'totalTasks': total_tasks,
+                'completionRate': round((completed_tasks / total_tasks * 100) if total_tasks > 0 else 0, 2),
+                'onTimeSubmissions': len([s for s in store_submissions if s.get('status') != 'pending']),
+                'pendingReviews': len([s for s in store_submissions if s.get('status') == 'pending'])
+            }
+    
+    # Daily chart data (7 days)
+    daily_chart_data = []
+    for i in range(7):
+        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        daily_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'onTime': len([s for s in day_submissions if s.get('status') == 'approved'])
+        })
+    
+    # Monthly chart data (30 days)
+    monthly_chart_data = []
+    for i in range(30):
+        date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        monthly_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'total': len(day_submissions)
+        })
+    
+    return {
+        'onTimeCount': on_time_count,
+        'lateCount': late_count,
+        'notSubmittedCount': not_submitted_count,
+        'storeSummary': store_summary,
+        'chartData': daily_chart_data,
+        'monthlyChartData': monthly_chart_data,
+        'totalStores': len(current_user.assignedStores or []),
+        'totalTasks': len(tasks),
+        'mobileAuditAnalytics': {
+            'weekly': weekly_audit_stats,
+            'monthly': monthly_audit_stats
+        }
+    }
+
+
+@router.get('/export-report')
+async def export_head_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    """Export report to Excel."""
+    require_head(current_user)
+    
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    submissions = await db.submissions.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).sort('date', -1).to_list(5000)
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Submissions Report'
+    
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Comments']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    for row_idx, submission in enumerate(submissions, 2):
+        ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
+        ws.cell(row=row_idx, column=2, value=submission.get('storeId', ''))
+        ws.cell(row=row_idx, column=3, value=submission.get('storeName', ''))
+        ws.cell(row=row_idx, column=4, value=submission.get('storeManagerName', ''))
+        ws.cell(row=row_idx, column=5, value=submission.get('taskTitle', ''))
+        ws.cell(row=row_idx, column=6, value=submission.get('status', '').upper())
+        ws.cell(row=row_idx, column=7, value=submission.get('rating', 'N/A'))
+        ws.cell(row=row_idx, column=8, value=submission.get('submittedAt', ''))
+        ws.cell(row=row_idx, column=9, value=submission.get('comments', ''))
+        
+        status_cell = ws.cell(row=row_idx, column=6)
+        if submission.get('status') == 'approved':
+            status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+            status_cell.font = Font(color='10B981', bold=True)
+        elif submission.get('status') == 'rejected':
+            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
+            status_cell.font = Font(color='EF4444', bold=True)
+        else:
+            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+            status_cell.font = Font(color='F59E0B', bold=True)
+    
+    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']:
+        ws.column_dimensions[col].width = 15 if col in ['A', 'B', 'F', 'G'] else 25
+    ws.column_dimensions['I'].width = 40
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'RetailFlow_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
