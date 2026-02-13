@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Smartphone, Upload, Download, FileSpreadsheet, CheckCircle, XCircle, Package, RefreshCw } from 'lucide-react';
+import { Smartphone, Upload, Download, FileSpreadsheet, CheckCircle, XCircle, Package, RefreshCw, AlertCircle } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
