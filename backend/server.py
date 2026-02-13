@@ -377,7 +377,9 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
     
-    # Get date range
+    # Get date range - always get 30 days for monthly chart
+    end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     if period == 'daily':
         start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         end_date = start_date
