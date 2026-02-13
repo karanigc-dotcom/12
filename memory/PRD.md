@@ -162,9 +162,17 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
 - **Scalability**: Easy to add new features without touching other code
 - **Code review**: Smaller files, focused changes
 
+## Bug Fixes (Feb 13, 2026)
+
+### Manager Dashboard Mobile Audit Not Showing (P0 - FIXED)
+- **Issue**: Store Managers reported "No Mobile Audit Today" even when audits were assigned
+- **Root Cause**: Property name mismatch in `MobileAuditTask.js` - was checking `hasAudit` but API returns `hasAuditTask`
+- **Fix**: Changed line 157 from `if (!auditData?.hasAudit)` to `if (!auditData?.hasAuditTask)`
+- **File**: `/app/frontend/src/components/manager/MobileAuditTask.js`
+- **Status**: FIXED and verified
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
 - PDF export for reports
 - Map picker for easier coordinate entry
-- Backend Refactoring: Break `server.py` into modular structure using FastAPI APIRouter
