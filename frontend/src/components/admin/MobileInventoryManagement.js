@@ -292,7 +292,7 @@ const MobileInventoryManagement = () => {
                   <tr className="border-b">
                     <th className="text-left py-3 px-4">Store</th>
                     <th className="text-left py-3 px-4">Assigned Mobiles</th>
-                    <th className="text-left py-3 px-4">Submitted</th>
+                    <th className="text-left py-3 px-4">Verification</th>
                     <th className="text-left py-3 px-4">Status</th>
                   </tr>
                 </thead>
@@ -305,16 +305,33 @@ const MobileInventoryManagement = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="space-y-1">
-                          {task.assignedMobiles.map((mobile, idx) => (
-                            <div key={idx} className="text-xs">
-                              <span className="font-medium">{mobile.modelName}</span>
-                              <span className="text-muted-foreground ml-2">SN: {mobile.serialNumber}</span>
-                            </div>
-                          ))}
+                          {task.assignedMobiles.map((mobile, idx) => {
+                            const submission = task.submittedImages?.find(s => s.mobileId === mobile.id);
+                            return (
+                              <div key={idx} className="text-xs flex items-center gap-2">
+                                <span className="font-medium">{mobile.modelName}</span>
+                                <span className="text-muted-foreground">SN: {mobile.serialNumber}</span>
+                                {submission && getVerificationBadge(submission.verification)}
+                              </div>
+                            );
+                          })}
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-semibold">{task.submittedImages?.length || 0}</span> / 3
+                        <div className="space-y-1">
+                          {task.submittedImages?.map((sub, idx) => (
+                            <div key={idx} className="flex items-center gap-2">
+                              {sub.verification?.status === 'verified' ? (
+                                <CheckCircle className="w-4 h-4 text-green-600" />
+                              ) : sub.verification?.status === 'failed' ? (
+                                <XCircle className="w-4 h-4 text-red-600" />
+                              ) : (
+                                <AlertCircle className="w-4 h-4 text-yellow-600" />
+                              )}
+                              <span className="text-xs">{sub.verification?.confidence || 0}%</span>
+                            </div>
+                          )) || <span className="text-xs text-muted-foreground">No submissions</span>}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         {getStatusBadge(task.status)}
