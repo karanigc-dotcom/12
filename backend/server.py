@@ -94,12 +94,16 @@ class Store(BaseModel):
     name: str
     retailHeadId: str
     retailHeadName: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class StoreCreate(BaseModel):
     storeId: str
     name: str
     retailHeadId: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
 
 class DailySubmission(BaseModel):
     model_config = ConfigDict(extra="ignore")
