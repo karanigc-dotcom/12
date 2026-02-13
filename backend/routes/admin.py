@@ -1,0 +1,477 @@
+"""Admin routes - user, task, store management and analytics."""
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi.responses import StreamingResponse
+from typing import List
+from datetime import datetime, timezone, timedelta
+import io
+import uuid
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+import openpyxl
+
+from models.user import User, UserCreate
+from models.task import TaskTemplate, TaskTemplateCreate
+from models.store import Store, StoreCreate
+from models.submission import DailySubmission
+from core.database import db
+from core.security import hash_password, get_current_user
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+
+router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+def require_admin(current_user: User):
+    """Verify user is admin."""
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+
+# ==================== USER MANAGEMENT ====================
+
+@router.post('/users', response_model=User)
+async def create_user(user_data: UserCreate, current_user: User = Depends(get_current_user)):
+    """Create a new user."""
+    require_admin(current_user)
+    
+    existing = await db.users.find_one({'email': user_data.email})
+    if existing:
+        raise HTTPException(status_code=400, detail='User already exists')
+    
+    user_dict = user_data.model_dump()
+    user_dict['password'] = hash_password(user_dict['password'])
+    user_obj = User(**{k: v for k, v in user_dict.items() if k != 'password'})
+    
+    doc = user_obj.model_dump()
+    doc['password'] = user_dict['password']
+    doc['createdAt'] = doc['createdAt'].isoformat()
+    
+    await db.users.insert_one(doc)
+    return user_obj
+
+
+@router.put('/users/{user_id}', response_model=User)
+async def update_user(user_id: str, user_data: UserCreate, current_user: User = Depends(get_current_user)):
+    """Update an existing user."""
+    require_admin(current_user)
+    
+    user_dict = user_data.model_dump()
+    
+    if user_dict.get('password'):
+        user_dict['password'] = hash_password(user_dict['password'])
+    else:
+        user_dict.pop('password', None)
+    
+    update_dict = {k: v for k, v in user_dict.items() if k != 'password' or user_dict.get('password')}
+    
+    await db.users.update_one({'id': user_id}, {'$set': update_dict})
+    
+    updated_user = await db.users.find_one({'id': user_id}, {'_id': 0, 'password': 0})
+    return User(**updated_user)
+
+
+@router.get('/users', response_model=List[User])
+async def get_users(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get all users with pagination."""
+    require_admin(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    users = await db.users.find({}, {'_id': 0, 'password': 0}).skip(skip).limit(page_size).to_list(page_size)
+    return [User(**u) for u in users]
+
+
+@router.delete('/users/{user_id}')
+async def delete_user(user_id: str, current_user: User = Depends(get_current_user)):
+    """Delete a user."""
+    require_admin(current_user)
+    await db.users.delete_one({'id': user_id})
+    return {'success': True}
+
+
+# ==================== TASK MANAGEMENT ====================
+
+@router.post('/tasks', response_model=TaskTemplate)
+async def create_task(task_data: TaskTemplateCreate, current_user: User = Depends(get_current_user)):
+    """Create a new task template."""
+    require_admin(current_user)
+    
+    task_obj = TaskTemplate(**task_data.model_dump())
+    doc = task_obj.model_dump()
+    doc['createdAt'] = doc['createdAt'].isoformat()
+    
+    await db.task_templates.insert_one(doc)
+    return task_obj
+
+
+@router.get('/tasks', response_model=List[TaskTemplate])
+async def get_tasks(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get all task templates with pagination."""
+    require_admin(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    tasks = await db.task_templates.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
+    return [TaskTemplate(**t) for t in tasks]
+
+
+@router.put('/tasks/{task_id}', response_model=TaskTemplate)
+async def update_task(task_id: str, task_data: TaskTemplateCreate, current_user: User = Depends(get_current_user)):
+    """Update a task template."""
+    require_admin(current_user)
+    
+    await db.task_templates.update_one({'id': task_id}, {'$set': task_data.model_dump()})
+    
+    task = await db.task_templates.find_one({'id': task_id}, {'_id': 0})
+    return TaskTemplate(**task)
+
+
+@router.delete('/tasks/{task_id}')
+async def delete_task(task_id: str, current_user: User = Depends(get_current_user)):
+    """Delete a task template."""
+    require_admin(current_user)
+    await db.task_templates.delete_one({'id': task_id})
+    return {'success': True}
+
+
+# ==================== STORE MANAGEMENT ====================
+
+@router.post('/stores', response_model=Store)
+async def create_store(store_data: StoreCreate, current_user: User = Depends(get_current_user)):
+    """Create a new store."""
+    require_admin(current_user)
+    
+    retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
+    if not retail_head:
+        raise HTTPException(status_code=404, detail='Retail head not found')
+    
+    store_obj = Store(
+        storeId=store_data.storeId,
+        name=store_data.name,
+        retailHeadId=store_data.retailHeadId,
+        retailHeadName=retail_head['email'],
+        latitude=store_data.latitude,
+        longitude=store_data.longitude
+    )
+    
+    doc = store_obj.model_dump()
+    doc['createdAt'] = doc['createdAt'].isoformat()
+    
+    await db.stores.insert_one(doc)
+    
+    await db.users.update_one(
+        {'id': store_data.retailHeadId},
+        {'$addToSet': {'assignedStores': store_data.storeId}}
+    )
+    
+    return store_obj
+
+
+@router.put('/stores/{store_id}', response_model=Store)
+async def update_store(store_id: str, store_data: StoreCreate, current_user: User = Depends(get_current_user)):
+    """Update a store."""
+    require_admin(current_user)
+    
+    retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
+    if not retail_head:
+        raise HTTPException(status_code=404, detail='Retail head not found')
+    
+    old_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    if old_store and old_store.get('retailHeadId') != store_data.retailHeadId:
+        await db.users.update_one(
+            {'id': old_store['retailHeadId']},
+            {'$pull': {'assignedStores': old_store['storeId']}}
+        )
+        await db.users.update_one(
+            {'id': store_data.retailHeadId},
+            {'$addToSet': {'assignedStores': store_data.storeId}}
+        )
+    
+    await db.stores.update_one(
+        {'id': store_id},
+        {'$set': {
+            'storeId': store_data.storeId,
+            'name': store_data.name,
+            'retailHeadId': store_data.retailHeadId,
+            'retailHeadName': retail_head['email'],
+            'latitude': store_data.latitude,
+            'longitude': store_data.longitude
+        }}
+    )
+    
+    updated_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    return Store(**updated_store)
+
+
+@router.get('/stores', response_model=List[Store])
+async def get_stores(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get all stores with pagination."""
+    require_admin(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    stores = await db.stores.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
+    return [Store(**s) for s in stores]
+
+
+@router.delete('/stores/{store_id}')
+async def delete_store(store_id: str, current_user: User = Depends(get_current_user)):
+    """Delete a store."""
+    require_admin(current_user)
+    await db.stores.delete_one({'id': store_id})
+    return {'success': True}
+
+
+# ==================== ANALYTICS ====================
+
+@router.get('/analytics')
+async def get_admin_analytics(current_user: User = Depends(get_current_user)):
+    """Get system overview analytics."""
+    require_admin(current_user)
+    
+    total_users = await db.users.count_documents({})
+    total_stores = await db.stores.count_documents({})
+    total_tasks = await db.task_templates.count_documents({})
+    total_submissions = await db.submissions.count_documents({})
+    
+    return {
+        'totalUsers': total_users,
+        'totalStores': total_stores,
+        'totalTasks': total_tasks,
+        'totalSubmissions': total_submissions
+    }
+
+
+@router.get('/all-submissions', response_model=List[DailySubmission])
+async def get_all_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get all submissions with pagination."""
+    require_admin(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    return [DailySubmission(**s) for s in submissions]
+
+
+@router.get('/detailed-analytics')
+async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    """Get detailed analytics with charts and mobile audit stats."""
+    require_admin(current_user)
+    
+    end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
+    
+    submissions = await db.submissions.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).to_list(5000)
+    
+    stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+    
+    # Mobile Audit Analytics
+    monthly_audit_tasks = await db.mobile_audit_tasks.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).to_list(5000)
+    
+    weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
+    
+    def calculate_audit_stats(audit_tasks):
+        total_audits = 0
+        verified_audits = 0
+        needs_review_audits = 0
+        failed_audits = 0
+        
+        for task in audit_tasks:
+            submitted_images = task.get('submittedImages', [])
+            for img in submitted_images:
+                total_audits += 1
+                status = img.get('verificationStatus', '').lower()
+                if status == 'verified':
+                    verified_audits += 1
+                elif status == 'needs_review':
+                    needs_review_audits += 1
+                elif status == 'failed':
+                    failed_audits += 1
+        
+        correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
+        return {
+            'totalAudits': total_audits,
+            'verifiedAudits': verified_audits,
+            'needsReviewAudits': needs_review_audits,
+            'failedAudits': failed_audits,
+            'correctPercentage': correct_percentage
+        }
+    
+    weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
+    monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
+    
+    # Store-wise summary
+    store_summary = {}
+    for store in stores:
+        store_submissions = [s for s in submissions if s.get('storeId') == store['storeId']]
+        completed = len(store_submissions)
+        total_expected = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
+        
+        store_summary[store['storeId']] = {
+            'storeName': store['name'],
+            'retailHeadName': store['retailHeadName'],
+            'completedTasks': completed,
+            'totalTasks': total_expected,
+            'completionRate': round((completed / total_expected * 100) if total_expected > 0 else 0, 2),
+            'approvedTasks': len([s for s in store_submissions if s.get('status') == 'approved']),
+            'rejectedTasks': len([s for s in store_submissions if s.get('status') == 'rejected']),
+            'pendingTasks': len([s for s in store_submissions if s.get('status') == 'pending'])
+        }
+    
+    # Daily chart data (7 days)
+    daily_chart_data = []
+    for i in range(7):
+        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        daily_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending'])
+        })
+    
+    # Monthly chart data (30 days)
+    monthly_chart_data = []
+    for i in range(30):
+        date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        monthly_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'total': len(day_submissions)
+        })
+    
+    return {
+        'storeSummary': store_summary,
+        'chartData': daily_chart_data,
+        'monthlyChartData': monthly_chart_data,
+        'totalSubmissions': len(submissions),
+        'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
+        'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
+        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending']),
+        'mobileAuditAnalytics': {
+            'weekly': weekly_audit_stats,
+            'monthly': monthly_audit_stats
+        }
+    }
+
+
+@router.get('/export-report')
+async def export_admin_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    """Export admin report to Excel."""
+    require_admin(current_user)
+    
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    submissions = await db.submissions.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).sort('date', -1).to_list(5000)
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'System Report'
+    
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Reviewed By', 'Comments']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    for row_idx, submission in enumerate(submissions, 2):
+        ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
+        ws.cell(row=row_idx, column=2, value=submission.get('storeId', ''))
+        ws.cell(row=row_idx, column=3, value=submission.get('storeName', ''))
+        ws.cell(row=row_idx, column=4, value=submission.get('storeManagerName', ''))
+        ws.cell(row=row_idx, column=5, value=submission.get('taskTitle', ''))
+        ws.cell(row=row_idx, column=6, value=submission.get('status', '').upper())
+        ws.cell(row=row_idx, column=7, value=submission.get('rating', 'N/A'))
+        ws.cell(row=row_idx, column=8, value=submission.get('submittedAt', ''))
+        ws.cell(row=row_idx, column=9, value=submission.get('reviewedBy', 'N/A'))
+        ws.cell(row=row_idx, column=10, value=submission.get('comments', ''))
+        
+        status_cell = ws.cell(row=row_idx, column=6)
+        if submission.get('status') == 'approved':
+            status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+            status_cell.font = Font(color='10B981', bold=True)
+        elif submission.get('status') == 'rejected':
+            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
+            status_cell.font = Font(color='EF4444', bold=True)
+        else:
+            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+            status_cell.font = Font(color='F59E0B', bold=True)
+    
+    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
+        ws.column_dimensions[col].width = 15 if col in ['A', 'B', 'F', 'G'] else 25
+    ws.column_dimensions['J'].width = 40
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'RetailFlow_System_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
+
+
+@router.post('/cleanup-old-photos')
+async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
+    """Manually trigger cleanup of photos older than 30 days."""
+    require_admin(current_user)
+    
+    cutoff_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    count = await db.submissions.count_documents(
+        {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}}
+    )
+    
+    if count > 0:
+        result = await db.submissions.update_many(
+            {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}},
+            {'$set': {'images': [], 'imagesCleanedAt': datetime.now(timezone.utc).isoformat()}}
+        )
+        return {'success': True, 'message': f'Cleaned up images from {result.modified_count} submissions', 'affected': result.modified_count}
+    
+    return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
