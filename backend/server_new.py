@@ -1,0 +1,82 @@
+"""
+VALUE PLUS - Retail Store Manager Reporting System
+Main application entry point with modular route structure.
+"""
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+import logging
+
+from core.config import CORS_ORIGINS
+from core.database import close_db_connection
+from services.background import start_background_tasks
+
+# Import all route modules
+from routes import auth, admin, admin_bulk, manager, head, audit, push
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan - startup and shutdown events."""
+    # Startup
+    logger.info("Starting VALUE PLUS Retail Reporting System")
+    await start_background_tasks()
+    logger.info("Background tasks started: photo cleanup, deadline notifications")
+    
+    yield
+    
+    # Shutdown
+    logger.info("Shutting down application")
+    await close_db_connection()
+
+
+# Create FastAPI application
+app = FastAPI(
+    title="VALUE PLUS - Retail Store Manager Reporting System",
+    description="A comprehensive reporting system for retail store management",
+    version="2.0.0",
+    lifespan=lifespan
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS.split(',') if CORS_ORIGINS != '*' else ['*'],
+    allow_credentials=True,
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
+
+# Include all routers with /api prefix
+app.include_router(auth.router, prefix="/api")
+app.include_router(admin.router, prefix="/api")
+app.include_router(admin_bulk.router, prefix="/api")
+app.include_router(manager.router, prefix="/api")
+app.include_router(head.router, prefix="/api")
+app.include_router(audit.router, prefix="/api")
+app.include_router(push.router, prefix="/api")
+
+
+@app.get("/")
+async def root():
+    """Root endpoint."""
+    return {
+        "message": "VALUE PLUS - Retail Store Manager Reporting System",
+        "version": "2.0.0",
+        "status": "operational"
+    }
+
+
+@app.get("/api/health")
+async def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8001)
