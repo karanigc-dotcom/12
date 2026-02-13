@@ -1215,12 +1215,6 @@ async def cleanup_old_photos():
         # Run cleanup once per day (86400 seconds)
         await asyncio.sleep(86400)
 
-# Start background cleanup task on startup
-@app.on_event('startup')
-async def start_cleanup_task():
-    asyncio.create_task(cleanup_old_photos())
-    logger.info("Photo cleanup background task started")
-
 # Manual endpoint to trigger cleanup (for admin)
 @api_router.post('/admin/cleanup-old-photos')
 async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
