@@ -98,10 +98,12 @@ const StoresManagement = () => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Store Management</h2>
-        <Dialog open={open} onOpenChange={(isOpen) => {
-          setOpen(isOpen);
-          if (!isOpen) resetForm();
-        }}>
+        <div className="flex space-x-2">
+          <BulkUploadStores onUploadComplete={fetchStores} />
+          <Dialog open={open} onOpenChange={(isOpen) => {
+            setOpen(isOpen);
+            if (!isOpen) resetForm();
+          }}>
           <DialogTrigger asChild>
             <Button className="btn-primary" data-testid="create-store-button">
               <StoreIcon className="w-4 h-4 mr-2" />
