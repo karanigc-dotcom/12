@@ -960,7 +960,7 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
             'total': 0
         }
         
-        # Expected columns: StoreId, Name, RetailHeadEmail
+        # Expected columns: StoreId, Name, RetailHeadEmail, Latitude (optional), Longitude (optional)
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):  # Skip empty rows
                 continue
@@ -971,6 +971,8 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                 store_id = str(row[0]).strip() if row[0] else None
                 name = str(row[1]).strip() if row[1] else None
                 retail_head_email = str(row[2]).strip() if row[2] else None
+                latitude = float(row[3]) if len(row) > 3 and row[3] else None
+                longitude = float(row[4]) if len(row) > 4 and row[4] else None
                 
                 if not store_id or not name or not retail_head_email:
                     results['errors'].append({
@@ -1000,13 +1002,15 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                     })
                     continue
                 
-                # Create store
+                # Create store with coordinates
                 store_dict = {
                     'id': str(uuid.uuid4()),
                     'storeId': store_id,
                     'name': name,
                     'retailHeadId': retail_head['id'],
                     'retailHeadName': retail_head['email'],
+                    'latitude': latitude,
+                    'longitude': longitude,
                     'createdAt': datetime.now(timezone.utc).isoformat()
                 }
                 
