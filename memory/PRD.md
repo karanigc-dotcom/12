@@ -25,6 +25,7 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - User management (CRUD + bulk upload via Excel)
 - Store management (CRUD + bulk upload via Excel)
 - **Store geo-tagging** - Add latitude/longitude for each store
+- **Bulk Update Coordinates** - Export stores, add coordinates, upload back
 - Task template management
 - System overview analytics
 - Detailed analytics with charts
