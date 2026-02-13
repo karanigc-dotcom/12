@@ -12,6 +12,7 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - **Database**: MongoDB
 - **Auth**: JWT-based with bcrypt
 - **Push Notifications**: Web Push API with VAPID keys
+- **Geo-fencing**: Haversine formula for GPS distance calculation
 
 ## Core Features Implemented
 
@@ -23,6 +24,7 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 ### Admin Dashboard
 - User management (CRUD + bulk upload via Excel)
 - Store management (CRUD + bulk upload via Excel)
+- **Store geo-tagging** - Add latitude/longitude for each store
 - Task template management
 - System overview analytics
 - Detailed analytics with charts
@@ -32,8 +34,9 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - Daily task checklist with progress tracking
 - Image upload (max 3 per task, mobile camera support)
 - 30-minute deadline reminders (toast notifications)
-- Submission history with feedback
 - **Push Notification Settings** - Enable/disable browser notifications
+- **Geo-fenced submissions** - Must be within 100m of store to submit
+- Submission history with feedback
 
 ### Retail Head Dashboard
 - Review pending submissions from assigned stores
@@ -51,15 +54,20 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 ### Photo Cleanup
 - Background job auto-deletes photos older than 30 days (runs daily)
 - Manual cleanup endpoint for admin (`/api/admin/cleanup-old-photos`)
-- Photos are cleared from submissions but submission records remain
 
-### Push Notifications (Latest Update - Feb 13, 2026)
-- **Browser Push Notifications** for deadline reminders
+### Push Notifications
+- Browser push notifications for deadline reminders
 - Service worker handles push events
 - Background task checks every minute for upcoming deadlines
 - Sends notification 30 minutes before task deadline
-- NotificationSettings component for users to enable/disable
-- VAPID key authentication for secure push delivery
+
+### Geo-Fencing (Latest Update - Feb 13, 2026)
+- **Store Location Setup**: Admin enters latitude/longitude for each store
+- **100-Meter Radius**: Managers must be within 100m of store to submit tasks
+- **GPS Verification**: App gets manager's location before submission
+- **Blocked if Too Far**: Shows error with exact distance if outside radius
+- **Location Audit**: Submission location stored for verification
+- **Haversine Formula**: Accurate GPS distance calculation
 
 ## Test Credentials
 - **Admin**: admin@retailflow.com / admin123
@@ -68,38 +76,28 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 
 ## Key API Endpoints
 - `/api/auth/login` - Authentication
+- `/api/admin/stores` - Store CRUD with lat/long
+- `/api/manager/submit` - Task submission with location verification
 - `/api/admin/detailed-analytics` - Admin analytics
-- `/api/head/detailed-analytics` - Retail Head analytics
-- `/api/admin/cleanup-old-photos` - Manual photo cleanup
-- `/api/push/vapid-public-key` - Get VAPID public key
-- `/api/push/subscribe` - Subscribe to push notifications
-- `/api/push/unsubscribe` - Unsubscribe from push notifications
+- `/api/push/subscribe` - Push notification subscription
 
 ## Files of Reference
-- `/app/backend/server.py` - All backend API logic
-- `/app/frontend/src/components/admin/AdminDetailedAnalytics.js` - Admin analytics
-- `/app/frontend/src/components/head/DetailedAnalytics.js` - Retail Head analytics
-- `/app/frontend/src/components/manager/NotificationSettings.js` - Push notification settings
-- `/app/frontend/src/hooks/usePushNotifications.js` - Push notification hook
-- `/app/frontend/public/sw.js` - Service worker for push
-- `/app/README.md` - Full documentation
-
-## Known Issues (Minor)
-- React hydration warning about table rows in analytics pages (cosmetic)
+- `/app/backend/server.py` - All backend API logic including geo-fencing
+- `/app/frontend/src/components/admin/StoresManagement.js` - Store management with coordinates
+- `/app/frontend/src/pages/ManagerDashboard.js` - Manager dashboard with location check
+- `/app/frontend/public/sw.js` - Service worker for push notifications
 
 ## Completed (This Session)
 - [x] Fixed analytics page 404 error
-- [x] Added 30-day monthly trend chart to Admin analytics
-- [x] Added 30-day monthly trend chart to Retail Head analytics
+- [x] Added 30-day monthly trend chart
 - [x] Implemented auto-delete photos older than 30 days
-- [x] Added manual cleanup endpoint for admin
-- [x] **Implemented browser push notifications for deadline reminders**
-- [x] Created service worker for push handling
-- [x] Added notification settings UI in Manager Dashboard
+- [x] Implemented browser push notifications
+- [x] **Implemented geo-fencing for store submissions**
+- [x] Admin can add lat/long to stores
+- [x] Managers must be within 100m to submit
 
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
-- Advanced reporting with PDF export
-- Audit logs
-- Email notifications as backup channel
+- PDF export for reports
+- Map picker for easier coordinate entry
