@@ -1,0 +1,315 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Smartphone, Camera, CheckCircle, AlertCircle, Upload, MapPin } from 'lucide-react';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+const MobileAuditTask = () => {
+  const [auditData, setAuditData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedMobile, setSelectedMobile] = useState(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadedImage, setUploadedImage] = useState(null);
+
+  useEffect(() => {
+    fetchAuditTask();
+  }, []);
+
+  const fetchAuditTask = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API}/manager/mobile-audit`);
+      setAuditData(response.data);
+    } catch (error) {
+      console.error('Failed to fetch audit task:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getCurrentLocation = () => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('Geolocation not supported'));
+        return;
+      }
+      
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          resolve({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          });
+        },
+        (error) => {
+          reject(new Error('Location access denied. Please enable GPS.'));
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select an image file');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await axios.post(`${API}/manager/upload-image`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+
+      setUploadedImage(response.data.imageUrl);
+      toast.success('Image uploaded');
+    } catch (error) {
+      toast.error('Failed to upload image');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmitAudit = async () => {
+    if (!uploadedImage || !selectedMobile) {
+      toast.error('Please upload an image first');
+      return;
+    }
+
+    try {
+      toast.info('Getting your location...');
+      const location = await getCurrentLocation();
+
+      await axios.post(`${API}/manager/submit-mobile-audit`, {
+        mobileId: selectedMobile.id,
+        imageUrl: uploadedImage,
+        latitude: location.latitude,
+        longitude: location.longitude
+      });
+
+      toast.success('Audit photo submitted!');
+      setDialogOpen(false);
+      setSelectedMobile(null);
+      setUploadedImage(null);
+      fetchAuditTask();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Failed to submit');
+    }
+  };
+
+  const isSubmitted = (mobileId) => {
+    if (!auditData?.auditTask?.submittedImages) return false;
+    return auditData.auditTask.submittedImages.some(s => s.mobileId === mobileId);
+  };
+
+  if (loading) {
+    return (
+      <Card>
+        <CardContent className="py-8 text-center text-muted-foreground">
+          Loading audit task...
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!auditData?.hasAudit) {
+    return (
+      <Card className="border-dashed">
+        <CardHeader className="text-center">
+          <Smartphone className="w-12 h-12 mx-auto text-muted-foreground mb-2" />
+          <CardTitle className="text-lg">No Mobile Audit Today</CardTitle>
+          <CardDescription>
+            Mobile inventory audit has not been assigned yet. Check back later.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  const task = auditData.auditTask;
+  const submittedCount = task.submittedImages?.length || 0;
+  const isComplete = task.status === 'completed';
+
+  return (
+    <>
+      <Card data-testid="mobile-audit-card" className={isComplete ? 'border-green-200 bg-green-50' : ''}>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Smartphone className="w-5 h-5 text-primary" />
+              <CardTitle className="text-lg">Daily Mobile Audit</CardTitle>
+            </div>
+            {isComplete ? (
+              <span className="flex items-center gap-1 text-sm text-green-600">
+                <CheckCircle className="w-4 h-4" />
+                Completed
+              </span>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                {submittedCount}/3 submitted
+              </span>
+            )}
+          </div>
+          <CardDescription>
+            Take a photo of each mobile showing its serial number
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {task.assignedMobiles.map((mobile, idx) => {
+              const submitted = isSubmitted(mobile.id);
+              return (
+                <div
+                  key={mobile.id}
+                  className={`flex items-center justify-between p-4 rounded-lg border ${
+                    submitted ? 'bg-green-50 border-green-200' : 'bg-secondary'
+                  }`}
+                >
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-semibold">{mobile.modelName}</span>
+                    </div>
+                    <div className="mt-1 text-sm text-muted-foreground">
+                      Serial: <span className="font-mono font-semibold text-foreground">{mobile.serialNumber}</span>
+                    </div>
+                  </div>
+                  {submitted ? (
+                    <div className="flex items-center gap-2 text-green-600">
+                      <CheckCircle className="w-5 h-5" />
+                      <span className="text-sm font-medium">Submitted</span>
+                    </div>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setSelectedMobile(mobile);
+                        setUploadedImage(null);
+                        setDialogOpen(true);
+                      }}
+                      data-testid={`audit-mobile-${idx}`}
+                    >
+                      <Camera className="w-4 h-4 mr-2" />
+                      Submit Photo
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          
+          {!isComplete && (
+            <div className="mt-4 p-3 bg-yellow-50 rounded-lg flex items-start gap-2 text-sm text-yellow-700">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <span>Make sure the serial number is clearly visible in each photo</span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Photo Upload Dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Submit Audit Photo</DialogTitle>
+            <DialogDescription>
+              Take a photo of the mobile phone showing its serial number
+            </DialogDescription>
+          </DialogHeader>
+          
+          {selectedMobile && (
+            <div className="space-y-4">
+              <div className="p-4 bg-secondary rounded-lg">
+                <div className="font-semibold">{selectedMobile.modelName}</div>
+                <div className="text-sm text-muted-foreground mt-1">
+                  Serial Number: <span className="font-mono font-bold text-foreground">{selectedMobile.serialNumber}</span>
+                </div>
+              </div>
+
+              <div className="border-2 border-dashed rounded-lg p-6 text-center">
+                {uploadedImage ? (
+                  <div className="space-y-3">
+                    <img
+                      src={uploadedImage}
+                      alt="Uploaded"
+                      className="max-h-48 mx-auto rounded-lg"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setUploadedImage(null)}
+                    >
+                      Remove & Retake
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <Camera className="w-12 h-12 mx-auto text-muted-foreground" />
+                    <div>
+                      <label className="cursor-pointer">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          onChange={handleImageUpload}
+                          className="hidden"
+                          disabled={uploading}
+                        />
+                        <Button asChild disabled={uploading}>
+                          <span>
+                            {uploading ? 'Uploading...' : 'Take Photo'}
+                          </span>
+                        </Button>
+                      </label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Ensure serial number is clearly visible
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
+                <MapPin className="w-4 h-4 flex-shrink-0" />
+                <span>Your location will be verified when you submit</span>
+              </div>
+
+              <div className="flex space-x-3">
+                <Button
+                  variant="outline"
+                  onClick={() => setDialogOpen(false)}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSubmitAudit}
+                  disabled={!uploadedImage}
+                  className="flex-1 btn-primary"
+                >
+                  Submit Audit
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+export default MobileAuditTask;
