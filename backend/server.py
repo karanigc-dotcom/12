@@ -1174,6 +1174,60 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
         headers={'Content-Disposition': f'attachment; filename={filename}'}
     )
 
+# Background task to cleanup old photos (older than 30 days)
+async def cleanup_old_photos():
+    """Remove images from submissions older than 30 days"""
+    while True:
+        try:
+            cutoff_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+            
+            # Find submissions older than 30 days with images
+            old_submissions = await db.submissions.find(
+                {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}}
+            ).to_list(1000)
+            
+            if old_submissions:
+                # Update submissions to remove images
+                result = await db.submissions.update_many(
+                    {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}},
+                    {'$set': {'images': [], 'imagesCleanedAt': datetime.now(timezone.utc).isoformat()}}
+                )
+                logger.info(f"Cleaned up images from {result.modified_count} submissions older than 30 days")
+            
+        except Exception as e:
+            logger.error(f"Error during photo cleanup: {e}")
+        
+        # Run cleanup once per day (86400 seconds)
+        await asyncio.sleep(86400)
+
+# Start background cleanup task on startup
+@app.on_event('startup')
+async def start_cleanup_task():
+    asyncio.create_task(cleanup_old_photos())
+    logger.info("Photo cleanup background task started")
+
+# Manual endpoint to trigger cleanup (for admin)
+@api_router.post('/admin/cleanup-old-photos')
+async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    cutoff_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Count submissions that will be affected
+    count = await db.submissions.count_documents(
+        {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}}
+    )
+    
+    if count > 0:
+        result = await db.submissions.update_many(
+            {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}},
+            {'$set': {'images': [], 'imagesCleanedAt': datetime.now(timezone.utc).isoformat()}}
+        )
+        return {'success': True, 'message': f'Cleaned up images from {result.modified_count} submissions', 'affected': result.modified_count}
+    
+    return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
+
 app.include_router(api_router)
 
 app.add_middleware(
