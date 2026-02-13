@@ -298,10 +298,16 @@ const MobileAuditTask = () => {
           {selectedMobile && (
             <div className="space-y-4">
               <div className="p-4 bg-secondary rounded-lg">
-                <div className="font-semibold">{selectedMobile.modelName}</div>
-                <div className="text-sm text-muted-foreground mt-1">
-                  Serial Number: <span className="font-mono font-bold text-foreground">{selectedMobile.serialNumber}</span>
+                <div className="font-semibold text-lg">{selectedMobile.modelName}</div>
+                <div className="mt-3 p-3 bg-white rounded border">
+                  <div className="text-xs text-muted-foreground mb-1">Serial Number to Match:</div>
+                  <div className="font-mono text-lg font-bold tracking-wider break-all select-all text-primary">
+                    {selectedMobile.serialNumber}
+                  </div>
                 </div>
+                <p className="text-xs text-muted-foreground mt-2">
+                  Take a photo showing this serial number on the device
+                </p>
               </div>
 
               <div className="border-2 border-dashed rounded-lg p-6 text-center">
