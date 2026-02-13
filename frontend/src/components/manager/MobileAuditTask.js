@@ -125,6 +125,25 @@ const MobileAuditTask = () => {
     return auditData.auditTask.submittedImages.some(s => s.mobileId === mobileId);
   };
 
+  const getSubmission = (mobileId) => {
+    if (!auditData?.auditTask?.submittedImages) return null;
+    return auditData.auditTask.submittedImages.find(s => s.mobileId === mobileId);
+  };
+
+  const getVerificationIcon = (submission) => {
+    if (!submission?.verification) return null;
+    switch (submission.verification.status) {
+      case 'verified':
+        return <span className="text-xs text-green-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {submission.verification.confidence}%</span>;
+      case 'review_needed':
+        return <span className="text-xs text-yellow-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Review</span>;
+      case 'failed':
+        return <span className="text-xs text-red-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Not found</span>;
+      default:
+        return null;
+    }
+  };
+
   if (loading) {
     return (
       <Card>
