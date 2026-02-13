@@ -370,6 +370,71 @@ async def get_all_submissions(current_user: User = Depends(get_current_user)):
     submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).to_list(1000)
     return [DailySubmission(**s) for s in submissions]
 
+@api_router.get('/admin/detailed-analytics')
+async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    # Get date range
+    if period == 'daily':
+        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        end_date = start_date
+    else:
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    
+    # Get all submissions
+    submissions = await db.submissions.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).to_list(1000)
+    
+    # Get all stores
+    stores = await db.stores.find({}, {'_id': 0}).to_list(1000)
+    
+    # Get all tasks
+    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    
+    # Store-wise summary
+    store_summary = {}
+    for store in stores:
+        store_submissions = [s for s in submissions if s.get('storeId') == store['storeId']]
+        completed = len(store_submissions)
+        total_expected = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
+        
+        store_summary[store['storeId']] = {
+            'storeName': store['name'],
+            'retailHeadName': store['retailHeadName'],
+            'completedTasks': completed,
+            'totalTasks': total_expected,
+            'completionRate': round((completed / total_expected * 100) if total_expected > 0 else 0, 2),
+            'approvedTasks': len([s for s in store_submissions if s.get('status') == 'approved']),
+            'rejectedTasks': len([s for s in store_submissions if s.get('status') == 'rejected']),
+            'pendingTasks': len([s for s in store_submissions if s.get('status') == 'pending'])
+        }
+    
+    # Daily chart data
+    chart_data = []
+    for i in range(7):
+        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending'])
+        })
+    
+    return {
+        'storeSummary': store_summary,
+        'chartData': chart_data,
+        'totalSubmissions': len(submissions),
+        'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
+        'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
+        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending'])
+    }
+
+
 @api_router.get('/manager/tasks', response_model=List[TaskTemplate])
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
     if current_user.role != 'manager':
