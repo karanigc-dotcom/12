@@ -292,6 +292,42 @@ async def create_store(store_data: StoreCreate, current_user: User = Depends(get
     
     return store_obj
 
+@api_router.put('/admin/stores/{store_id}', response_model=Store)
+async def update_store(store_id: str, store_data: StoreCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
+    if not retail_head:
+        raise HTTPException(status_code=404, detail='Retail head not found')
+    
+    # Get old store to remove old retail head assignment
+    old_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    if old_store and old_store.get('retailHeadId') != store_data.retailHeadId:
+        # Remove store from old retail head
+        await db.users.update_one(
+            {'id': old_store['retailHeadId']},
+            {'$pull': {'assignedStores': old_store['storeId']}}
+        )
+        # Add store to new retail head
+        await db.users.update_one(
+            {'id': store_data.retailHeadId},
+            {'$addToSet': {'assignedStores': store_data.storeId}}
+        )
+    
+    await db.stores.update_one(
+        {'id': store_id},
+        {'$set': {
+            'storeId': store_data.storeId,
+            'name': store_data.name,
+            'retailHeadId': store_data.retailHeadId,
+            'retailHeadName': retail_head['email']
+        }}
+    )
+    
+    updated_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    return Store(**updated_store)
+
 @api_router.get('/admin/stores', response_model=List[Store])
 async def get_stores(current_user: User = Depends(get_current_user)):
     if current_user.role != 'admin':
