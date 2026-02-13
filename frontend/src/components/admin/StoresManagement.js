@@ -1,0 +1,161 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Plus, Trash2, Store as StoreIcon } from 'lucide-react';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+const StoresManagement = () => {
+  const [stores, setStores] = useState([]);
+  const [retailHeads, setRetailHeads] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    storeId: '',
+    name: '',
+    retailHeadId: '',
+  });
+
+  useEffect(() => {
+    fetchStores();
+    fetchRetailHeads();
+  }, []);
+
+  const fetchStores = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/stores`);
+      setStores(response.data);
+    } catch (error) {
+      console.error('Failed to fetch stores:', error);
+    }
+  };
+
+  const fetchRetailHeads = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/users`);
+      const heads = response.data.filter((u) => u.role === 'head');
+      setRetailHeads(heads);
+    } catch (error) {
+      console.error('Failed to fetch retail heads:', error);
+    }
+  };
+
+  const handleCreate = async () => {
+    try {
+      await axios.post(`${API}/admin/stores`, formData);
+      toast.success('Store created successfully');
+      setOpen(false);
+      setFormData({ storeId: '', name: '', retailHeadId: '' });
+      fetchStores();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to create store');
+    }
+  };
+
+  const handleDelete = async (storeId) => {
+    if (!window.confirm('Are you sure you want to delete this store?')) return;
+    try {
+      await axios.delete(`${API}/admin/stores/${storeId}`);
+      toast.success('Store deleted successfully');
+      fetchStores();
+    } catch (error) {
+      toast.error('Failed to delete store');
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-semibold">Store Management</h2>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button className="btn-primary" data-testid="create-store-button">
+              <StoreIcon className="w-4 h-4 mr-2" />
+              Create Store
+            </Button>
+          </DialogTrigger>
+          <DialogContent data-testid="create-store-dialog">
+            <DialogHeader>
+              <DialogTitle>Create New Store</DialogTitle>
+              <DialogDescription>Add a store and assign to a retail head</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <Label>Store ID</Label>
+                <Input
+                  value={formData.storeId}
+                  onChange={(e) => setFormData({ ...formData, storeId: e.target.value })}
+                  placeholder="e.g., STR001"
+                  data-testid="store-id-input"
+                />
+              </div>
+              <div>
+                <Label>Store Name</Label>
+                <Input
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g., Downtown Store"
+                  data-testid="store-name-input"
+                />
+              </div>
+              <div>
+                <Label>Assign Retail Head</Label>
+                <Select value={formData.retailHeadId} onValueChange={(value) => setFormData({ ...formData, retailHeadId: value })}>
+                  <SelectTrigger data-testid="store-retail-head-select">
+                    <SelectValue placeholder="Select retail head" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {retailHeads.map((head) => (
+                      <SelectItem key={head.id} value={head.id}>
+                        {head.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-store-button">
+                Create Store
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {stores.map((store) => (
+          <Card key={store.id} className="card-hover" data-testid={`store-card-${store.id}`}>
+            <CardHeader>
+              <div className="flex items-start justify-between">
+                <div>
+                  <CardTitle className="text-base">{store.name}</CardTitle>
+                  <CardDescription className="text-xs mt-1">ID: {store.storeId}</CardDescription>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDelete(store.id)}
+                  data-testid={`delete-store-${store.id}`}
+                >
+                  <Trash2 className="w-4 h-4 text-red-500" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Retail Head: {store.retailHeadName}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default StoresManagement;

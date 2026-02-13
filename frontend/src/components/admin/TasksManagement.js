@@ -1,0 +1,231 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Plus, Trash2, Edit, ClipboardList } from 'lucide-react';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+const TasksManagement = () => {
+  const [tasks, setTasks] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [currentTask, setCurrentTask] = useState(null);
+  const [formData, setFormData] = useState({
+    title: '',
+    description: '',
+    requiresImages: true,
+    maxImages: 3,
+    hasDeadline: false,
+    deadlineTime: '',
+  });
+
+  useEffect(() => {
+    fetchTasks();
+  }, []);
+
+  const fetchTasks = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/tasks`);
+      setTasks(response.data);
+    } catch (error) {
+      console.error('Failed to fetch tasks:', error);
+    }
+  };
+
+  const handleCreate = async () => {
+    try {
+      if (editMode) {
+        await axios.put(`${API}/admin/tasks/${currentTask.id}`, formData);
+        toast.success('Task updated successfully');
+      } else {
+        await axios.post(`${API}/admin/tasks`, formData);
+        toast.success('Task created successfully');
+      }
+      setOpen(false);
+      resetForm();
+      fetchTasks();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to save task');
+    }
+  };
+
+  const handleEdit = (task) => {
+    setCurrentTask(task);
+    setFormData({
+      title: task.title,
+      description: task.description,
+      requiresImages: task.requiresImages,
+      maxImages: task.maxImages,
+      hasDeadline: task.hasDeadline,
+      deadlineTime: task.deadlineTime || '',
+    });
+    setEditMode(true);
+    setOpen(true);
+  };
+
+  const handleDelete = async (taskId) => {
+    if (!window.confirm('Are you sure you want to delete this task?')) return;
+    try {
+      await axios.delete(`${API}/admin/tasks/${taskId}`);
+      toast.success('Task deleted successfully');
+      fetchTasks();
+    } catch (error) {
+      toast.error('Failed to delete task');
+    }
+  };
+
+  const resetForm = () => {
+    setFormData({
+      title: '',
+      description: '',
+      requiresImages: true,
+      maxImages: 3,
+      hasDeadline: false,
+      deadlineTime: '',
+    });
+    setEditMode(false);
+    setCurrentTask(null);
+  };
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-semibold">Task Templates</h2>
+        <Dialog open={open} onOpenChange={(isOpen) => {
+          setOpen(isOpen);
+          if (!isOpen) resetForm();
+        }}>
+          <DialogTrigger asChild>
+            <Button className="btn-primary" data-testid="create-task-button">
+              <ClipboardList className="w-4 h-4 mr-2" />
+              Create Task
+            </Button>
+          </DialogTrigger>
+          <DialogContent data-testid="create-task-dialog">
+            <DialogHeader>
+              <DialogTitle>{editMode ? 'Edit Task' : 'Create New Task'}</DialogTitle>
+              <DialogDescription>Define a task template for store managers</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <Label>Title</Label>
+                <Input
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  placeholder="e.g., Display Window Setup"
+                  data-testid="task-title-input"
+                />
+              </div>
+              <div>
+                <Label>Description</Label>
+                <Textarea
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  placeholder="Detailed task instructions..."
+                  rows={3}
+                  data-testid="task-description-input"
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <Label>Requires Images</Label>
+                <Switch
+                  checked={formData.requiresImages}
+                  onCheckedChange={(checked) => setFormData({ ...formData, requiresImages: checked })}
+                  data-testid="task-requires-images-switch"
+                />
+              </div>
+              {formData.requiresImages && (
+                <div>
+                  <Label>Max Images</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="3"
+                    value={formData.maxImages}
+                    onChange={(e) => setFormData({ ...formData, maxImages: parseInt(e.target.value) })}
+                    data-testid="task-max-images-input"
+                  />
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <Label>Has Deadline</Label>
+                <Switch
+                  checked={formData.hasDeadline}
+                  onCheckedChange={(checked) => setFormData({ ...formData, hasDeadline: checked })}
+                  data-testid="task-has-deadline-switch"
+                />
+              </div>
+              {formData.hasDeadline && (
+                <div>
+                  <Label>Deadline Time (e.g., 10:00 AM)</Label>
+                  <Input
+                    type="time"
+                    value={formData.deadlineTime}
+                    onChange={(e) => setFormData({ ...formData, deadlineTime: e.target.value })}
+                    data-testid="task-deadline-time-input"
+                  />
+                </div>
+              )}
+              <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-task-button">
+                {editMode ? 'Update Task' : 'Create Task'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {tasks.map((task) => (
+          <Card key={task.id} className="card-hover" data-testid={`task-card-${task.id}`}>
+            <CardHeader>
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <CardTitle className="text-base">{task.title}</CardTitle>
+                  <CardDescription className="text-xs mt-2">{task.description}</CardDescription>
+                </div>
+                <div className="flex space-x-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleEdit(task)}
+                    data-testid={`edit-task-${task.id}`}
+                  >
+                    <Edit className="w-4 h-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete(task.id)}
+                    data-testid={`delete-task-${task.id}`}
+                  >
+                    <Trash2 className="w-4 h-4 text-red-500" />
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {task.requiresImages && (
+                  <p>• Requires {task.maxImages} images</p>
+                )}
+                {task.hasDeadline && (
+                  <p>• Deadline: {task.deadlineTime}</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default TasksManagement;

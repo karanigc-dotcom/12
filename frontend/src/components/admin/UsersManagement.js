@@ -1,0 +1,206 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Plus, Trash2, UserPlus } from 'lucide-react';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+const UsersManagement = () => {
+  const [users, setUsers] = useState([]);
+  const [stores, setStores] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    email: '',
+    password: '',
+    role: 'manager',
+    storeId: '',
+    storeName: '',
+    assignedStores: [],
+  });
+
+  useEffect(() => {
+    fetchUsers();
+    fetchStores();
+  }, []);
+
+  const fetchUsers = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/users`);
+      setUsers(response.data);
+    } catch (error) {
+      console.error('Failed to fetch users:', error);
+    }
+  };
+
+  const fetchStores = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/stores`);
+      setStores(response.data);
+    } catch (error) {
+      console.error('Failed to fetch stores:', error);
+    }
+  };
+
+  const handleCreate = async () => {
+    try {
+      await axios.post(`${API}/admin/users`, formData);
+      toast.success('User created successfully');
+      setOpen(false);
+      setFormData({
+        email: '',
+        password: '',
+        role: 'manager',
+        storeId: '',
+        storeName: '',
+        assignedStores: [],
+      });
+      fetchUsers();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to create user');
+    }
+  };
+
+  const handleDelete = async (userId) => {
+    if (!window.confirm('Are you sure you want to delete this user?')) return;
+    try {
+      await axios.delete(`${API}/admin/users/${userId}`);
+      toast.success('User deleted successfully');
+      fetchUsers();
+    } catch (error) {
+      toast.error('Failed to delete user');
+    }
+  };
+
+  const handleStoreChange = (storeId) => {
+    const store = stores.find((s) => s.storeId === storeId);
+    if (store) {
+      setFormData({ ...formData, storeId: store.storeId, storeName: store.name });
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-semibold">User Management</h2>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button className="btn-primary" data-testid="create-user-button">
+              <UserPlus className="w-4 h-4 mr-2" />
+              Create User
+            </Button>
+          </DialogTrigger>
+          <DialogContent data-testid="create-user-dialog">
+            <DialogHeader>
+              <DialogTitle>Create New User</DialogTitle>
+              <DialogDescription>Add a new store manager or retail head</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <Label>Email</Label>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="user@example.com"
+                  data-testid="user-email-input"
+                />
+              </div>
+              <div>
+                <Label>Password</Label>
+                <Input
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  placeholder="Enter password"
+                  data-testid="user-password-input"
+                />
+              </div>
+              <div>
+                <Label>Role</Label>
+                <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
+                  <SelectTrigger data-testid="user-role-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="manager">Store Manager</SelectItem>
+                    <SelectItem value="head">Retail Head</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {formData.role === 'manager' && (
+                <div>
+                  <Label>Assign Store</Label>
+                  <Select value={formData.storeId} onValueChange={handleStoreChange}>
+                    <SelectTrigger data-testid="user-store-select">
+                      <SelectValue placeholder="Select a store" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {stores.map((store) => (
+                        <SelectItem key={store.id} value={store.storeId}>
+                          {store.name} ({store.storeId})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-user-button">
+                Create User
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {users.map((user) => (
+          <Card key={user.id} className="card-hover" data-testid={`user-card-${user.id}`}>
+            <CardHeader>
+              <div className="flex items-start justify-between">
+                <div>
+                  <CardTitle className="text-base">{user.email}</CardTitle>
+                  <CardDescription className="text-xs mt-1">
+                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary">
+                      {user.role}
+                    </span>
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDelete(user.id)}
+                  data-testid={`delete-user-${user.id}`}
+                >
+                  <Trash2 className="w-4 h-4 text-red-500" />
+                </Button>
+              </div>
+            </CardHeader>
+            {(user.storeName || user.assignedStores?.length > 0) && (
+              <CardContent>
+                {user.storeName && (
+                  <p className="text-sm text-muted-foreground">
+                    Store: {user.storeName}
+                  </p>
+                )}
+                {user.assignedStores?.length > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    Assigned Stores: {user.assignedStores.length}
+                  </p>
+                )}
+              </CardContent>
+            )}
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default UsersManagement;
