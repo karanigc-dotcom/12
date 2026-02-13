@@ -16,6 +16,8 @@ const StoresManagement = () => {
   const [stores, setStores] = useState([]);
   const [retailHeads, setRetailHeads] = useState([]);
   const [open, setOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [currentStore, setCurrentStore] = useState(null);
   const [formData, setFormData] = useState({
     storeId: '',
     name: '',
