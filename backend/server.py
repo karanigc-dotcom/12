@@ -1243,6 +1243,169 @@ async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
     
     return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
 
+# ============ PUSH NOTIFICATION ENDPOINTS ============
+
+@api_router.get('/push/vapid-public-key')
+async def get_vapid_public_key():
+    """Return the VAPID public key for push notification subscription"""
+    return {'publicKey': VAPID_PUBLIC_KEY}
+
+@api_router.post('/push/subscribe')
+async def subscribe_push(subscription_data: dict, current_user: User = Depends(get_current_user)):
+    """Subscribe a user to push notifications"""
+    try:
+        subscription = subscription_data.get('subscription')
+        if not subscription:
+            raise HTTPException(status_code=400, detail='Subscription data required')
+        
+        # Store or update subscription for this user
+        await db.push_subscriptions.update_one(
+            {'userId': current_user.id},
+            {
+                '$set': {
+                    'userId': current_user.id,
+                    'email': current_user.email,
+                    'subscription': subscription,
+                    'updatedAt': datetime.now(timezone.utc).isoformat()
+                }
+            },
+            upsert=True
+        )
+        
+        return {'success': True, 'message': 'Push subscription saved'}
+    except Exception as e:
+        logger.error(f"Error saving push subscription: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post('/push/unsubscribe')
+async def unsubscribe_push(current_user: User = Depends(get_current_user)):
+    """Unsubscribe a user from push notifications"""
+    await db.push_subscriptions.delete_one({'userId': current_user.id})
+    return {'success': True, 'message': 'Push subscription removed'}
+
+async def send_push_notification(user_id: str, title: str, body: str, url: str = '/'):
+    """Send a push notification to a specific user"""
+    try:
+        subscription_doc = await db.push_subscriptions.find_one({'userId': user_id})
+        if not subscription_doc:
+            logger.info(f"No push subscription found for user {user_id}")
+            return False
+        
+        subscription = subscription_doc['subscription']
+        
+        payload = json.dumps({
+            'title': title,
+            'body': body,
+            'icon': '/logo192.png',
+            'badge': '/logo192.png',
+            'url': url,
+            'timestamp': datetime.now(timezone.utc).isoformat()
+        })
+        
+        webpush(
+            subscription_info=subscription,
+            data=payload,
+            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_claims={'sub': f'mailto:{VAPID_CLAIMS_EMAIL}'}
+        )
+        
+        logger.info(f"Push notification sent to user {user_id}")
+        return True
+        
+    except WebPushException as e:
+        logger.error(f"WebPush error for user {user_id}: {e}")
+        # If subscription is invalid, remove it
+        if e.response and e.response.status_code in [404, 410]:
+            await db.push_subscriptions.delete_one({'userId': user_id})
+            logger.info(f"Removed invalid subscription for user {user_id}")
+        return False
+    except Exception as e:
+        logger.error(f"Error sending push notification: {e}")
+        return False
+
+# Background task to check deadlines and send notifications
+async def check_deadline_notifications():
+    """Check for tasks with deadlines approaching in 30 minutes and send notifications"""
+    notified_tasks = set()  # Track which user+task combos we've notified today
+    
+    while True:
+        try:
+            now = datetime.now(timezone.utc)
+            today = now.strftime('%Y-%m-%d')
+            current_time = now.strftime('%H:%M')
+            
+            # Reset notified tasks at midnight
+            if current_time == '00:00':
+                notified_tasks.clear()
+            
+            # Get tasks with deadlines
+            tasks_with_deadline = await db.task_templates.find(
+                {'hasDeadline': True, 'deadlineTime': {'$exists': True}}
+            ).to_list(100)
+            
+            for task in tasks_with_deadline:
+                deadline_time_str = task.get('deadlineTime', '')
+                if not deadline_time_str:
+                    continue
+                
+                try:
+                    deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
+                    deadline_dt = now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
+                    
+                    # Calculate time until deadline
+                    time_diff = (deadline_dt - now).total_seconds() / 60  # in minutes
+                    
+                    # Send notification if deadline is 25-35 minutes away (30 min window)
+                    if 25 <= time_diff <= 35:
+                        # Get all store managers who haven't submitted this task today
+                        managers = await db.users.find({'role': 'manager'}).to_list(100)
+                        
+                        for manager in managers:
+                            task_key = f"{today}_{manager['id']}_{task['id']}"
+                            
+                            if task_key in notified_tasks:
+                                continue
+                            
+                            # Check if manager has already submitted this task today
+                            existing_submission = await db.submissions.find_one({
+                                'storeManagerId': manager['id'],
+                                'taskTemplateId': task['id'],
+                                'date': today
+                            })
+                            
+                            if not existing_submission:
+                                # Send notification
+                                await send_push_notification(
+                                    user_id=manager['id'],
+                                    title='Task Deadline Reminder',
+                                    body=f'"{task["title"]}" is due in 30 minutes! Deadline: {deadline_time_str}',
+                                    url='/manager'
+                                )
+                                notified_tasks.add(task_key)
+                                logger.info(f"Sent deadline reminder to {manager['email']} for task {task['title']}")
+                
+                except ValueError:
+                    logger.warning(f"Invalid deadline time format: {deadline_time_str}")
+                    continue
+                    
+        except Exception as e:
+            logger.error(f"Error in deadline notification check: {e}")
+        
+        # Check every minute
+        await asyncio.sleep(60)
+
+@app.on_event('startup')
+async def start_background_tasks():
+    asyncio.create_task(cleanup_old_photos())
+    asyncio.create_task(check_deadline_notifications())
+    logger.info("Background tasks started: photo cleanup, deadline notifications")
+
+# Remove the old startup event since we're combining them
+# @app.on_event('startup')
+# async def start_cleanup_task():
+#     asyncio.create_task(cleanup_old_photos())
+#     logger.info("Photo cleanup background task started")
+
 app.include_router(api_router)
 
 app.add_middleware(
