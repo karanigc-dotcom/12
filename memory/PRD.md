@@ -54,9 +54,16 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - Advanced filters (date range, store)
 - Store-wise performance summary table
 
-### Photo Cleanup
-- Background job auto-deletes photos older than 30 days (runs daily)
-- Manual cleanup endpoint for admin (`/api/admin/cleanup-old-photos`)
+### Mobile Inventory Audit
+- **Admin uploads daily stock sheet** (StoreCode, ModelName, SerialNumber)
+- **Random audit assignment** - 3 phones randomly selected per store
+- **AI-powered image verification** - OpenAI GPT-4o Vision checks if photo contains the correct serial number
+- **Verification statuses:**
+  - **Verified** (green): Serial number found with 70%+ confidence
+  - **Review Needed** (yellow): Partial match, needs admin review
+  - **Failed** (red): Serial number not found in photo
+- **Geo-fencing applies** - Manager must be at store to submit
+- **Audit tracking dashboard** for Admin
 
 ### Push Notifications
 - Browser push notifications for deadline reminders
