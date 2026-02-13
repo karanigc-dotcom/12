@@ -85,6 +85,44 @@ const ManagerDashboard = () => {
     }
   };
 
+  const getCurrentLocation = () => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('Geolocation is not supported by your browser'));
+        return;
+      }
+      
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          resolve({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          });
+        },
+        (error) => {
+          switch (error.code) {
+            case error.PERMISSION_DENIED:
+              reject(new Error('Location permission denied. Please enable location access to submit tasks.'));
+              break;
+            case error.POSITION_UNAVAILABLE:
+              reject(new Error('Location information unavailable. Please try again.'));
+              break;
+            case error.TIMEOUT:
+              reject(new Error('Location request timed out. Please try again.'));
+              break;
+            default:
+              reject(new Error('Unable to get your location. Please enable GPS and try again.'));
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0
+        }
+      );
+    });
+  };
+
   const handleSubmit = async () => {
     if (selectedTask.requiresImages && uploadedImages.length === 0) {
       toast.error('Please upload at least one image');
@@ -93,9 +131,15 @@ const ManagerDashboard = () => {
 
     setSubmitting(true);
     try {
+      // Get current location first
+      toast.info('Getting your location...');
+      const location = await getCurrentLocation();
+      
       await axios.post(`${API}/manager/submit`, {
         taskTemplateId: selectedTask.id,
         images: uploadedImages,
+        latitude: location.latitude,
+        longitude: location.longitude,
       });
       toast.success('Task submitted successfully!');
       setSelectedTask(null);
@@ -103,7 +147,7 @@ const ManagerDashboard = () => {
       fetchTodayStatus();
       fetchSubmissions();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to submit task');
+      toast.error(error.response?.data?.detail || error.message || 'Failed to submit task');
     } finally {
       setSubmitting(false);
     }
