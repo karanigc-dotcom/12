@@ -2073,7 +2073,7 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
     if verification_status == 'verified':
         message = f'Photo verified! Serial number {expected_serial} confirmed.'
     elif verification_status == 'review_needed':
-        message = f'Photo submitted for review. Could not fully verify serial number.'
+        message = 'Photo submitted for review. Could not fully verify serial number.'
     elif verification_status == 'failed':
         message = f'Warning: Serial number {expected_serial} not found in photo. Photo submitted for admin review.'
     else:
