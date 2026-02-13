@@ -2,13 +2,28 @@
 from datetime import datetime, timezone, timedelta
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field, ConfigDict
+from typing import List, Optional
 import jwt
 import bcrypt
+import uuid
 
 from .config import JWT_SECRET, JWT_ALGORITHM
 from .database import db
 
 security = HTTPBearer()
+
+
+# Define User model here to avoid circular import
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: str
+    role: str
+    storeId: Optional[str] = None
+    storeName: Optional[str] = None
+    assignedStores: Optional[List[str]] = []
+    createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 def hash_password(password: str) -> str:
@@ -33,8 +48,6 @@ def create_token(user_id: str, role: str) -> str:
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Get the current authenticated user from JWT token."""
-    from models.user import User
-    
     try:
         token = credentials.credentials
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
