@@ -27,6 +27,7 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - **Store geo-tagging** - Add latitude/longitude for each store
 - **Bulk Update Coordinates** - Export stores, add coordinates, upload back
 - Task template management
+- **Mobile Inventory Audit** - Upload daily stock sheet, track audit compliance
 - System overview analytics
 - Detailed analytics with charts
 - Excel export functionality
