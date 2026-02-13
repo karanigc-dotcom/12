@@ -300,6 +300,14 @@ async def get_admin_analytics(current_user: User = Depends(get_current_user)):
         'totalSubmissions': total_submissions
     }
 
+@api_router.get('/admin/all-submissions', response_model=List[DailySubmission])
+async def get_all_submissions(current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).to_list(1000)
+    return [DailySubmission(**s) for s in submissions]
+
 @api_router.get('/manager/tasks', response_model=List[TaskTemplate])
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
     if current_user.role != 'manager':
