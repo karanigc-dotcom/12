@@ -89,17 +89,28 @@ const MobileAuditTask = () => {
     }
 
     try {
-      toast.info('Getting your location...');
+      toast.info('Getting your location and verifying image...');
       const location = await getCurrentLocation();
 
-      await axios.post(`${API}/manager/submit-mobile-audit`, {
+      const response = await axios.post(`${API}/manager/submit-mobile-audit`, {
         mobileId: selectedMobile.id,
         imageUrl: uploadedImage,
         latitude: location.latitude,
         longitude: location.longitude
       });
 
-      toast.success('Audit photo submitted!');
+      // Show verification result
+      const verification = response.data.verification;
+      if (verification?.status === 'verified') {
+        toast.success(`Verified! Serial number confirmed (${verification.confidence}% confidence)`);
+      } else if (verification?.status === 'review_needed') {
+        toast.warning('Photo submitted for review - serial number partially matched');
+      } else if (verification?.status === 'failed') {
+        toast.error('Warning: Serial number not found in photo - submitted for admin review');
+      } else {
+        toast.info(response.data.message);
+      }
+
       setDialogOpen(false);
       setSelectedMobile(null);
       setUploadedImage(null);
