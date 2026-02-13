@@ -139,6 +139,9 @@ const ManagerDashboard = () => {
       </nav>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+        {/* Deadline Reminders */}
+        <DeadlineReminder tasks={tasks} todayStatus={todayStatus} />
+
         {todayStatus && (
           <Card className="card-hover" data-testid="today-progress-card">
             <CardHeader>
