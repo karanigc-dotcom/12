@@ -61,10 +61,10 @@ const Login = () => {
       
       <Card className="w-full max-w-md relative z-10 shadow-lg border-border">
         <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto w-16 h-16 bg-primary rounded-xl flex items-center justify-center">
-            <Building2 className="w-8 h-8 text-primary-foreground" />
+          <div className="mx-auto w-20 h-20 bg-gradient-to-br from-blue-600 to-blue-800 rounded-xl flex items-center justify-center shadow-lg">
+            <span className="text-4xl font-bold text-white" style={{ fontFamily: 'Manrope, sans-serif' }}>V+</span>
           </div>
-          <CardTitle className="text-3xl font-bold tracking-tight">RetailFlow</CardTitle>
+          <CardTitle className="text-3xl font-bold tracking-tight">VALUE PLUS</CardTitle>
           <CardDescription className="text-base">Store Manager Reporting System</CardDescription>
         </CardHeader>
         <CardContent>
