@@ -236,6 +236,17 @@ const StoresManagement = () => {
               <p className="text-sm text-muted-foreground">
                 Retail Head: {store.retailHeadName}
               </p>
+              {store.latitude && store.longitude ? (
+                <div className="flex items-center gap-1 mt-2 text-xs text-green-600">
+                  <MapPin className="w-3 h-3" />
+                  <span>Geo-fencing enabled</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 mt-2 text-xs text-yellow-600">
+                  <MapPin className="w-3 h-3" />
+                  <span>No location set</span>
+                </div>
+              )}
             </CardContent>
           </Card>
         ))}
