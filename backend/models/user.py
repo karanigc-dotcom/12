@@ -1,6 +1,6 @@
 """User models."""
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, TYPE_CHECKING, Any
 
 
 class UserCreate(BaseModel):
@@ -18,6 +18,5 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    from core.security import User
     token: str
-    user: 'User'
+    user: Any  # Will be User type at runtime
