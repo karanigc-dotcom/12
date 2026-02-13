@@ -7,10 +7,9 @@ import io
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
-from models.user import User
+from core.security import User, get_current_user
 from models.submission import DailySubmission, ReviewSubmission
 from core.database import db
-from core.security import get_current_user
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
 router = APIRouter(prefix="/head", tags=["Retail Head"])

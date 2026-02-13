@@ -8,9 +8,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
 
-from models.user import User
+from core.security import User, hash_password, get_current_user
 from core.database import db
-from core.security import hash_password, get_current_user
 from core.config import MAX_PAGE_SIZE
 
 router = APIRouter(prefix="/admin", tags=["Admin Bulk Operations"])

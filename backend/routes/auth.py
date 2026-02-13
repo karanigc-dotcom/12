@@ -1,9 +1,9 @@
 """Authentication routes."""
 from fastapi import APIRouter, Depends
 
-from models.user import User, LoginRequest, LoginResponse
+from core.security import User, verify_password, create_token, get_current_user
 from core.database import db
-from core.security import verify_password, create_token, get_current_user
+from models.user import LoginRequest, LoginResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 

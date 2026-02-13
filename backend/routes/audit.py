@@ -9,9 +9,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
 
-from models.user import User
+from core.security import User, get_current_user
 from core.database import db
-from core.security import get_current_user
 from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
 from services.geo import calculate_distance_meters
 from services.ai_verification import verify_serial_number_in_image

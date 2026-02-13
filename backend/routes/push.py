@@ -2,9 +2,8 @@
 from fastapi import APIRouter, Depends
 from datetime import datetime, timezone
 
-from models.user import User
+from core.security import User, get_current_user
 from core.database import db
-from core.security import get_current_user
 from core.config import VAPID_PUBLIC_KEY
 
 router = APIRouter(prefix="/push", tags=["Push Notifications"])
