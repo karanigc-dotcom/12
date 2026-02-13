@@ -154,7 +154,7 @@ const MobileAuditTask = () => {
     );
   }
 
-  if (!auditData?.hasAudit) {
+  if (!auditData?.hasAuditTask) {
     return (
       <Card className="border-dashed">
         <CardHeader className="text-center">
