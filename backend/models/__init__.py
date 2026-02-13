@@ -1,5 +1,6 @@
 # Models module
-from .user import User, UserCreate, LoginRequest, LoginResponse
+from core.security import User
+from .user import UserCreate, LoginRequest, LoginResponse
 from .task import TaskTemplate, TaskTemplateCreate
 from .store import Store, StoreCreate
 from .submission import DailySubmission, SubmissionCreate, ReviewSubmission
