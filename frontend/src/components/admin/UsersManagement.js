@@ -165,6 +165,7 @@ const UsersManagement = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="admin">Admin</SelectItem>
                     <SelectItem value="manager">Store Manager</SelectItem>
                     <SelectItem value="head">Retail Head</SelectItem>
                   </SelectContent>
