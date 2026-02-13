@@ -37,6 +37,7 @@ Build a reporting app for store managers in a retail chain (~100 managers) with 
 - 30-minute deadline reminders (toast notifications)
 - **Push Notification Settings** - Enable/disable browser notifications
 - **Geo-fenced submissions** - Must be within 100m of store to submit
+- **Daily Mobile Audit** - Photograph 3 randomly assigned phones
 - Submission history with feedback
 
 ### Retail Head Dashboard
