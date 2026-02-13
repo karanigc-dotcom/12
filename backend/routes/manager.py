@@ -1,0 +1,151 @@
+"""Store Manager routes - task submission and status."""
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from typing import List
+from datetime import datetime, timezone
+import base64
+
+from models.user import User
+from models.task import TaskTemplate
+from models.submission import DailySubmission, SubmissionCreate
+from core.database import db
+from core.security import get_current_user
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
+from services.geo import calculate_distance_meters
+
+router = APIRouter(prefix="/manager", tags=["Store Manager"])
+
+
+def require_manager(current_user: User):
+    """Verify user is a store manager."""
+    if current_user.role != 'manager':
+        raise HTTPException(status_code=403, detail='Manager access required')
+
+
+@router.get('/tasks', response_model=List[TaskTemplate])
+async def get_manager_tasks(current_user: User = Depends(get_current_user)):
+    """Get all available tasks for the manager."""
+    require_manager(current_user)
+    
+    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+    return [TaskTemplate(**t) for t in tasks]
+
+
+@router.post('/upload-image')
+async def upload_image(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Upload an image and return base64 data URL."""
+    require_manager(current_user)
+    
+    contents = await file.read()
+    base64_data = base64.b64encode(contents).decode()
+    data_url = f"data:{file.content_type};base64,{base64_data}"
+    return {'imageUrl': data_url}
+
+
+@router.post('/submit', response_model=DailySubmission)
+async def submit_task(submission_data: SubmissionCreate, current_user: User = Depends(get_current_user)):
+    """Submit a completed task."""
+    require_manager(current_user)
+    
+    task = await db.task_templates.find_one({'id': submission_data.taskTemplateId}, {'_id': 0})
+    if not task:
+        raise HTTPException(status_code=404, detail='Task not found')
+    
+    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+    if not store:
+        raise HTTPException(status_code=404, detail='Store not found')
+    
+    # Geo-fencing check
+    if store.get('latitude') and store.get('longitude'):
+        distance = calculate_distance_meters(
+            submission_data.latitude,
+            submission_data.longitude,
+            store['latitude'],
+            store['longitude']
+        )
+        
+        if distance > GEOFENCE_RADIUS_METERS:
+            raise HTTPException(
+                status_code=400,
+                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit tasks. Current distance: {round(distance)} meters'
+            )
+    
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    existing = await db.submissions.find_one({
+        'storeManagerId': current_user.id,
+        'taskTemplateId': submission_data.taskTemplateId,
+        'date': today
+    })
+    
+    if existing:
+        raise HTTPException(status_code=400, detail='Task already submitted today')
+    
+    submission = DailySubmission(
+        storeManagerId=current_user.id,
+        storeManagerName=current_user.email,
+        storeId=current_user.storeId,
+        storeName=current_user.storeName or store.get('name', 'Unknown Store'),
+        taskTemplateId=task['id'],
+        taskTitle=task['title'],
+        taskDescription=task['description'],
+        date=today,
+        images=submission_data.images,
+        status='pending'
+    )
+    
+    doc = submission.model_dump()
+    doc['submittedAt'] = doc['submittedAt'].isoformat()
+    doc['latitude'] = submission_data.latitude
+    doc['longitude'] = submission_data.longitude
+    
+    await db.submissions.insert_one(doc)
+    return submission
+
+
+@router.get('/submissions', response_model=List[DailySubmission])
+async def get_manager_submissions(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    current_user: User = Depends(get_current_user)
+):
+    """Get manager's submission history with pagination."""
+    require_manager(current_user)
+    
+    page_size = min(page_size, MAX_PAGE_SIZE)
+    skip = (page - 1) * page_size
+    
+    submissions = await db.submissions.find(
+        {'storeManagerId': current_user.id},
+        {'_id': 0}
+    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    
+    return [DailySubmission(**s) for s in submissions]
+
+
+@router.get('/today-status')
+async def get_today_status(current_user: User = Depends(get_current_user)):
+    """Get today's task completion status."""
+    require_manager(current_user)
+    
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+    submissions = await db.submissions.find(
+        {'storeManagerId': current_user.id, 'date': today},
+        {'_id': 0}
+    ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+    
+    submitted_task_ids = {s['taskTemplateId'] for s in submissions}
+    
+    return {
+        'totalTasks': len(tasks),
+        'completedTasks': len(submissions),
+        'pendingTasks': len(tasks) - len(submissions),
+        'tasks': [
+            {
+                **task,
+                'isCompleted': task['id'] in submitted_task_ids,
+                'submission': next((s for s in submissions if s['taskTemplateId'] == task['id']), None)
+            }
+            for task in tasks
+        ]
+    }
