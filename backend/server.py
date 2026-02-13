@@ -1725,14 +1725,23 @@ async def get_manager_mobile_audit(current_user: User = Depends(get_current_user
 async def verify_serial_number_in_image(image_url: str, expected_serial: str) -> dict:
     """Use OpenAI Vision to verify if the image contains the expected serial number"""
     try:
-        # Download the image and convert to base64
-        async with httpx.AsyncClient() as client:
-            response = await client.get(image_url, timeout=30.0)
-            if response.status_code != 200:
-                return {'verified': False, 'error': 'Could not download image', 'confidence': 0}
-            
-            image_data = response.content
-            image_base64 = base64.b64encode(image_data).decode('utf-8')
+        # Check if it's a base64 data URL or a regular URL
+        if image_url.startswith('data:'):
+            # Extract base64 data from data URL
+            # Format: data:image/jpeg;base64,/9j/4AAQ...
+            try:
+                header, image_base64 = image_url.split(',', 1)
+            except ValueError:
+                return {'verified': False, 'error': 'Invalid image data URL format', 'confidence': 0}
+        else:
+            # Download the image from URL
+            async with httpx.AsyncClient() as client:
+                response = await client.get(image_url, timeout=30.0)
+                if response.status_code != 200:
+                    return {'verified': False, 'error': 'Could not download image', 'confidence': 0}
+                
+                image_data = response.content
+                image_base64 = base64.b64encode(image_data).decode('utf-8')
         
         # Initialize LlmChat with OpenAI Vision
         api_key = os.environ.get('EMERGENT_LLM_KEY')
