@@ -161,6 +161,39 @@ const StoresManagement = () => {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="border-t pt-4 mt-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <MapPin className="w-4 h-4 text-muted-foreground" />
+                  <Label className="text-sm font-medium">Store Location (for geo-fencing)</Label>
+                </div>
+                <p className="text-xs text-muted-foreground mb-3">
+                  Managers must be within 100 meters of this location to submit tasks
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs">Latitude</Label>
+                    <Input
+                      type="number"
+                      step="any"
+                      value={formData.latitude}
+                      onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+                      placeholder="e.g., 26.8467"
+                      data-testid="store-latitude-input"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Longitude</Label>
+                    <Input
+                      type="number"
+                      step="any"
+                      value={formData.longitude}
+                      onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+                      placeholder="e.g., 80.9462"
+                      data-testid="store-longitude-input"
+                    />
+                  </div>
+                </div>
+              </div>
               <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-store-button">
                 {editMode ? 'Update Store' : 'Create Store'}
               </Button>
