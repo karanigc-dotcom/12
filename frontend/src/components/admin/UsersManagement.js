@@ -52,21 +52,46 @@ const UsersManagement = () => {
 
   const handleCreate = async () => {
     try {
-      await axios.post(`${API}/admin/users`, formData);
-      toast.success('User created successfully');
+      if (editMode) {
+        await axios.put(`${API}/admin/users/${currentUser.id}`, formData);
+        toast.success('User updated successfully');
+      } else {
+        await axios.post(`${API}/admin/users`, formData);
+        toast.success('User created successfully');
+      }
       setOpen(false);
-      setFormData({
-        email: '',
-        password: '',
-        role: 'manager',
-        storeId: '',
-        storeName: '',
-        assignedStores: [],
-      });
+      resetForm();
       fetchUsers();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to create user');
+      toast.error(error.response?.data?.detail || 'Failed to save user');
     }
+  };
+
+  const handleEdit = (user) => {
+    setCurrentUser(user);
+    setFormData({
+      email: user.email,
+      password: '',
+      role: user.role,
+      storeId: user.storeId || '',
+      storeName: user.storeName || '',
+      assignedStores: user.assignedStores || [],
+    });
+    setEditMode(true);
+    setOpen(true);
+  };
+
+  const resetForm = () => {
+    setFormData({
+      email: '',
+      password: '',
+      role: 'manager',
+      storeId: '',
+      storeName: '',
+      assignedStores: [],
+    });
+    setEditMode(false);
+    setCurrentUser(null);
   };
 
   const handleDelete = async (userId) => {
