@@ -1,0 +1,142 @@
+{
+  "design_system": {
+    "identity": {
+      "name": "RetailFlow",
+      "tone": "Tactical Professionalism",
+      "core_values": ["Clarity", "Speed", "Accountability"],
+      "aesthetic": "Corporate Zen"
+    },
+    "typography": {
+      "font_family": {
+        "headings": "Manrope, sans-serif",
+        "body": "Inter, sans-serif",
+        "mono": "JetBrains Mono, monospace"
+      },
+      "scale": {
+        "h1": "text-4xl md:text-5xl font-bold tracking-tight",
+        "h2": "text-3xl font-semibold tracking-tight",
+        "h3": "text-2xl font-semibold",
+        "body_lg": "text-lg leading-relaxed",
+        "body_base": "text-base leading-relaxed",
+        "caption": "text-sm text-muted-foreground uppercase tracking-wider"
+      }
+    },
+    "colors": {
+      "mode": "light",
+      "palette": {
+        "primary": {
+          "DEFAULT": "#0F172A",
+          "foreground": "#F8FAFC"
+        },
+        "secondary": {
+          "DEFAULT": "#F1F5F9",
+          "foreground": "#0F172A"
+        },
+        "accent": {
+          "DEFAULT": "#3B82F6",
+          "foreground": "#FFFFFF"
+        },
+        "success": {
+          "DEFAULT": "#10B981",
+          "subtle": "#ECFDF5"
+        },
+        "warning": {
+          "DEFAULT": "#F59E0B",
+          "subtle": "#FFFBEB"
+        },
+        "destructive": {
+          "DEFAULT": "#EF4444",
+          "subtle": "#FEF2F2"
+        },
+        "background": "#FFFFFF",
+        "surface": "#F8FAFC",
+        "border": "#E2E8F0"
+      }
+    },
+    "spacing": {
+      "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
+      "section_gap": "py-12 md:py-16",
+      "card_padding": "p-6 md:p-8"
+    },
+    "shadows": {
+      "card": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+      "dropdown": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+      "modal": "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)"
+    },
+    "border_radius": {
+      "card": "rounded-xl",
+      "button": "rounded-md",
+      "input": "rounded-md"
+    }
+  },
+  "layout_strategies": {
+    "dashboard_grid": {
+      "name": "Bento Density",
+      "description": "High density grid for analytics and admin views",
+      "classes": "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6"
+    },
+    "mobile_list": {
+      "name": "Field Card Stack",
+      "description": "Single column card stack for mobile store managers",
+      "classes": "flex flex-col gap-4 max-w-md mx-auto"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2 rounded-md transition-all duration-200 shadow-sm font-medium",
+      "secondary": "bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 py-2 rounded-md transition-all duration-200 font-medium",
+      "outline": "border border-input bg-background hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2 rounded-md transition-all duration-200 font-medium",
+      "ghost": "hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2 rounded-md transition-all duration-200 font-medium"
+    },
+    "cards": {
+      "base": "bg-card text-card-foreground rounded-xl border border-border shadow-sm",
+      "hover_effect": "hover:shadow-md transition-shadow duration-200"
+    },
+    "inputs": {
+      "base": "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+    },
+    "status_badges": {
+      "success": "inline-flex items-center rounded-full border border-transparent bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800",
+      "pending": "inline-flex items-center rounded-full border border-transparent bg-yellow-100 px-2.5 py-0.5 text-xs font-semibold text-yellow-800",
+      "error": "inline-flex items-center rounded-full border border-transparent bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800"
+    }
+  },
+  "visual_assets": {
+    "icons": {
+      "library": "lucide-react",
+      "style": "stroke-width: 1.5px"
+    },
+    "image_urls": {
+      "login_background": "https://images.unsplash.com/photo-1769107805465-bfd41863f1a0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzV8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjBicmlnaHQlMjBjbG90aGluZyUyMHN0b3JlJTIwaW50ZXJpb3IlMjBtaW5pbWFsfGVufDB8fHx8MTc3MDk1NDI1OXww&ixlib=rb-4.1.0&q=85",
+      "store_display_1": "https://images.unsplash.com/photo-1769946797489-e99b2a5c1dfc?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTV8MHwxfHNlYXJjaHwzfHxyZXRhaWwlMjBtYW5uZXF1aW4lMjBkaXNwbGF5JTIwZmFzaGlvbiUyMHN0b3JlfGVufDB8fHx8MTc3MDk1NDI2MXww&ixlib=rb-4.1.0&q=85",
+      "store_display_2": "https://images.unsplash.com/photo-1761244105558-fa942dcc92f3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTV8MHwxfHNlYXJjaHwxfHxyZXRhaWwlMjBtYW5uZXF1aW4lMjBkaXNwbGF5JTIwZmFzaGlvbiUyMHN0b3JlfGVufDB8fHx8MTc3MDk1NDI2MXww&ixlib=rb-4.1.0&q=85",
+      "user_avatars": [
+        "https://images.unsplash.com/photo-1765005204058-10418f5123c5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHw0fHxwcm9mZXNzaW9uYWwlMjBjb3Jwb3JhdGUlMjBoZWFkc2hvdCUyMHNtaWxpbmd8ZW58MHx8fHwxNzcwOTU0MjYwfDA&ixlib=rb-4.1.0&q=85",
+        "https://images.unsplash.com/photo-1769636929261-e913ed023c83?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwzfHxwcm9mZXNzaW9uYWwlMjBjb3Jwb3JhdGUlMjBoZWFkc2hvdCUyMHNtaWxpbmd8ZW58MHx8fHwxNzcwOTU0MjYwfDA&ixlib=rb-4.1.0&q=85",
+        "https://images.unsplash.com/photo-1762522927402-f390672558d8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBjb3Jwb3JhdGUlMjBoZWFkc2hvdCUyMHNtaWxpbmd8ZW58MHx8fHwxNzcwOTU0MjYwfDA&ixlib=rb-4.1.0&q=85"
+      ],
+      "success_illustration": "https://images.unsplash.com/photo-1571656721056-53d2f88b9c12?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzh8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwY29uZmV0dGklMjBjZWxlYnJhdGlvbiUyMGlsbHVzdHJhdGlvbnxlbnwwfHx8fDE3NzA5NTQyNjJ8MA&ixlib=rb-4.1.0&q=85"
+    }
+  },
+  "motion": {
+    "page_transition": {
+      "initial": { "opacity": 0, "y": 10 },
+      "animate": { "opacity": 1, "y": 0 },
+      "exit": { "opacity": 0, "y": -10 },
+      "transition": { "duration": 0.3, "ease": "easeOut" }
+    },
+    "hover_scale": "hover:scale-[1.02] active:scale-[0.98] transition-transform duration-200"
+  },
+  "universal_guidelines": [
+    "Use 'Manrope' for all headings and 'Inter' for body text.",
+    "Do NOT use gradients for backgrounds. Use solid colors or subtle patterns.",
+    "Ensure all interactive elements have hover and focus states.",
+    "Use 'sonner' for all toast notifications.",
+    "Implement a responsive sidebar for Admin/Retail Head and a bottom nav for Store Managers on mobile.",
+    "All forms must use 'react-hook-form' with 'zod' validation.",
+    "Charts should be simple and use brand colors (Recharts recommended).",
+    "Do not use generic blue (#3B82F6) as the primary brand color. Use Slate-900 (#0F172A) for a premium feel.",
+    "Add 'data-testid' to all buttons, inputs, and links.",
+    "Use 'lucide-react' for all icons."
+  ]
+}
