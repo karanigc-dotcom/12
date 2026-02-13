@@ -91,6 +91,7 @@ const AdminDashboard = () => {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Routes>
           <Route path="/" element={<AdminAnalytics stats={stats} />} />
+          <Route path="/analytics" element={<AdminDetailedAnalytics />} />
           <Route path="/users" element={<UsersManagement />} />
           <Route path="/tasks" element={<TasksManagement />} />
           <Route path="/stores" element={<StoresManagement />} />
