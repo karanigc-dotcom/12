@@ -5,7 +5,7 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { LogOut, TrendingUp, CheckCircle, XCircle, Clock, Star, List, BarChart3 } from 'lucide-react';
+import { LogOut, CheckCircle, XCircle, Clock, Star, List, BarChart3 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -96,6 +96,160 @@ const HeadDashboard = () => {
   const pendingSubmissions = submissions.filter((s) => s.status === 'pending');
   const reviewedSubmissions = submissions.filter((s) => s.status !== 'pending');
 
+  const SubmissionsView = () => (
+    <>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+        <Card data-testid="analytics-total-card">
+          <CardHeader className="pb-3">
+            <CardDescription className="text-xs uppercase tracking-wider">Total Submissions</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-bold text-primary">{analytics?.total || 0}</div>
+          </CardContent>
+        </Card>
+        <Card data-testid="analytics-approved-card">
+          <CardHeader className="pb-3">
+            <CardDescription className="text-xs uppercase tracking-wider flex items-center">
+              <CheckCircle className="w-3 h-3 mr-1 text-green-600" />
+              Approved
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-bold text-green-600">{analytics?.approved || 0}</div>
+          </CardContent>
+        </Card>
+        <Card data-testid="analytics-pending-card">
+          <CardHeader className="pb-3">
+            <CardDescription className="text-xs uppercase tracking-wider flex items-center">
+              <Clock className="w-3 h-3 mr-1 text-yellow-600" />
+              Pending
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-bold text-yellow-600">{analytics?.pending || 0}</div>
+          </CardContent>
+        </Card>
+        <Card data-testid="analytics-rating-card">
+          <CardHeader className="pb-3">
+            <CardDescription className="text-xs uppercase tracking-wider flex items-center">
+              <Star className="w-3 h-3 mr-1 text-yellow-500" />
+              Avg Rating
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-bold text-primary">{analytics?.averageRating || 0}</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-semibold">Submissions</h2>
+        <div className="flex space-x-2">
+          <Button
+            variant={period === 'daily' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => fetchAnalytics('daily')}
+            data-testid="period-daily-button"
+          >
+            Daily
+          </Button>
+          <Button
+            variant={period === 'monthly' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => fetchAnalytics('monthly')}
+            data-testid="period-monthly-button"
+          >
+            Monthly
+          </Button>
+        </div>
+      </div>
+
+      <Tabs defaultValue="pending" className="w-full">
+        <TabsList>
+          <TabsTrigger value="pending" data-testid="tab-pending">
+            Pending ({pendingSubmissions.length})
+          </TabsTrigger>
+          <TabsTrigger value="reviewed" data-testid="tab-reviewed">
+            Reviewed ({reviewedSubmissions.length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="pending" className="mt-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {pendingSubmissions.map((submission) => (
+              <Card
+                key={submission.id}
+                className="card-hover cursor-pointer"
+                onClick={() => setSelectedSubmission(submission)}
+                data-testid={`pending-submission-${submission.id}`}
+              >
+                <CardHeader>
+                  <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
+                  <CardDescription className="text-xs">
+                    {submission.storeName} • {submission.storeManagerName}
+                  </CardDescription>
+                  <CardDescription className="text-xs">
+                    {format(new Date(submission.submittedAt), 'MMM d, yyyy - h:mm a')}
+                  </CardDescription>
+                </CardHeader>
+                {submission.images.length > 0 && (
+                  <CardContent>
+                    <div className="grid grid-cols-3 gap-2">
+                      {submission.images.slice(0, 3).map((img, idx) => (
+                        <div key={idx} className="image-preview aspect-square">
+                          <img src={img} alt={`Submission ${idx + 1}`} />
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                )}
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="reviewed" className="mt-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {reviewedSubmissions.map((submission) => (
+              <Card key={submission.id} className="card-hover" data-testid={`reviewed-submission-${submission.id}`}>
+                <CardHeader>
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
+                      <CardDescription className="text-xs">
+                        {submission.storeName} • {submission.storeManagerName}
+                      </CardDescription>
+                    </div>
+                    <span className={`status-badge status-${submission.status}`}>
+                      {submission.status}
+                    </span>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    <div className="flex items-center space-x-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <span
+                          key={star}
+                          className={`text-sm ${
+                            star <= submission.rating ? 'text-yellow-500' : 'text-gray-300'
+                          }`}
+                        >
+                          ★
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{submission.comments}</p>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
+      </Tabs>
+    </>
+  );
+
   return (
     <div className="min-h-screen bg-surface">
       <nav className="bg-white border-b border-border">
@@ -144,156 +298,6 @@ const HeadDashboard = () => {
           <Route path="/submissions" element={<SubmissionsView />} />
           <Route path="/analytics" element={<DetailedAnalytics />} />
         </Routes>
-      </main>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          <Card data-testid="analytics-total-card">
-            <CardHeader className="pb-3">
-              <CardDescription className="text-xs uppercase tracking-wider">Total Submissions</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-primary">{analytics?.total || 0}</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="analytics-approved-card">
-            <CardHeader className="pb-3">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center">
-                <CheckCircle className="w-3 h-3 mr-1 text-green-600" />
-                Approved
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-green-600">{analytics?.approved || 0}</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="analytics-pending-card">
-            <CardHeader className="pb-3">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center">
-                <Clock className="w-3 h-3 mr-1 text-yellow-600" />
-                Pending
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-yellow-600">{analytics?.pending || 0}</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="analytics-rating-card">
-            <CardHeader className="pb-3">
-              <CardDescription className="text-xs uppercase tracking-wider flex items-center">
-                <Star className="w-3 h-3 mr-1 text-yellow-500" />
-                Avg Rating
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-primary">{analytics?.averageRating || 0}</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-semibold">Submissions</h2>
-          <div className="flex space-x-2">
-            <Button
-              variant={period === 'daily' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => fetchAnalytics('daily')}
-              data-testid="period-daily-button"
-            >
-              Daily
-            </Button>
-            <Button
-              variant={period === 'monthly' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => fetchAnalytics('monthly')}
-              data-testid="period-monthly-button"
-            >
-              Monthly
-            </Button>
-          </div>
-        </div>
-
-        <Tabs defaultValue="pending" className="w-full">
-          <TabsList>
-            <TabsTrigger value="pending" data-testid="tab-pending">
-              Pending ({pendingSubmissions.length})
-            </TabsTrigger>
-            <TabsTrigger value="reviewed" data-testid="tab-reviewed">
-              Reviewed ({reviewedSubmissions.length})
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="pending" className="mt-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {pendingSubmissions.map((submission) => (
-                <Card
-                  key={submission.id}
-                  className="card-hover cursor-pointer"
-                  onClick={() => setSelectedSubmission(submission)}
-                  data-testid={`pending-submission-${submission.id}`}
-                >
-                  <CardHeader>
-                    <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
-                    <CardDescription className="text-xs">
-                      {submission.storeName} • {submission.storeManagerName}
-                    </CardDescription>
-                    <CardDescription className="text-xs">
-                      {format(new Date(submission.submittedAt), 'MMM d, yyyy - h:mm a')}
-                    </CardDescription>
-                  </CardHeader>
-                  {submission.images.length > 0 && (
-                    <CardContent>
-                      <div className="grid grid-cols-3 gap-2">
-                        {submission.images.slice(0, 3).map((img, idx) => (
-                          <div key={idx} className="image-preview aspect-square">
-                            <img src={img} alt={`Submission ${idx + 1}`} />
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  )}
-                </Card>
-              ))}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="reviewed" className="mt-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {reviewedSubmissions.map((submission) => (
-                <Card key={submission.id} className="card-hover" data-testid={`reviewed-submission-${submission.id}`}>
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
-                        <CardDescription className="text-xs">
-                          {submission.storeName} • {submission.storeManagerName}
-                        </CardDescription>
-                      </div>
-                      <span className={`status-badge status-${submission.status}`}>
-                        {submission.status}
-                      </span>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2">
-                      <div className="flex items-center space-x-1">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <span
-                            key={star}
-                            className={`text-sm ${
-                              star <= submission.rating ? 'text-yellow-500' : 'text-gray-300'
-                            }`}
-                          >
-                            ★
-                          </span>
-                        ))}
-                      </div>
-                      <p className="text-xs text-muted-foreground">{submission.comments}</p>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </TabsContent>
-        </Tabs>
       </main>
 
       <Dialog open={!!selectedSubmission} onOpenChange={() => setSelectedSubmission(null)}>
