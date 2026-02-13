@@ -143,6 +143,9 @@ const ManagerDashboard = () => {
         {/* Deadline Reminders */}
         <DeadlineReminder tasks={tasks} todayStatus={todayStatus} />
 
+        {/* Push Notification Settings */}
+        <NotificationSettings />
+
         {todayStatus && (
           <Card className="card-hover" data-testid="today-progress-card">
             <CardHeader>
