@@ -101,9 +101,29 @@ const HeadDashboard = () => {
       <nav className="bg-white border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div>
-              <h1 className="text-2xl font-bold text-primary">RetailFlow - Retail Head</h1>
-              <p className="text-xs text-muted-foreground">{user?.email}</p>
+            <div className="flex items-center space-x-8">
+              <div>
+                <h1 className="text-2xl font-bold text-primary">RetailFlow - Retail Head</h1>
+                <p className="text-xs text-muted-foreground">{user?.email}</p>
+              </div>
+              <div className="hidden md:flex space-x-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = location.pathname === item.path;
+                  return (
+                    <Link key={item.path} to={item.path}>
+                      <Button
+                        variant={isActive ? 'secondary' : 'ghost'}
+                        className="flex items-center space-x-2"
+                        data-testid={`nav-${item.label.toLowerCase()}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{item.label}</span>
+                      </Button>
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
             <Button
               variant="outline"
@@ -119,6 +139,12 @@ const HeadDashboard = () => {
       </nav>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <Routes>
+          <Route path="/" element={<SubmissionsView />} />
+          <Route path="/submissions" element={<SubmissionsView />} />
+          <Route path="/analytics" element={<DetailedAnalytics />} />
+        </Routes>
+      </main>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
           <Card data-testid="analytics-total-card">
             <CardHeader className="pb-3">
