@@ -703,7 +703,247 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         headers={'Content-Disposition': f'attachment; filename={filename}'}
     )
 
-@api_router.get('/admin/detailed-analytics')
+@api_router.post('/admin/bulk-upload-users')
+async def bulk_upload_users(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        # Expected columns: Email, Password, Role, StoreId, StoreName
+        headers = [cell.value for cell in ws[1]]
+        
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):  # Skip empty rows
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                email = str(row[0]).strip() if row[0] else None
+                password = str(row[1]).strip() if row[1] else None
+                role = str(row[2]).strip().lower() if row[2] else 'manager'
+                store_id = str(row[3]).strip() if row[3] and len(row) > 3 else None
+                store_name = str(row[4]).strip() if row[4] and len(row) > 4 else None
+                
+                if not email or not password:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'email': email or 'N/A',
+                        'error': 'Email and password are required'
+                    })
+                    continue
+                
+                # Check if user already exists
+                existing = await db.users.find_one({'email': email})
+                if existing:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'email': email,
+                        'error': 'User already exists'
+                    })
+                    continue
+                
+                # Create user
+                user_dict = {
+                    'email': email,
+                    'password': hash_password(password),
+                    'role': role,
+                    'storeId': store_id,
+                    'storeName': store_name,
+                    'assignedStores': [],
+                    'id': str(uuid.uuid4()),
+                    'createdAt': datetime.now(timezone.utc).isoformat()
+                }
+                
+                await db.users.insert_one(user_dict)
+                results['success'].append({
+                    'row': row_idx,
+                    'email': email,
+                    'role': role
+                })
+                
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'email': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+@api_router.post('/admin/bulk-upload-stores')
+async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+    
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        
+        results = {
+            'success': [],
+            'errors': [],
+            'total': 0
+        }
+        
+        # Expected columns: StoreId, Name, RetailHeadEmail
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):  # Skip empty rows
+                continue
+            
+            results['total'] += 1
+            
+            try:
+                store_id = str(row[0]).strip() if row[0] else None
+                name = str(row[1]).strip() if row[1] else None
+                retail_head_email = str(row[2]).strip() if row[2] else None
+                
+                if not store_id or not name or not retail_head_email:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id or 'N/A',
+                        'error': 'StoreId, Name, and RetailHeadEmail are required'
+                    })
+                    continue
+                
+                # Find retail head by email
+                retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
+                if not retail_head:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': f'Retail head with email {retail_head_email} not found'
+                    })
+                    continue
+                
+                # Check if store already exists
+                existing = await db.stores.find_one({'storeId': store_id})
+                if existing:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeId': store_id,
+                        'error': 'Store already exists'
+                    })
+                    continue
+                
+                # Create store
+                store_dict = {
+                    'id': str(uuid.uuid4()),
+                    'storeId': store_id,
+                    'name': name,
+                    'retailHeadId': retail_head['id'],
+                    'retailHeadName': retail_head['email'],
+                    'createdAt': datetime.now(timezone.utc).isoformat()
+                }
+                
+                await db.stores.insert_one(store_dict)
+                
+                # Update retail head's assigned stores
+                await db.users.update_one(
+                    {'id': retail_head['id']},
+                    {'$addToSet': {'assignedStores': store_id}}
+                )
+                
+                results['success'].append({
+                    'row': row_idx,
+                    'storeId': store_id,
+                    'name': name
+                })
+                
+            except Exception as e:
+                results['errors'].append({
+                    'row': row_idx,
+                    'storeId': str(row[0]) if row[0] else 'N/A',
+                    'error': str(e)
+                })
+        
+        return results
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+@api_router.get('/admin/download-template/{template_type}')
+async def download_template(template_type: str, current_user: User = Depends(get_current_user)):
+    if current_user.role != 'admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+    
+    wb = Workbook()
+    ws = wb.active
+    
+    # Header styling
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    if template_type == 'users':
+        ws.title = 'Users Template'
+        headers = ['Email', 'Password', 'Role', 'StoreId', 'StoreName']
+        ws.append(headers)
+        
+        # Example rows
+        ws.append(['manager1@store.com', 'password123', 'manager', 'STR001', 'Downtown Store'])
+        ws.append(['manager2@store.com', 'password123', 'manager', 'STR002', 'Uptown Store'])
+        ws.append(['head1@store.com', 'password123', 'head', '', ''])
+        
+    elif template_type == 'stores':
+        ws.title = 'Stores Template'
+        headers = ['StoreId', 'Name', 'RetailHeadEmail']
+        ws.append(headers)
+        
+        # Example rows
+        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com'])
+        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com'])
+        ws.append(['STR003', 'Mall Store', 'head@retailflow.com'])
+    
+    else:
+        raise HTTPException(status_code=400, detail='Invalid template type')
+    
+    # Style headers
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    # Adjust column widths
+    for column in ws.columns:
+        max_length = 0
+        column_letter = column[0].column_letter
+        for cell in column:
+            if cell.value:
+                max_length = max(max_length, len(str(cell.value)))
+        ws.column_dimensions[column_letter].width = max_length + 2
+    
+    # Save to bytes
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'{template_type}_template.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
 async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
