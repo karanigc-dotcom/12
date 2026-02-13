@@ -1,19 +1,6 @@
 """User models."""
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime, timezone
-import uuid
-
-
-class User(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    email: str
-    role: str
-    storeId: Optional[str] = None
-    storeName: Optional[str] = None
-    assignedStores: Optional[List[str]] = []
-    createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class UserCreate(BaseModel):
@@ -31,5 +18,6 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
+    from core.security import User
     token: str
-    user: User
+    user: 'User'
