@@ -380,14 +380,8 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     # Get date range - always get 30 days for monthly chart
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    if period == 'daily':
-        start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        end_date = start_date
-    else:
-        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     
-    # Get all submissions
+    # Get all submissions for 30 days
     submissions = await db.submissions.find(
         {'date': {'$gte': start_date, '$lte': end_date}},
         {'_id': 0}
@@ -417,21 +411,35 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
             'pendingTasks': len([s for s in store_submissions if s.get('status') == 'pending'])
         }
     
-    # Daily chart data
-    chart_data = []
+    # Daily chart data (7 days)
+    daily_chart_data = []
     for i in range(7):
         date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
         day_submissions = [s for s in submissions if s['date'] == date]
         
-        chart_data.append({
+        daily_chart_data.append({
             'date': date,
             'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
             'pending': len([s for s in day_submissions if s.get('status') == 'pending'])
         })
     
+    # Monthly chart data (30 days)
+    monthly_chart_data = []
+    for i in range(30):
+        date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
+        day_submissions = [s for s in submissions if s['date'] == date]
+        
+        monthly_chart_data.append({
+            'date': date,
+            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
+            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
+            'total': len(day_submissions)
+        })
+    
     return {
         'storeSummary': store_summary,
-        'chartData': chart_data,
+        'chartData': daily_chart_data,
+        'monthlyChartData': monthly_chart_data,
         'totalSubmissions': len(submissions),
         'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
         'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
