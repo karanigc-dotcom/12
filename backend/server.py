@@ -446,6 +446,7 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     # Get date range - always get 30 days for monthly chart
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
     
     # Get all submissions for 30 days
     submissions = await db.submissions.find(
@@ -458,6 +459,46 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     
     # Get all tasks
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
+    
+    # ============ MOBILE AUDIT ANALYTICS ============
+    # Get mobile audit tasks for weekly and monthly periods
+    monthly_audit_tasks = await db.mobile_audit_tasks.find(
+        {'date': {'$gte': start_date, '$lte': end_date}},
+        {'_id': 0}
+    ).to_list(5000)
+    
+    weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
+    
+    # Calculate audit statistics
+    def calculate_audit_stats(audit_tasks):
+        total_audits = 0
+        verified_audits = 0
+        needs_review_audits = 0
+        failed_audits = 0
+        
+        for task in audit_tasks:
+            submitted_images = task.get('submittedImages', [])
+            for img in submitted_images:
+                total_audits += 1
+                status = img.get('verificationStatus', '').lower()
+                if status == 'verified':
+                    verified_audits += 1
+                elif status == 'needs_review':
+                    needs_review_audits += 1
+                elif status == 'failed':
+                    failed_audits += 1
+        
+        correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
+        return {
+            'totalAudits': total_audits,
+            'verifiedAudits': verified_audits,
+            'needsReviewAudits': needs_review_audits,
+            'failedAudits': failed_audits,
+            'correctPercentage': correct_percentage
+        }
+    
+    weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
+    monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
     
     # Store-wise summary
     store_summary = {}
@@ -509,7 +550,11 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
         'totalSubmissions': len(submissions),
         'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
         'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
-        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending'])
+        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending']),
+        'mobileAuditAnalytics': {
+            'weekly': weekly_audit_stats,
+            'monthly': monthly_audit_stats
+        }
     }
 
 
@@ -696,6 +741,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     # Always get 30 days of data for monthly chart
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
     
     # Get all task templates
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(1000)
@@ -714,6 +760,49 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         {'role': 'manager', 'storeId': {'$in': current_user.assignedStores or []}},
         {'_id': 0}
     ).to_list(1000)
+    
+    # ============ MOBILE AUDIT ANALYTICS ============
+    # Get mobile audit tasks for weekly and monthly periods (only for assigned stores)
+    monthly_audit_tasks = await db.mobile_audit_tasks.find(
+        {
+            'storeId': {'$in': current_user.assignedStores or []},
+            'date': {'$gte': start_date, '$lte': end_date}
+        },
+        {'_id': 0}
+    ).to_list(5000)
+    
+    weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
+    
+    # Calculate audit statistics
+    def calculate_audit_stats(audit_tasks):
+        total_audits = 0
+        verified_audits = 0
+        needs_review_audits = 0
+        failed_audits = 0
+        
+        for task in audit_tasks:
+            submitted_images = task.get('submittedImages', [])
+            for img in submitted_images:
+                total_audits += 1
+                status = img.get('verificationStatus', '').lower()
+                if status == 'verified':
+                    verified_audits += 1
+                elif status == 'needs_review':
+                    needs_review_audits += 1
+                elif status == 'failed':
+                    failed_audits += 1
+        
+        correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
+        return {
+            'totalAudits': total_audits,
+            'verifiedAudits': verified_audits,
+            'needsReviewAudits': needs_review_audits,
+            'failedAudits': failed_audits,
+            'correctPercentage': correct_percentage
+        }
+    
+    weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
+    monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
     
     # Calculate on-time vs late submissions
     on_time_count = 0
@@ -788,7 +877,11 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         'chartData': daily_chart_data,
         'monthlyChartData': monthly_chart_data,
         'totalStores': len(current_user.assignedStores or []),
-        'totalTasks': len(tasks)
+        'totalTasks': len(tasks),
+        'mobileAuditAnalytics': {
+            'weekly': weekly_audit_stats,
+            'monthly': monthly_audit_stats
+        }
     }
 
 @api_router.get('/head/export-report')
