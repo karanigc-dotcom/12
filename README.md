@@ -143,8 +143,8 @@ python seed_test_users.py
 ```
 
 ### Access Application
-- **URL**: https://head-reports.preview.emergentagent.com
-- **Backend API**: https://head-reports.preview.emergentagent.com/api
+- **URL**: https://admin-ui-restore.preview.emergentagent.com
+- **Backend API**: https://admin-ui-restore.preview.emergentagent.com/api
 
 ## 📝 Notes
 
