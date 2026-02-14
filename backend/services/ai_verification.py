@@ -30,7 +30,7 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
             session_id=f"audit-verify-{uuid.uuid4()}",
-            model="gpt-4o"
+            system_message="You are an expert at reading serial numbers from product images. Be very careful with similar-looking characters like O/0, I/1/l, etc."
         )
         
         prompt = f"""You are an expert at reading serial numbers from product images. 
