@@ -13,6 +13,7 @@ import { format } from 'date-fns';
 import DeadlineReminder from '@/components/manager/DeadlineReminder';
 import NotificationSettings from '@/components/manager/NotificationSettings';
 import MobileAuditTask from '@/components/manager/MobileAuditTask';
+import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
