@@ -231,7 +231,48 @@ const HeadDashboard = () => {
         </TabsList>
 
         <TabsContent value="pending" className="mt-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {/* Mobile Quick Review Only View */}
+          {filteredPending.length > 0 && (
+            <div className="sm:hidden mb-6">
+              <Card className="bg-gradient-to-br from-yellow-50 to-orange-50 border-orange-200">
+                <CardContent className="pt-6">
+                  <div className="text-center space-y-4">
+                    <div className="w-16 h-16 mx-auto bg-gradient-to-r from-yellow-500 to-orange-500 rounded-full flex items-center justify-center">
+                      <Zap className="w-8 h-8 text-white" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-gray-900">
+                        {filteredPending.length} Pending Review{filteredPending.length > 1 ? 's' : ''}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Use Quick Review for faster mobile experience
+                      </p>
+                    </div>
+                    <Button
+                      onClick={() => setQuickReviewOpen(true)}
+                      className="w-full bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white shadow-lg"
+                      size="lg"
+                      data-testid="mobile-quick-review-cta"
+                    >
+                      <Zap className="w-5 h-5 mr-2" />
+                      Start Quick Review
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {filteredPending.length === 0 && (
+            <div className="sm:hidden text-center py-8">
+              <CheckCircle className="w-16 h-16 mx-auto text-green-500 mb-4" />
+              <h3 className="text-lg font-semibold">All Caught Up!</h3>
+              <p className="text-sm text-muted-foreground">No pending reviews</p>
+            </div>
+          )}
+
+          {/* Desktop Grid View - Hidden on mobile */}
+          <div className="hidden sm:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {paginatedPending.map((submission) => (
               <Card
                 key={submission.id}
@@ -262,13 +303,15 @@ const HeadDashboard = () => {
               </Card>
             ))}
           </div>
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPendingPages}
-            totalItems={filteredPending.length}
-            itemsPerPage={ITEMS_PER_PAGE}
-            onPageChange={setCurrentPage}
-          />
+          <div className="hidden sm:block">
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPendingPages}
+              totalItems={filteredPending.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="reviewed" className="mt-6">
