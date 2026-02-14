@@ -118,7 +118,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
             'storeId': {'$in': current_user.assignedStores or []},
             'date': {'$gte': start_date, '$lte': end_date}
         },
-        {'_id': 0}
+        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'taskTemplateId': 1, 'rating': 1, 'submittedAt': 1, 'storeManagerId': 1}
     ).to_list(5000)
     
     # Mobile Audit Analytics
@@ -127,7 +127,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
             'storeId': {'$in': current_user.assignedStores or []},
             'date': {'$gte': start_date, '$lte': end_date}
         },
-        {'_id': 0}
+        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'submittedImages.verificationStatus': 1}
     ).to_list(5000)
     
     weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
@@ -183,10 +183,15 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
                     else:
                         late_count += 1
     
+    # Batch fetch all stores to avoid N+1 queries
+    assigned_stores = current_user.assignedStores or []
+    stores_list = await db.stores.find({'storeId': {'$in': assigned_stores}}, {'_id': 0}).to_list(len(assigned_stores) or 1)
+    store_map = {s['storeId']: s for s in stores_list}
+    
     # Store-wise completion summary
     store_summary = {}
-    for store_id in current_user.assignedStores or []:
-        store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+    for store_id in assigned_stores:
+        store = store_map.get(store_id)
         if store:
             store_submissions = [s for s in submissions if s['storeId'] == store_id]
             completed_tasks = len(store_submissions)

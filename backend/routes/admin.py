@@ -283,7 +283,7 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     
     submissions = await db.submissions.find(
         {'date': {'$gte': start_date, '$lte': end_date}},
-        {'_id': 0}
+        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'taskTemplateId': 1, 'rating': 1, 'submittedAt': 1, 'storeManagerId': 1}
     ).to_list(5000)
     
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
@@ -292,7 +292,7 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
     # Mobile Audit Analytics
     monthly_audit_tasks = await db.mobile_audit_tasks.find(
         {'date': {'$gte': start_date, '$lte': end_date}},
-        {'_id': 0}
+        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'submittedImages.verificationStatus': 1}
     ).to_list(5000)
     
     weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
