@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { format } from 'date-fns';
 import DetailedAnalytics from '@/components/head/DetailedAnalytics';
 import HeadMobileAudit from '@/components/head/HeadMobileAudit';
+import QuickReview from '@/components/head/QuickReview';
 import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
