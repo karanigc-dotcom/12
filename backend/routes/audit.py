@@ -247,8 +247,13 @@ async def get_mobile_audit_results(date: str = None, current_user: User = Depend
     
     audit_tasks = await db.mobile_audit_tasks.find(query, {'_id': 0}).to_list(500)
     
+    # Batch fetch all stores to avoid N+1 queries
+    store_ids = list(set(t['storeId'] for t in audit_tasks if t.get('storeId')))
+    stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(len(store_ids) or 1)
+    store_map = {s['storeId']: s for s in stores}
+    
     for task in audit_tasks:
-        store = await db.stores.find_one({'storeId': task['storeId']}, {'_id': 0, 'storeId': 1, 'name': 1})
+        store = store_map.get(task.get('storeId'))
         task['storeName'] = store.get('name', 'Unknown') if store else 'Unknown'
     
     return audit_tasks
@@ -400,8 +405,13 @@ async def get_head_mobile_audit_results(date: str = None, current_user: User = D
     
     audit_tasks = await db.mobile_audit_tasks.find(query, {'_id': 0}).to_list(500)
     
+    # Batch fetch all stores to avoid N+1 queries
+    store_ids = list(set(t['storeId'] for t in audit_tasks if t.get('storeId')))
+    stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(len(store_ids) or 1)
+    store_map = {s['storeId']: s for s in stores}
+    
     for task in audit_tasks:
-        store = await db.stores.find_one({'storeId': task['storeId']}, {'_id': 0, 'storeId': 1, 'name': 1})
+        store = store_map.get(task.get('storeId'))
         task['storeName'] = store.get('name', 'Unknown') if store else 'Unknown'
     
     return audit_tasks
