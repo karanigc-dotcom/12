@@ -35,21 +35,30 @@ const HeadMobileAudit = () => {
     }
   };
 
+  const getVerificationStatus = (submission) => {
+    return submission?.verification?.status || 
+           submission?.verificationResult?.status || 
+           submission?.verificationStatus;
+  };
+
   const getStatusInfo = (task) => {
     const submissions = task.submittedImages || [];
-    const verified = submissions.filter(s => s.verification?.status === 'verified').length;
-    const failed = submissions.filter(s => s.verification?.status === 'failed').length;
-    const review = submissions.filter(s => s.verification?.status === 'review_needed').length;
+    const verified = submissions.filter(s => getVerificationStatus(s) === 'verified').length;
+    const failed = submissions.filter(s => getVerificationStatus(s) === 'failed').length;
+    const review = submissions.filter(s => {
+      const status = getVerificationStatus(s);
+      return status === 'needs_review' || status === 'review_needed';
+    }).length;
     
     return { verified, failed, review, total: submissions.length };
   };
 
   const hasIssues = (task) => {
     const submissions = task.submittedImages || [];
-    return submissions.some(s => 
-      s.verification?.status === 'failed' || 
-      s.verification?.status === 'review_needed'
-    );
+    return submissions.some(s => {
+      const status = getVerificationStatus(s);
+      return status === 'failed' || status === 'needs_review' || status === 'review_needed';
+    });
   };
 
   const getOverallStats = () => {
