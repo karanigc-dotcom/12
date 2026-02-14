@@ -163,12 +163,12 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden" data-testid="quick-review-dialog">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden w-[95vw] sm:w-auto" data-testid="quick-review-dialog">
         <DialogHeader>
-          <div className="flex items-center justify-between">
-            <DialogTitle className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
               <Zap className="w-5 h-5 text-yellow-500" />
-              Quick Review Mode
+              Quick Review
             </DialogTitle>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span>{currentIndex + 1} of {totalPending}</span>
@@ -177,7 +177,7 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
               </span>
             </div>
           </div>
-          <DialogDescription>
+          <DialogDescription className="text-xs sm:text-sm hidden sm:block">
             Press A to approve, R to reject, S to skip • Arrow keys to navigate
           </DialogDescription>
         </DialogHeader>
