@@ -173,7 +173,18 @@ const HeadDashboard = () => {
 
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Submissions</h2>
-        <div className="flex space-x-2">
+        <div className="flex space-x-2 items-center">
+          {/* Quick Review Button */}
+          {filteredPending.length > 0 && (
+            <Button
+              onClick={() => setQuickReviewOpen(true)}
+              className="bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white shadow-lg"
+              data-testid="quick-review-button"
+            >
+              <Zap className="w-4 h-4 mr-2" />
+              Quick Review ({filteredPending.length})
+            </Button>
+          )}
           <Button
             variant={period === 'daily' ? 'default' : 'outline'}
             size="sm"
