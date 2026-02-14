@@ -1,10 +1,93 @@
-"""Database connection and client management."""
+"""Database connection and client management with optimizations for high traffic."""
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import ASCENDING, DESCENDING
+import logging
 from .config import MONGO_URL, DB_NAME
 
-client = AsyncIOMotorClient(MONGO_URL)
+logger = logging.getLogger(__name__)
+
+# MongoDB connection with optimized settings for 50+ users
+# Connection pool settings help reuse connections and handle concurrent requests
+client = AsyncIOMotorClient(
+    MONGO_URL,
+    # Connection pool settings
+    maxPoolSize=50,           # Maximum connections in the pool
+    minPoolSize=10,           # Minimum connections to maintain
+    maxIdleTimeMS=30000,      # Close idle connections after 30 seconds
+    
+    # Timeout settings - fail fast instead of hanging
+    connectTimeoutMS=10000,   # 10 seconds to establish connection
+    serverSelectionTimeoutMS=10000,  # 10 seconds to select a server
+    socketTimeoutMS=30000,    # 30 seconds for socket operations
+    
+    # Retry settings
+    retryWrites=True,         # Automatically retry failed writes
+    retryReads=True,          # Automatically retry failed reads
+    
+    # Performance settings
+    w='majority',             # Write concern for durability
+    journal=True,             # Wait for journal commit
+)
+
 db = client[DB_NAME]
+
+
+async def create_indexes():
+    """Create database indexes for optimized query performance."""
+    try:
+        logger.info("Creating database indexes...")
+        
+        # Submissions indexes - most queried collection
+        await db.submissions.create_index([("storeManagerId", ASCENDING), ("date", DESCENDING)])
+        await db.submissions.create_index([("storeId", ASCENDING), ("date", DESCENDING)])
+        await db.submissions.create_index([("taskTemplateId", ASCENDING), ("date", DESCENDING)])
+        await db.submissions.create_index("submittedAt")
+        await db.submissions.create_index("status")
+        
+        # Mobile audit tasks indexes
+        await db.mobile_audit_tasks.create_index([("storeId", ASCENDING), ("date", DESCENDING)])
+        await db.mobile_audit_tasks.create_index([("userId", ASCENDING), ("date", DESCENDING)])
+        await db.mobile_audit_tasks.create_index("date")
+        await db.mobile_audit_tasks.create_index("status")
+        
+        # Mobile inventory indexes
+        await db.mobile_inventory.create_index("store_code")
+        await db.mobile_inventory.create_index("serial_number")
+        await db.mobile_inventory.create_index("date_added")
+        
+        # Users indexes
+        await db.users.create_index("email", unique=True)
+        await db.users.create_index("role")
+        await db.users.create_index("storeId")
+        
+        # Stores indexes
+        await db.stores.create_index("storeId", unique=True)
+        await db.stores.create_index("code")
+        await db.stores.create_index("assignedHeadId")
+        
+        # Task templates indexes
+        await db.task_templates.create_index("id", unique=True)
+        await db.task_templates.create_index("isActive")
+        
+        # Push subscriptions indexes
+        await db.push_subscriptions.create_index("userId")
+        
+        logger.info("Database indexes created successfully")
+    except Exception as e:
+        logger.warning(f"Error creating indexes (may already exist): {e}")
+
 
 async def close_db_connection():
     """Close the database connection."""
+    logger.info("Closing database connection...")
     client.close()
+
+
+async def check_db_health():
+    """Check database connection health."""
+    try:
+        await client.admin.command('ping')
+        return True
+    except Exception as e:
+        logger.error(f"Database health check failed: {e}")
+        return False
