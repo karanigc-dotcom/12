@@ -327,9 +327,10 @@ const HeadDashboard = () => {
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center space-x-8">
               <div>
-                <h1 className="text-2xl font-bold text-primary">VALUE PLUS - Retail Head</h1>
+                <h1 className="text-lg sm:text-2xl font-bold text-primary">VALUE PLUS</h1>
                 <p className="text-xs text-muted-foreground">{user?.email}</p>
               </div>
+              {/* Desktop Navigation */}
               <div className="hidden md:flex space-x-1">
                 {navItems.map((item) => {
                   const Icon = item.icon;
@@ -355,9 +356,34 @@ const HeadDashboard = () => {
               onClick={handleLogout}
               data-testid="logout-button"
             >
-              <LogOut className="w-4 h-4 mr-2" />
-              Logout
+              <LogOut className="w-4 h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Logout</span>
             </Button>
+          </div>
+        </div>
+        
+        {/* Mobile Navigation Bar */}
+        <div className="md:hidden border-t border-border">
+          <div className="flex justify-around py-2">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = location.pathname === item.path;
+              return (
+                <Link key={item.path} to={item.path} className="flex-1">
+                  <button
+                    className={`w-full flex flex-col items-center py-2 px-1 rounded-lg transition-colors ${
+                      isActive 
+                        ? 'bg-primary/10 text-primary' 
+                        : 'text-muted-foreground hover:bg-gray-100'
+                    }`}
+                    data-testid={`nav-mobile-${item.label.toLowerCase()}`}
+                  >
+                    <Icon className="w-5 h-5" />
+                    <span className="text-xs mt-1 font-medium">{item.label}</span>
+                  </button>
+                </Link>
+              );
+            })}
           </div>
         </div>
       </nav>
