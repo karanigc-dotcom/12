@@ -27,7 +27,7 @@ VAPID_CLAIMS_EMAIL = os.environ.get('VAPID_CLAIMS_EMAIL', 'admin@valueplus.com')
 CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '*')
 
 # Geo-fencing
-GEOFENCE_RADIUS_METERS = 100
+GEOFENCE_RADIUS_METERS = 700
 
 # Pagination defaults
 DEFAULT_PAGE_SIZE = 100
