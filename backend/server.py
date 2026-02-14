@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 import logging
 
 from core.config import CORS_ORIGINS
-from core.database import close_db_connection
+from core.database import close_db_connection, create_indexes, check_db_health
 from services.background import start_background_tasks
 
 # Import all route modules
@@ -24,6 +24,11 @@ async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown events."""
     # Startup
     logger.info("Starting VALUE PLUS Retail Reporting System")
+    
+    # Create database indexes for optimized queries
+    await create_indexes()
+    
+    # Start background tasks
     await start_background_tasks()
     logger.info("Background tasks started: photo cleanup, deadline notifications")
     
