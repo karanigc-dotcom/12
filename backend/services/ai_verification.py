@@ -39,27 +39,29 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
         # Use OpenAI GPT-4o for vision tasks (original working model)
         chat.with_model("openai", "gpt-4o")
         
-        prompt = f"""Analyze this image of a mobile phone carefully.
+        prompt = f"""Analyze this image of a mobile phone box carefully.
 
-TASK: Find and read ANY serial number, IMEI number, or identification code visible in the image.
+TASK: This is a mobile phone box that typically has MULTIPLE IMEI/serial numbers printed on it (usually 2-3 numbers on labels or stickers).
 
-Expected serial number to match: {expected_serial}
+I need you to check if this specific number exists ANYWHERE on the box:
+**TARGET NUMBER: {expected_serial}**
 
 INSTRUCTIONS:
-1. Look for serial numbers on labels, stickers, screens, or printed text
-2. Extract the EXACT characters you see - do not guess or auto-correct
-3. Compare what you found with the expected serial number above
+1. Carefully scan the ENTIRE image for ALL visible numbers (IMEI, serial numbers, barcodes with numbers)
+2. Mobile boxes often have multiple IMEI numbers - check ALL of them
+3. Look at labels, stickers, printed text, and any barcodes with visible numbers
+4. The target number may be formatted differently (with spaces, dashes, or in segments)
 
-RESPOND IN THIS EXACT FORMAT (each on its own line):
-FOUND_SERIAL: [exact serial number you found, or NOT_FOUND if nothing visible]
-MATCH: [YES if matches expected exactly, NO if different, PARTIAL if similar but not exact, UNCLEAR if cannot read]
-CONFIDENCE: [HIGH if clearly readable, MEDIUM if somewhat visible, LOW if hard to read]
-EXPLANATION: [brief reason for your assessment]
+RESPOND IN THIS EXACT FORMAT:
+NUMBERS_FOUND: [List ALL numbers you can see on the box, separated by commas. Write NOT_FOUND if no numbers visible]
+TARGET_PRESENT: [YES if the target number {expected_serial} is found among the numbers, NO if not found, UNCLEAR if image is not clear]
+CONFIDENCE: [HIGH if numbers are clearly readable, MEDIUM if somewhat visible, LOW if hard to read]
+EXPLANATION: [brief explanation]
 
-IMPORTANT: 
-- Only respond YES for MATCH if the found serial EXACTLY matches "{expected_serial}"
-- If you cannot find or read any serial number, respond with NOT_FOUND and MATCH: NO
-- Be strict - partial matches should be PARTIAL, not YES"""
+IMPORTANT:
+- The target number {expected_serial} may appear with or without spaces/dashes
+- Compare the digits only, ignore formatting differences
+- Answer YES for TARGET_PRESENT only if you find the exact sequence of digits matching {expected_serial}"""
 
         # Extract base64 data and determine content type
         if image_url.startswith('data:'):
