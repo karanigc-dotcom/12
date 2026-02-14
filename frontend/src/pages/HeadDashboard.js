@@ -252,11 +252,18 @@ const HeadDashboard = () => {
               </Card>
             ))}
           </div>
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPendingPages}
+            totalItems={filteredPending.length}
+            itemsPerPage={ITEMS_PER_PAGE}
+            onPageChange={setCurrentPage}
+          />
         </TabsContent>
 
         <TabsContent value="reviewed" className="mt-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {reviewedSubmissions.map((submission) => (
+            {paginatedReviewed.map((submission) => (
               <Card key={submission.id} className="card-hover" data-testid={`reviewed-submission-${submission.id}`}>
                 <CardHeader>
                   <div className="flex items-start justify-between">
@@ -291,6 +298,13 @@ const HeadDashboard = () => {
               </Card>
             ))}
           </div>
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalReviewedPages}
+            totalItems={filteredReviewed.length}
+            itemsPerPage={ITEMS_PER_PAGE}
+            onPageChange={setCurrentPage}
+          />
         </TabsContent>
       </Tabs>
     </>
