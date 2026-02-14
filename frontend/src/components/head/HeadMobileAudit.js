@@ -238,29 +238,29 @@ const HeadMobileAudit = () => {
                             <div className="mt-1 font-mono text-sm text-muted-foreground">
                               SN: {mobile.serialNumber}
                             </div>
-                            {verification && (
-                              <div className="mt-1 flex items-center gap-2">
+                            {(verification || verificationStatus) && (
+                              <div className="mt-1 flex items-center gap-2 flex-wrap">
                                 {isVerified && (
                                   <span className="flex items-center gap-1 text-xs text-green-700">
                                     <CheckCircle className="w-3 h-3" />
-                                    Verified ({verification.confidence}%)
+                                    Verified ({Math.round((verification?.confidence || 0) * 100)}%)
                                   </span>
                                 )}
                                 {isFailed && (
                                   <span className="flex items-center gap-1 text-xs text-red-700 font-semibold">
                                     <XCircle className="w-3 h-3" />
-                                    Serial NOT Found ({verification.confidence}%)
+                                    Serial NOT Found ({Math.round((verification?.confidence || 0) * 100)}%)
                                   </span>
                                 )}
                                 {isReview && (
                                   <span className="flex items-center gap-1 text-xs text-yellow-700 font-semibold">
                                     <AlertTriangle className="w-3 h-3" />
-                                    Needs Review ({verification.confidence}%)
+                                    Needs Review ({Math.round((verification?.confidence || 0) * 100)}%)
                                   </span>
                                 )}
-                                {verification.found_serials?.length > 0 && (
+                                {(verification?.found_serials?.length > 0 || verification?.extracted_serial) && (
                                   <span className="text-xs text-muted-foreground">
-                                    Found: {verification.found_serials.join(', ')}
+                                    Found: {verification.found_serials?.join(', ') || verification.extracted_serial || 'N/A'}
                                   </span>
                                 )}
                               </div>
