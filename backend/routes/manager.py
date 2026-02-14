@@ -3,6 +3,8 @@ from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from typing import List
 from datetime import datetime, timezone
 import base64
+import logging
+import traceback
 
 from core.security import User, get_current_user
 from models.task import TaskTemplate
@@ -11,6 +13,7 @@ from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
 from services.geo import calculate_distance_meters
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/manager", tags=["Store Manager"])
 
 
