@@ -418,7 +418,7 @@ const HeadDashboard = () => {
               </div>
 
               <div>
-                <Label className="text-sm font-medium">Comments</Label>
+                <Label className="text-sm font-medium">Comments (Optional)</Label>
                 <Textarea
                   value={comments}
                   onChange={(e) => setComments(e.target.value)}
