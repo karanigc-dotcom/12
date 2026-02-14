@@ -40,8 +40,8 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
             system_message="You are an expert at reading serial numbers and IMEI numbers from mobile phone images. You must carefully examine images and extract any visible serial numbers, IMEI numbers, or identification codes. Be very careful with similar-looking characters like O/0, I/1/l, S/5, B/8, etc."
         )
         
-        # Use Gemini for vision tasks
-        chat.with_model("gemini", "gemini-2.0-flash")
+        # Use OpenAI GPT-4o for vision tasks (original working model)
+        chat.with_model("openai", "gpt-4o")
         
         prompt = f"""Analyze this image of a mobile phone carefully.
 
