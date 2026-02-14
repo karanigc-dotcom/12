@@ -1,7 +1,7 @@
 """AI-powered serial number verification service."""
 import logging
 import uuid
-from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContent
 from core.config import EMERGENT_LLM_KEY
 
 logger = logging.getLogger(__name__)
@@ -46,29 +46,34 @@ EXPLANATION: [brief explanation of your finding]
 
 Be very careful with similar-looking characters like O/0, I/1/l, etc."""
 
+        # Extract base64 data and determine content type
         if image_url.startswith('data:'):
-            base64_data = image_url.split(',')[1] if ',' in image_url else image_url
+            # Parse data URL: data:image/png;base64,<data>
+            parts = image_url.split(',', 1)
+            base64_data = parts[1] if len(parts) > 1 else image_url
             
-            response = chat.send_message(
-                UserMessage(
-                    text=prompt,
-                    image=ImageContent(image_base64=base64_data)
-                )
-            )
+            # Extract mime type
+            content_type = 'image/jpeg'
+            if 'image/png' in parts[0]:
+                content_type = 'image/png'
+            elif 'image/webp' in parts[0]:
+                content_type = 'image/webp'
         else:
-            # For URL-based images, we need to download and convert to base64
+            # For URL-based images, download and convert to base64
             import base64
             import httpx
-            async with httpx.AsyncClient() as client:
-                img_response = await client.get(image_url)
+            with httpx.Client() as client:
+                img_response = client.get(image_url)
                 base64_data = base64.b64encode(img_response.content).decode('utf-8')
-            
-            response = chat.send_message(
-                UserMessage(
-                    text=prompt,
-                    image=ImageContent(image_base64=base64_data)
-                )
-            )
+            content_type = 'image/jpeg'
+        
+        # Create FileContent for image
+        file_contents = [FileContent(content_type=content_type, file_content_base64=base64_data)]
+        
+        # Send message with image
+        response = chat.send_message(
+            UserMessage(text=prompt, file_contents=file_contents)
+        )
         
         response_text = response.text if hasattr(response, 'text') else str(response)
         
