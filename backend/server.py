@@ -75,6 +75,10 @@ async def root():
         "status": "operational"
     }
 
+@app.get("/health")
+async def health_check_root():
+    """Health check endpoint for Kubernetes probes."""
+    return {"status": "healthy"}
 
 @app.get("/api/health")
 async def health_check():
