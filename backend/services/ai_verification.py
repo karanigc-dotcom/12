@@ -37,8 +37,8 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
             system_message="You are an expert at reading serial numbers from product images. Be very careful with similar-looking characters like O/0, I/1/l, etc."
         )
         
-        # Use a vision-capable model
-        chat.with_model("openai", "gpt-4o")
+        # Use a vision-capable model (Gemini supports file attachments)
+        chat.with_model("gemini", "gemini-2.0-flash")
         
         prompt = f"""I need you to:
 1. Look at this image of a mobile phone
