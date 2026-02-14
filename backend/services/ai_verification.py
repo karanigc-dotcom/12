@@ -71,7 +71,7 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
         file_contents = [FileContent(content_type=content_type, file_content_base64=base64_data)]
         
         # Send message with image
-        response = chat.send_message(
+        response = await chat.send_message(
             UserMessage(text=prompt, file_contents=file_contents)
         )
         
