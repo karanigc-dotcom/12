@@ -207,7 +207,7 @@ const HeadDashboard = () => {
       </div>
 
       {/* Search - Hidden on mobile for Quick Review focused experience */}
-      <div className="mb-4 hidden sm:block">
+      <div className="mb-4 hidden md:block">
         <Input
           placeholder="Search by task, store or manager..."
           value={searchTerm}
