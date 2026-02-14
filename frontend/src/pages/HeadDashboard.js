@@ -171,36 +171,38 @@ const HeadDashboard = () => {
         </Card>
       </div>
 
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-semibold">Submissions</h2>
-        <div className="flex space-x-2 items-center">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+        <h2 className="text-xl sm:text-2xl font-semibold">Submissions</h2>
+        <div className="flex flex-wrap gap-2 items-center w-full sm:w-auto">
           {/* Quick Review Button */}
           {filteredPending.length > 0 && (
             <Button
               onClick={() => setQuickReviewOpen(true)}
-              className="bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white shadow-lg"
+              className="bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white shadow-lg flex-1 sm:flex-none"
               data-testid="quick-review-button"
             >
               <Zap className="w-4 h-4 mr-2" />
               Quick Review ({filteredPending.length})
             </Button>
           )}
-          <Button
-            variant={period === 'daily' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => fetchAnalytics('daily')}
-            data-testid="period-daily-button"
-          >
-            Daily
-          </Button>
-          <Button
-            variant={period === 'monthly' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => fetchAnalytics('monthly')}
-            data-testid="period-monthly-button"
-          >
-            Monthly
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant={period === 'daily' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => fetchAnalytics('daily')}
+              data-testid="period-daily-button"
+            >
+              Daily
+            </Button>
+            <Button
+              variant={period === 'monthly' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => fetchAnalytics('monthly')}
+              data-testid="period-monthly-button"
+            >
+              Monthly
+            </Button>
+          </div>
         </div>
       </div>
 
