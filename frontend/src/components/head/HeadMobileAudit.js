@@ -252,19 +252,19 @@ const HeadMobileAudit = () => {
                                 {isVerified && (
                                   <span className="flex items-center gap-1 text-xs text-green-700">
                                     <CheckCircle className="w-3 h-3" />
-                                    Verified ({Math.round((verification?.confidence || 0) * 100)}%)
+                                    Verified ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
                                   </span>
                                 )}
                                 {isFailed && (
                                   <span className="flex items-center gap-1 text-xs text-red-700 font-semibold">
                                     <XCircle className="w-3 h-3" />
-                                    Serial NOT Found ({Math.round((verification?.confidence || 0) * 100)}%)
+                                    Serial NOT Found ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
                                   </span>
                                 )}
                                 {isReview && (
                                   <span className="flex items-center gap-1 text-xs text-yellow-700 font-semibold">
                                     <AlertTriangle className="w-3 h-3" />
-                                    Needs Review ({Math.round((verification?.confidence || 0) * 100)}%)
+                                    Needs Review ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
                                   </span>
                                 )}
                                 {(verification?.found_serials?.length > 0 || verification?.extracted_serial) && (
