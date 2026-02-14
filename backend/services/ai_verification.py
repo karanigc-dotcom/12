@@ -33,9 +33,7 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
             system_message="You are an expert at reading serial numbers from product images. Be very careful with similar-looking characters like O/0, I/1/l, etc."
         )
         
-        prompt = f"""You are an expert at reading serial numbers from product images. 
-        
-I need you to:
+        prompt = f"""I need you to:
 1. Look at this image of a mobile phone
 2. Find and read the serial number visible in the image (it may be on a label, screen, or sticker)
 3. Compare it to the expected serial number: {expected_serial}
@@ -56,7 +54,7 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
             elif image_url.startswith('data:image/webp'):
                 mime_type = 'image/webp'
             
-            response = await chat.send_message_async(
+            response = chat.send_message(
                 UserMessage(
                     text=prompt,
                     image=ImageContent(
@@ -66,7 +64,7 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
                 )
             )
         else:
-            response = await chat.send_message_async(
+            response = chat.send_message(
                 UserMessage(
                     text=prompt,
                     image=ImageContent(url=image_url)
