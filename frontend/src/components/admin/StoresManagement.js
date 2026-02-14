@@ -209,54 +209,92 @@ const StoresManagement = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {stores.map((store) => (
-          <Card key={store.id} className="card-hover" data-testid={`store-card-${store.id}`}>
-            <CardHeader>
-              <div className="flex items-start justify-between">
-                <div>
-                  <CardTitle className="text-base">{store.name}</CardTitle>
-                  <CardDescription className="text-xs mt-1">ID: {store.storeId}</CardDescription>
-                </div>
-                <div className="flex space-x-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleEdit(store)}
-                    data-testid={`edit-store-${store.id}`}
-                  >
-                    <Edit className="w-4 h-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete(store.id)}
-                    data-testid={`delete-store-${store.id}`}
-                  >
-                    <Trash2 className="w-4 h-4 text-red-500" />
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Retail Head: {store.retailHeadName}
-              </p>
-              {store.latitude && store.longitude ? (
-                <div className="flex items-center gap-1 mt-2 text-xs text-green-600">
-                  <MapPin className="w-3 h-3" />
-                  <span>Geo-fencing enabled</span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1 mt-2 text-xs text-yellow-600">
-                  <MapPin className="w-3 h-3" />
-                  <span>No location set</span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
+      {/* Search */}
+      <div className="mb-4">
+        <Input
+          placeholder="Search stores by name or ID..."
+          value={searchTerm}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="max-w-sm"
+          data-testid="search-stores-input"
+        />
       </div>
+
+      {(() => {
+        const filteredStores = stores.filter(store => 
+          store.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          store.storeId.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+        const totalPages = Math.ceil(filteredStores.length / ITEMS_PER_PAGE);
+        const paginatedStores = filteredStores.slice(
+          (currentPage - 1) * ITEMS_PER_PAGE,
+          currentPage * ITEMS_PER_PAGE
+        );
+
+        return (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {paginatedStores.map((store) => (
+                <Card key={store.id} className="card-hover" data-testid={`store-card-${store.id}`}>
+                  <CardHeader>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <CardTitle className="text-base">{store.name}</CardTitle>
+                        <CardDescription className="text-xs mt-1">ID: {store.storeId}</CardDescription>
+                      </div>
+                      <div className="flex space-x-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEdit(store)}
+                          data-testid={`edit-store-${store.id}`}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDelete(store.id)}
+                          data-testid={`delete-store-${store.id}`}
+                        >
+                          <Trash2 className="w-4 h-4 text-red-500" />
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground">
+                      Retail Head: {store.retailHeadName}
+                    </p>
+                    {store.latitude && store.longitude ? (
+                      <div className="flex items-center gap-1 mt-2 text-xs text-green-600">
+                        <MapPin className="w-3 h-3" />
+                        <span>Geo-fencing enabled</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 mt-2 text-xs text-yellow-600">
+                        <MapPin className="w-3 h-3" />
+                        <span>No location set</span>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+            
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredStores.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+            />
+          </>
+        );
+      })()}
     </div>
   );
 };
