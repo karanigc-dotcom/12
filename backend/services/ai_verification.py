@@ -70,56 +70,23 @@ IMPORTANT:
             # Parse data URL: data:image/png;base64,<data>
             parts = image_url.split(',', 1)
             base64_data = parts[1] if len(parts) > 1 else image_url
-            
-            # Extract mime type
-            mime_type = 'image/jpeg'
-            if 'image/png' in parts[0]:
-                mime_type = 'image/png'
-            elif 'image/webp' in parts[0]:
-                mime_type = 'image/webp'
-            
-            # Decode base64 and save to temp file
-            image_bytes = base64.b64decode(base64_data)
-            
-            # Determine file extension
-            ext = '.jpg'
-            if mime_type == 'image/png':
-                ext = '.png'
-            elif mime_type == 'image/webp':
-                ext = '.webp'
-            
-            # Create temp file
-            fd, temp_file_path = tempfile.mkstemp(suffix=ext)
-            os.close(fd)
-            with open(temp_file_path, 'wb') as f:
-                f.write(image_bytes)
-            
-            logger.info(f"Saved image to temp file: {temp_file_path}, mime: {mime_type}, size: {len(image_bytes)} bytes")
+            logger.info(f"Extracted base64 data, length: {len(base64_data)} chars")
         else:
-            # For URL-based images, download first
+            # For URL-based images, download and convert to base64
             import httpx
             with httpx.Client() as client:
                 img_response = client.get(image_url)
                 image_bytes = img_response.content
-            
-            mime_type = 'image/jpeg'
-            fd, temp_file_path = tempfile.mkstemp(suffix='.jpg')
-            os.close(fd)
-            with open(temp_file_path, 'wb') as f:
-                f.write(image_bytes)
-            
-            logger.info(f"Downloaded image to temp file: {temp_file_path}, size: {len(image_bytes)} bytes")
+            base64_data = base64.b64encode(image_bytes).decode('utf-8')
+            logger.info(f"Downloaded image and converted to base64, length: {len(base64_data)} chars")
         
-        # Create FileContentWithMimeType for image
-        image_file = FileContentWithMimeType(
-            file_path=temp_file_path,
-            mime_type=mime_type
-        )
+        # Create ImageContent for OpenAI (uses base64)
+        image_content = ImageContent(image_base64=base64_data)
         
         # Send message with image
-        logger.info("Sending image to Gemini for analysis...")
+        logger.info("Sending image to GPT-4o for analysis...")
         response = await chat.send_message(
-            UserMessage(text=prompt, file_contents=[image_file])
+            UserMessage(text=prompt, image=image_content)
         )
         
         # Get response text
