@@ -2,7 +2,7 @@
 import logging
 import uuid
 import base64
-from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContent
 from core.config import EMERGENT_LLM_KEY
 
 logger = logging.getLogger(__name__)
