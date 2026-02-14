@@ -101,8 +101,32 @@ const HeadDashboard = () => {
     toast.success('Logged out successfully');
   };
 
+  // Filter and paginate submissions
+  const filterSubmissions = (subs) => {
+    return subs.filter(s => 
+      s.taskTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.storeName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.storeManagerName.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  };
+
   const pendingSubmissions = submissions.filter((s) => s.status === 'pending');
   const reviewedSubmissions = submissions.filter((s) => s.status !== 'pending');
+  
+  const filteredPending = filterSubmissions(pendingSubmissions);
+  const filteredReviewed = filterSubmissions(reviewedSubmissions);
+  
+  const totalPendingPages = Math.ceil(filteredPending.length / ITEMS_PER_PAGE);
+  const totalReviewedPages = Math.ceil(filteredReviewed.length / ITEMS_PER_PAGE);
+  
+  const paginatedPending = filteredPending.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
+  const paginatedReviewed = filteredReviewed.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
 
   const SubmissionsView = () => (
     <>
