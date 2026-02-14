@@ -298,9 +298,9 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-between pt-4 border-t">
-          {/* Navigation */}
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between pt-4 border-t gap-3">
+          {/* Navigation - Hidden on very small screens, shown on larger */}
+          <div className="hidden sm:flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -331,28 +331,63 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
             </Button>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex items-center gap-3">
+          {/* Quick Action Buttons - Full width on mobile */}
+          <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
             <Button
               variant="outline"
               size="lg"
               onClick={() => handleQuickAction('rejected')}
               disabled={reviewing}
-              className="border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 min-w-[120px]"
+              className="border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 flex-1 sm:flex-none sm:min-w-[120px]"
               data-testid="quick-reject-button"
             >
-              <XCircle className="w-5 h-5 mr-2" />
-              Reject (R)
+              <XCircle className="w-5 h-5 sm:mr-2" />
+              <span className="hidden sm:inline">Reject (R)</span>
+              <span className="sm:hidden">Reject</span>
             </Button>
             <Button
               size="lg"
               onClick={() => handleQuickAction('approved')}
               disabled={reviewing}
-              className="bg-green-600 hover:bg-green-700 text-white min-w-[120px]"
+              className="bg-green-600 hover:bg-green-700 text-white flex-1 sm:flex-none sm:min-w-[120px]"
               data-testid="quick-approve-button"
             >
-              <CheckCircle className="w-5 h-5 mr-2" />
-              Approve (A)
+              <CheckCircle className="w-5 h-5 sm:mr-2" />
+              <span className="hidden sm:inline">Approve (A)</span>
+              <span className="sm:hidden">Approve</span>
+            </Button>
+          </div>
+
+          {/* Mobile Navigation Row */}
+          <div className="flex sm:hidden items-center justify-center gap-4 pt-2 border-t">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handlePrevious}
+              disabled={currentIndex === 0}
+              data-testid="quick-review-prev-mobile"
+            >
+              <ChevronLeft className="w-4 h-4 mr-1" />
+              Prev
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleSkip}
+              className="text-muted-foreground"
+              data-testid="quick-review-skip-mobile"
+            >
+              Skip
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleNext}
+              disabled={currentIndex === totalPending - 1}
+              data-testid="quick-review-next-mobile"
+            >
+              Next
+              <ChevronRight className="w-4 h-4 ml-1" />
             </Button>
           </div>
         </div>
