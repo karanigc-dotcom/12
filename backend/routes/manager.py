@@ -59,62 +59,82 @@ async def upload_image(file: UploadFile = File(...), current_user: User = Depend
 @router.post('/submit', response_model=DailySubmission)
 async def submit_task(submission_data: SubmissionCreate, current_user: User = Depends(get_current_user)):
     """Submit a completed task."""
-    require_manager(current_user)
-    
-    task = await db.task_templates.find_one({'id': submission_data.taskTemplateId}, {'_id': 0})
-    if not task:
-        raise HTTPException(status_code=404, detail='Task not found')
-    
-    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
-    if not store:
-        raise HTTPException(status_code=404, detail='Store not found')
-    
-    # Geo-fencing check
-    if store.get('latitude') and store.get('longitude'):
-        distance = calculate_distance_meters(
-            submission_data.latitude,
-            submission_data.longitude,
-            store['latitude'],
-            store['longitude']
+    try:
+        require_manager(current_user)
+        logger.info(f"Submit task request from user {current_user.id} for task {submission_data.taskTemplateId}")
+        logger.info(f"Location: lat={submission_data.latitude}, lon={submission_data.longitude}")
+        logger.info(f"Images count: {len(submission_data.images)}")
+        
+        task = await db.task_templates.find_one({'id': submission_data.taskTemplateId}, {'_id': 0})
+        if not task:
+            logger.warning(f"Task not found: {submission_data.taskTemplateId}")
+            raise HTTPException(status_code=404, detail='Task not found')
+        logger.info(f"Found task: {task.get('title')}")
+        
+        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if not store:
+            logger.warning(f"Store not found: {current_user.storeId}")
+            raise HTTPException(status_code=404, detail='Store not found')
+        logger.info(f"Found store: {store.get('name')}, coords: lat={store.get('latitude')}, lon={store.get('longitude')}")
+        
+        # Geo-fencing check
+        if store.get('latitude') and store.get('longitude'):
+            distance = calculate_distance_meters(
+                submission_data.latitude,
+                submission_data.longitude,
+                store['latitude'],
+                store['longitude']
+            )
+            logger.info(f"Geo-fence check: distance={round(distance)}m, limit={GEOFENCE_RADIUS_METERS}m")
+            
+            if distance > GEOFENCE_RADIUS_METERS:
+                logger.warning(f"Geo-fence violation: {round(distance)}m > {GEOFENCE_RADIUS_METERS}m")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit tasks. Current distance: {round(distance)} meters'
+                )
+        else:
+            logger.info("Store has no coordinates, skipping geo-fence check")
+        
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        
+        existing = await db.submissions.find_one({
+            'storeManagerId': current_user.id,
+            'taskTemplateId': submission_data.taskTemplateId,
+            'date': today
+        })
+        
+        if existing:
+            logger.warning(f"Task already submitted today: {submission_data.taskTemplateId}")
+            raise HTTPException(status_code=400, detail='Task already submitted today')
+        
+        submission = DailySubmission(
+            storeManagerId=current_user.id,
+            storeManagerName=current_user.email,
+            storeId=current_user.storeId,
+            storeName=current_user.storeName or store.get('name', 'Unknown Store'),
+            taskTemplateId=task['id'],
+            taskTitle=task['title'],
+            taskDescription=task['description'],
+            date=today,
+            images=submission_data.images,
+            status='pending'
         )
         
-        if distance > GEOFENCE_RADIUS_METERS:
-            raise HTTPException(
-                status_code=400,
-                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit tasks. Current distance: {round(distance)} meters'
-            )
-    
-    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    
-    existing = await db.submissions.find_one({
-        'storeManagerId': current_user.id,
-        'taskTemplateId': submission_data.taskTemplateId,
-        'date': today
-    })
-    
-    if existing:
-        raise HTTPException(status_code=400, detail='Task already submitted today')
-    
-    submission = DailySubmission(
-        storeManagerId=current_user.id,
-        storeManagerName=current_user.email,
-        storeId=current_user.storeId,
-        storeName=current_user.storeName or store.get('name', 'Unknown Store'),
-        taskTemplateId=task['id'],
-        taskTitle=task['title'],
-        taskDescription=task['description'],
-        date=today,
-        images=submission_data.images,
-        status='pending'
-    )
-    
-    doc = submission.model_dump()
-    doc['submittedAt'] = doc['submittedAt'].isoformat()
-    doc['latitude'] = submission_data.latitude
-    doc['longitude'] = submission_data.longitude
-    
-    await db.submissions.insert_one(doc)
-    return submission
+        doc = submission.model_dump()
+        doc['submittedAt'] = doc['submittedAt'].isoformat()
+        doc['latitude'] = submission_data.latitude
+        doc['longitude'] = submission_data.longitude
+        
+        await db.submissions.insert_one(doc)
+        logger.info(f"Successfully submitted task {submission_data.taskTemplateId}")
+        return submission
+    except HTTPException:
+        raise
+    except Exception as e:
+        error_msg = f"Submit task error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_msg)
+        raise HTTPException(status_code=500, detail=f"Task submission failed: {str(e)}")
 
 
 @router.get('/submissions', response_model=List[DailySubmission])
