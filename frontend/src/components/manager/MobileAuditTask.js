@@ -67,17 +67,19 @@ const MobileAuditTask = () => {
 
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const response = await axios.post(`${API}/manager/upload-image`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      // Compress image before upload (important for mobile box photos)
+      toast.info('Compressing image...');
+      const compressedImage = await compressImage(file, {
+        maxWidth: 1600,  // Higher resolution for serial number reading
+        maxHeight: 1600,
+        quality: 0.8    // Better quality for OCR
       });
 
-      setUploadedImage(response.data.imageUrl);
-      toast.success('Image uploaded');
+      setUploadedImage(compressedImage);
+      toast.success('Image ready for submission');
     } catch (error) {
-      toast.error('Failed to upload image');
+      console.error('Image compression error:', error);
+      toast.error('Failed to process image');
     } finally {
       setUploading(false);
     }
