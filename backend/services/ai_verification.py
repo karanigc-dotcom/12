@@ -155,20 +155,20 @@ IMPORTANT:
                 'message': f'Target IMEI found on box. Numbers visible: {numbers_found}',
                 'status': 'verified'
             }
-        elif match_status == 'PARTIAL':
+        elif target_present == 'PARTIAL':
             return {
                 'verified': False,
                 'confidence': confidence_score,
-                'extracted_serial': found_serial,
-                'message': f'Partial match found: {found_serial}. Manual review recommended.',
+                'extracted_serial': numbers_found,
+                'message': f'Partial match - similar numbers found: {numbers_found}. Manual review recommended.',
                 'status': 'needs_review'
             }
-        elif match_status == 'NO':
+        elif target_present == 'NO':
             return {
                 'verified': False,
                 'confidence': confidence_score,
-                'extracted_serial': found_serial,
-                'message': f'Serial number mismatch. Found: {found_serial}, Expected: {expected_serial}',
+                'extracted_serial': numbers_found,
+                'message': f'Target IMEI not found on box. Numbers visible: {numbers_found}. Expected: {expected_serial}',
                 'status': 'failed'
             }
         else:
@@ -176,8 +176,8 @@ IMPORTANT:
             return {
                 'verified': False,
                 'confidence': confidence_score,
-                'extracted_serial': found_serial,
-                'message': 'Could not clearly read serial number. Manual review required.',
+                'extracted_serial': numbers_found,
+                'message': 'Could not clearly read numbers on box. Manual review required.',
                 'status': 'needs_review'
             }
             
