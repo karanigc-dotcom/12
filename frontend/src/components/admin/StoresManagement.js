@@ -10,9 +10,11 @@ import { toast } from 'sonner';
 import { Plus, Trash2, Store as StoreIcon, Edit, MapPin } from 'lucide-react';
 import BulkUploadStores from '@/components/admin/BulkUploadStores';
 import BulkUpdateCoordinates from '@/components/admin/BulkUpdateCoordinates';
+import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+const ITEMS_PER_PAGE = 10;
 
 const StoresManagement = () => {
   const [stores, setStores] = useState([]);
@@ -20,6 +22,8 @@ const StoresManagement = () => {
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentStore, setCurrentStore] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState({
     storeId: '',
     name: '',
