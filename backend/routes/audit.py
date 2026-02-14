@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 import io
 import uuid
 import random
+import logging
+import traceback
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
@@ -15,6 +17,7 @@ from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
 from services.geo import calculate_distance_meters
 from services.ai_verification import verify_serial_number_in_image
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Mobile Audit"])
 
 
