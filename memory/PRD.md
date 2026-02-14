@@ -171,6 +171,36 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
 - **File**: `/app/frontend/src/components/manager/MobileAuditTask.js`
 - **Status**: FIXED and verified
 
+## Updates (Feb 14, 2026)
+
+### Optional Comments for Retail Head Reviews (P1 - FIXED)
+- **Issue**: Comments were mandatory when Retail Head approved/rejected submissions
+- **User Request**: Make comments optional for faster review workflow
+- **Fix**: 
+  - Frontend: Removed mandatory validation in `HeadDashboard.js` handleReview function
+  - Frontend: Updated label to "Comments (Optional)"
+  - Backend: Changed `ReviewSubmission` model to have `comments: Optional[str] = None`
+- **Files Modified**:
+  - `/app/frontend/src/pages/HeadDashboard.js`
+  - `/app/backend/models/submission.py`
+- **Status**: FIXED and tested (100% pass rate)
+
+### Image Compression (P1 - IMPLEMENTED)
+- Client-side image compression before upload
+- Reduces bandwidth and improves upload speed on mobile networks
+- Utility at `/app/frontend/src/utils/imageCompression.js`
+- Integrated in `ManagerDashboard.js` and `MobileAuditTask.js`
+
+### Pagination (P1 - IMPLEMENTED)
+- Reusable pagination component at `/app/frontend/src/components/ui/pagination-custom.jsx`
+- Integrated in `HeadDashboard.js` for submissions list
+- Shows when items exceed page size (10 items/page)
+
+## Production Database Fix (Feb 14, 2026)
+- **Issue**: Production database timeout errors (customer-apps-shard-00-01.argyg3.mongodb.net)
+- **Resolution**: Emergent Support fixed MongoDB Atlas connectivity/whitelisting
+- **Status**: RESOLVED by infrastructure team
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
