@@ -179,10 +179,3 @@ IMPORTANT:
             'message': f'Verification error: {str(e)}',
             'status': 'needs_review'
         }
-    finally:
-        # Clean up temp file
-        if temp_file_path and os.path.exists(temp_file_path):
-            try:
-                os.unlink(temp_file_path)
-            except:
-                pass
