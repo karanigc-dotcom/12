@@ -69,11 +69,6 @@ const HeadDashboard = () => {
   };
 
   const handleReview = async () => {
-    if (!comments.trim()) {
-      toast.error('Please add comments');
-      return;
-    }
-
     setReviewing(true);
     try {
       await axios.post(`${API}/head/review`, {
