@@ -357,10 +357,9 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
             'latitude': latitude,
             'longitude': longitude,
             'expectedSerial': expected_serial,
-            'verificationResult': verification_result,
+            'verification': verification_result,  # Store as 'verification' for consistency
             'verificationStatus': verification_result.get('status', 'needs_review'),
-            'extractedSerial': verification_result.get('extracted_serial', ''),
-            'verificationMessage': verification_result.get('message', '')
+            'extractedSerial': verification_result.get('extracted_serial', '')
         }
         
         await db.mobile_audit_tasks.update_one(
