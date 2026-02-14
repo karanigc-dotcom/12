@@ -225,12 +225,12 @@ const ManagerDashboard = () => {
           </TabsList>
 
           <TabsContent value="today" className="space-y-4 mt-6">
-            {tasks.map((task) => {
-              const isCompleted = todayStatus?.submittedTaskIds?.includes(task.id);
+            {(todayStatus?.tasks || tasks).map((task) => {
+              const isCompleted = task.isCompleted || false;
               return (
                 <Card
                   key={task.id}
-                  className={`card-hover ${isCompleted ? 'opacity-60' : ''}`}
+                  className={`card-hover ${isCompleted ? 'border-green-200' : ''}`}
                   data-testid={`task-card-${task.id}`}
                 >
                   <CardHeader>
@@ -261,17 +261,27 @@ const ManagerDashboard = () => {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <Button
-                      onClick={() => {
-                        setSelectedTask(task);
-                        setUploadedImages([]);
-                      }}
-                      disabled={isCompleted}
-                      className="w-full btn-primary"
-                      data-testid={`submit-task-button-${task.id}`}
-                    >
-                      {isCompleted ? 'Completed' : 'Submit Task'}
-                    </Button>
+                    {isCompleted ? (
+                      <Button
+                        disabled
+                        className="w-full bg-green-600 hover:bg-green-600 text-white cursor-not-allowed"
+                        data-testid={`submit-task-button-${task.id}`}
+                      >
+                        <CheckCircle2 className="w-4 h-4 mr-2" />
+                        SUBMITTED
+                      </Button>
+                    ) : (
+                      <Button
+                        onClick={() => {
+                          setSelectedTask(task);
+                          setUploadedImages([]);
+                        }}
+                        className="w-full btn-primary"
+                        data-testid={`submit-task-button-${task.id}`}
+                      >
+                        Submit Task
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               );
