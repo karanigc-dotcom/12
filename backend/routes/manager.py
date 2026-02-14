@@ -148,3 +148,8 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
             for task in tasks
         ]
     }
+
+# Debug log at module load
+import logging
+_logger = logging.getLogger(__name__)
+_logger.info(f"Manager routes loaded - GEOFENCE_RADIUS_METERS = {GEOFENCE_RADIUS_METERS}")
