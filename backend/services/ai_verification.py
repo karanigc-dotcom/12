@@ -48,26 +48,25 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
 
         if image_url.startswith('data:'):
             base64_data = image_url.split(',')[1] if ',' in image_url else image_url
-            mime_type = 'image/jpeg'
-            if image_url.startswith('data:image/png'):
-                mime_type = 'image/png'
-            elif image_url.startswith('data:image/webp'):
-                mime_type = 'image/webp'
             
             response = chat.send_message(
                 UserMessage(
                     text=prompt,
-                    image=ImageContent(
-                        base64_data=base64_data,
-                        mime_type=mime_type
-                    )
+                    image=ImageContent(image_base64=base64_data)
                 )
             )
         else:
+            # For URL-based images, we need to download and convert to base64
+            import base64
+            import httpx
+            async with httpx.AsyncClient() as client:
+                img_response = await client.get(image_url)
+                base64_data = base64.b64encode(img_response.content).decode('utf-8')
+            
             response = chat.send_message(
                 UserMessage(
                     text=prompt,
-                    image=ImageContent(url=image_url)
+                    image=ImageContent(image_base64=base64_data)
                 )
             )
         
