@@ -231,9 +231,9 @@ const HeadDashboard = () => {
         </TabsList>
 
         <TabsContent value="pending" className="mt-6">
-          {/* Mobile Quick Review Only View */}
+          {/* Mobile Quick Review Only View - Show on screens below 768px */}
           {filteredPending.length > 0 && (
-            <div className="sm:hidden mb-6">
+            <div className="md:hidden mb-6">
               <Card className="bg-gradient-to-br from-yellow-50 to-orange-50 border-orange-200">
                 <CardContent className="pt-6">
                   <div className="text-center space-y-4">
@@ -264,15 +264,15 @@ const HeadDashboard = () => {
           )}
 
           {filteredPending.length === 0 && (
-            <div className="sm:hidden text-center py-8">
+            <div className="md:hidden text-center py-8">
               <CheckCircle className="w-16 h-16 mx-auto text-green-500 mb-4" />
               <h3 className="text-lg font-semibold">All Caught Up!</h3>
               <p className="text-sm text-muted-foreground">No pending reviews</p>
             </div>
           )}
 
-          {/* Desktop Grid View - Hidden on mobile */}
-          <div className="hidden sm:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {/* Desktop Grid View - Hidden on mobile (below 768px) */}
+          <div className="hidden md:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {paginatedPending.map((submission) => (
               <Card
                 key={submission.id}
@@ -303,7 +303,7 @@ const HeadDashboard = () => {
               </Card>
             ))}
           </div>
-          <div className="hidden sm:block">
+          <div className="hidden md:block">
             <Pagination
               currentPage={currentPage}
               totalPages={totalPendingPages}
