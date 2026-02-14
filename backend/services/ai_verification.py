@@ -66,7 +66,15 @@ IMPORTANT:
             # Parse data URL: data:image/png;base64,<data>
             parts = image_url.split(',', 1)
             base64_data = parts[1] if len(parts) > 1 else image_url
-            logger.info(f"Extracted base64 data, length: {len(base64_data)} chars")
+            
+            # Determine content type from data URL
+            content_type = 'image/jpeg'
+            if 'image/png' in parts[0]:
+                content_type = 'image/png'
+            elif 'image/webp' in parts[0]:
+                content_type = 'image/webp'
+            
+            logger.info(f"Extracted base64 data, length: {len(base64_data)} chars, type: {content_type}")
         else:
             # For URL-based images, download and convert to base64
             import httpx
@@ -74,15 +82,16 @@ IMPORTANT:
                 img_response = client.get(image_url)
                 image_bytes = img_response.content
             base64_data = base64.b64encode(image_bytes).decode('utf-8')
+            content_type = 'image/jpeg'
             logger.info(f"Downloaded image and converted to base64, length: {len(base64_data)} chars")
         
-        # Create ImageContent for OpenAI (uses base64)
-        image_content = ImageContent(image_base64=base64_data)
+        # Create FileContent for OpenAI (uses base64 with content type)
+        image_content = FileContent(content_type=content_type, file_content_base64=base64_data)
         
         # Send message with image
         logger.info("Sending image to GPT-4o for analysis...")
         response = await chat.send_message(
-            UserMessage(text=prompt, image=image_content)
+            UserMessage(text=prompt, file_contents=[image_content])
         )
         
         # Get response text
