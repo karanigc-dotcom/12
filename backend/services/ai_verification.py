@@ -91,31 +91,43 @@ IMPORTANT:
         response_text = response.text if hasattr(response, 'text') else str(response)
         logger.info(f"AI Response received: {response_text[:500]}...")
         
-        # Parse response - be more flexible with parsing
+        # Parse response - handle new format with NUMBERS_FOUND and TARGET_PRESENT
         lines = response_text.strip().split('\n')
-        found_serial = ''
-        match_status = 'UNCLEAR'
+        numbers_found = ''
+        target_present = 'UNCLEAR'
         confidence = 'LOW'
         explanation = ''
         
         for line in lines:
             line_upper = line.upper().strip()
-            if 'FOUND_SERIAL:' in line_upper or line_upper.startswith('FOUND_SERIAL'):
-                # Extract value after the colon
+            # Handle new format
+            if 'NUMBERS_FOUND:' in line_upper or line_upper.startswith('NUMBERS_FOUND'):
                 if ':' in line:
-                    found_serial = line.split(':', 1)[1].strip()
+                    numbers_found = line.split(':', 1)[1].strip()
+            elif 'TARGET_PRESENT:' in line_upper or line_upper.startswith('TARGET_PRESENT'):
+                if ':' in line:
+                    match_value = line.split(':', 1)[1].strip().upper()
+                    if 'YES' in match_value:
+                        target_present = 'YES'
+                    elif 'NO' in match_value:
+                        target_present = 'NO'
+                    else:
+                        target_present = 'UNCLEAR'
+            # Also handle old format for backwards compatibility
+            elif 'FOUND_SERIAL:' in line_upper or line_upper.startswith('FOUND_SERIAL'):
+                if ':' in line:
+                    numbers_found = line.split(':', 1)[1].strip()
             elif 'MATCH:' in line_upper or line_upper.startswith('MATCH'):
                 if ':' in line:
                     match_value = line.split(':', 1)[1].strip().upper()
-                    # Clean up the match value
                     if 'YES' in match_value:
-                        match_status = 'YES'
+                        target_present = 'YES'
                     elif 'NO' in match_value:
-                        match_status = 'NO'
+                        target_present = 'NO'
                     elif 'PARTIAL' in match_value:
-                        match_status = 'PARTIAL'
+                        target_present = 'PARTIAL'
                     else:
-                        match_status = 'UNCLEAR'
+                        target_present = 'UNCLEAR'
             elif 'CONFIDENCE:' in line_upper or line_upper.startswith('CONFIDENCE'):
                 if ':' in line:
                     conf_value = line.split(':', 1)[1].strip().upper()
@@ -129,18 +141,18 @@ IMPORTANT:
                 if ':' in line:
                     explanation = line.split(':', 1)[1].strip()
         
-        logger.info(f"Parsed - Found: '{found_serial}', Match: {match_status}, Confidence: {confidence}")
+        logger.info(f"Parsed - Numbers found: '{numbers_found}', Target present: {target_present}, Confidence: {confidence}")
         
         # Convert confidence to score
         confidence_score = {'HIGH': 0.9, 'MEDIUM': 0.6, 'LOW': 0.3}.get(confidence, 0.3)
         
-        # Determine result based on match status
-        if match_status == 'YES' and confidence_score >= 0.6:
+        # Determine result based on whether target number was found
+        if target_present == 'YES':
             return {
                 'verified': True,
                 'confidence': confidence_score,
-                'extracted_serial': found_serial,
-                'message': f'Serial number verified: {found_serial}',
+                'extracted_serial': numbers_found,
+                'message': f'Target IMEI found on box. Numbers visible: {numbers_found}',
                 'status': 'verified'
             }
         elif match_status == 'PARTIAL':
