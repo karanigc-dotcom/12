@@ -212,10 +212,11 @@ const HeadMobileAudit = () => {
                   <div className="space-y-3">
                     {task.assignedMobiles.map((mobile, idx) => {
                       const submission = task.submittedImages?.find(s => s.mobileId === mobile.id);
-                      const verification = submission?.verification;
-                      const isFailed = verification?.status === 'failed';
-                      const isReview = verification?.status === 'review_needed';
-                      const isVerified = verification?.status === 'verified';
+                      const verification = submission?.verification || submission?.verificationResult;
+                      const verificationStatus = verification?.status || submission?.verificationStatus;
+                      const isFailed = verificationStatus === 'failed';
+                      const isReview = verificationStatus === 'needs_review' || verificationStatus === 'review_needed';
+                      const isVerified = verificationStatus === 'verified';
                       
                       return (
                         <div 
