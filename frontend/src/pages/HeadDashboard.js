@@ -464,6 +464,17 @@ const HeadDashboard = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Quick Review Mode */}
+      <QuickReview
+        isOpen={quickReviewOpen}
+        onClose={() => setQuickReviewOpen(false)}
+        submissions={submissions}
+        onReviewComplete={() => {
+          fetchSubmissions();
+          fetchAnalytics(period);
+        }}
+      />
     </div>
   );
 };
