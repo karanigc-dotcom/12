@@ -36,4 +36,4 @@ class ReviewSubmission(BaseModel):
     submissionId: str
     status: str
     rating: int
-    comments: str
+    comments: Optional[str] = None
