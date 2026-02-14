@@ -196,19 +196,33 @@ const HeadDashboard = () => {
         </div>
       </div>
 
-      <Tabs defaultValue="pending" className="w-full">
+      {/* Search */}
+      <div className="mb-4">
+        <Input
+          placeholder="Search by task, store or manager..."
+          value={searchTerm}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="max-w-sm"
+          data-testid="search-submissions-input"
+        />
+      </div>
+
+      <Tabs defaultValue="pending" className="w-full" onValueChange={() => setCurrentPage(1)}>
         <TabsList>
           <TabsTrigger value="pending" data-testid="tab-pending">
-            Pending ({pendingSubmissions.length})
+            Pending ({filteredPending.length})
           </TabsTrigger>
           <TabsTrigger value="reviewed" data-testid="tab-reviewed">
-            Reviewed ({reviewedSubmissions.length})
+            Reviewed ({filteredReviewed.length})
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="pending" className="mt-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {pendingSubmissions.map((submission) => (
+            {paginatedPending.map((submission) => (
               <Card
                 key={submission.id}
                 className="card-hover cursor-pointer"
