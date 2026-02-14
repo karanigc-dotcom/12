@@ -11,12 +11,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
 import { format } from 'date-fns';
 import DetailedAnalytics from '@/components/head/DetailedAnalytics';
 import HeadMobileAudit from '@/components/head/HeadMobileAudit';
+import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+const ITEMS_PER_PAGE = 10;
 
 const HeadDashboard = () => {
   const { user, logout } = useAuth();
@@ -29,6 +32,9 @@ const HeadDashboard = () => {
   const [rating, setRating] = useState(5);
   const [comments, setComments] = useState('');
   const [reviewing, setReviewing] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   useEffect(() => {
     if (location.pathname === '/head' || location.pathname === '/head/submissions') {
