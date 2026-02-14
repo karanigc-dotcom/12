@@ -78,8 +78,13 @@ async def root():
 
 @app.get("/api/health")
 async def health_check():
-    """Health check endpoint."""
-    return {"status": "healthy"}
+    """Health check endpoint with database status."""
+    db_healthy = await check_db_health()
+    return {
+        "status": "healthy" if db_healthy else "degraded",
+        "database": "connected" if db_healthy else "disconnected",
+        "version": "2.0.0"
+    }
 
 
 if __name__ == "__main__":
