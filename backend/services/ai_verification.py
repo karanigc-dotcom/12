@@ -13,14 +13,13 @@ logger = logging.getLogger(__name__)
 
 async def verify_serial_number_in_image(image_url: str, expected_serial: str) -> dict:
     """
-    Use AI (Gemini Vision) to verify if the serial number in an image matches the expected serial number.
+    Use AI (GPT-4o Vision) to verify if the serial number in an image matches the expected serial number.
     Returns a dict with:
     - verified: bool - True if serial number matches
     - confidence: float - Confidence level (0-1)
     - extracted_serial: str - The serial number found in the image (if any)
     - message: str - Human-readable message
     """
-    temp_file_path = None
     try:
         if not EMERGENT_LLM_KEY:
             logger.warning("EMERGENT_LLM_KEY not configured, skipping AI verification")
