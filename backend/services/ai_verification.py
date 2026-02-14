@@ -5,7 +5,7 @@ import base64
 import tempfile
 import os
 import re
-from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
+from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
 from core.config import EMERGENT_LLM_KEY
 
 logger = logging.getLogger(__name__)
