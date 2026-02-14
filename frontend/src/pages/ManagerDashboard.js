@@ -70,18 +70,23 @@ const ManagerDashboard = () => {
 
     setUploading(true);
     try {
-      const uploadPromises = files.map(async (file) => {
-        const formData = new FormData();
-        formData.append('file', file);
-        const response = await axios.post(`${API}/manager/upload-image`, formData);
-        return response.data.imageUrl;
+      // Compress images before upload
+      const compressPromises = files.map(async (file) => {
+        toast.info(`Compressing ${file.name}...`);
+        const compressedImage = await compressImage(file, {
+          maxWidth: 1200,
+          maxHeight: 1200,
+          quality: 0.7
+        });
+        return compressedImage;
       });
 
-      const imageUrls = await Promise.all(uploadPromises);
-      setUploadedImages([...uploadedImages, ...imageUrls]);
-      toast.success('Images uploaded successfully');
+      const compressedImages = await Promise.all(compressPromises);
+      setUploadedImages([...uploadedImages, ...compressedImages]);
+      toast.success('Images compressed and ready');
     } catch (error) {
-      toast.error('Failed to upload images');
+      console.error('Image compression error:', error);
+      toast.error('Failed to process images');
     } finally {
       setUploading(false);
     }
