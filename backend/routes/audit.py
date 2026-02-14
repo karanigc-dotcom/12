@@ -288,106 +288,126 @@ async def get_manager_mobile_audit(current_user: User = Depends(get_current_user
 @router.post('/manager/submit-mobile-audit')
 async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get_current_user)):
     """Submit a mobile audit photo with AI verification."""
-    require_manager(current_user)
-    
-    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    
-    audit_task = await db.mobile_audit_tasks.find_one(
-        {'storeId': current_user.storeId, 'date': today},
-        {'_id': 0}
-    )
-    
-    if not audit_task:
-        raise HTTPException(status_code=404, detail='No mobile audit task found for today')
-    
-    mobile_id = audit_data.get('mobileId')
-    image_url = audit_data.get('imageUrl')
-    latitude = audit_data.get('latitude')
-    longitude = audit_data.get('longitude')
-    
-    if not mobile_id or not image_url:
-        raise HTTPException(status_code=400, detail='Mobile ID and image are required')
-    
-    # Find the expected serial number
-    assigned_mobile = next(
-        (m for m in audit_task.get('assignedMobiles', []) if m.get('id') == mobile_id),
-        None
-    )
-    
-    if not assigned_mobile:
-        raise HTTPException(status_code=404, detail='Mobile not found in audit task')
-    
-    expected_serial = assigned_mobile.get('serialNumber', '')
-    
-    # Geo-fencing check
-    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
-    if store and store.get('latitude') and store.get('longitude') and latitude and longitude:
-        distance = calculate_distance_meters(
-            latitude,
-            longitude,
-            store['latitude'],
-            store['longitude']
+    try:
+        require_manager(current_user)
+        logger.info(f"Mobile audit submission from user {current_user.id}")
+        
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        
+        audit_task = await db.mobile_audit_tasks.find_one(
+            {'storeId': current_user.storeId, 'date': today},
+            {'_id': 0}
         )
         
-        if distance > GEOFENCE_RADIUS_METERS:
-            raise HTTPException(
-                status_code=400,
-                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit audit. Current distance: {round(distance)} meters'
+        if not audit_task:
+            logger.warning(f"No audit task found for store {current_user.storeId} on {today}")
+            raise HTTPException(status_code=404, detail='No mobile audit task found for today')
+        
+        mobile_id = audit_data.get('mobileId')
+        image_url = audit_data.get('imageUrl')
+        latitude = audit_data.get('latitude')
+        longitude = audit_data.get('longitude')
+        
+        logger.info(f"Audit data: mobileId={mobile_id}, hasImage={bool(image_url)}, lat={latitude}, lon={longitude}")
+        
+        if not mobile_id or not image_url:
+            raise HTTPException(status_code=400, detail='Mobile ID and image are required')
+        
+        # Find the expected serial number
+        assigned_mobile = next(
+            (m for m in audit_task.get('assignedMobiles', []) if m.get('id') == mobile_id),
+            None
+        )
+        
+        if not assigned_mobile:
+            logger.warning(f"Mobile {mobile_id} not found in audit task")
+            raise HTTPException(status_code=404, detail='Mobile not found in audit task')
+        
+        expected_serial = assigned_mobile.get('serialNumber', '')
+        logger.info(f"Expected serial: {expected_serial}")
+        
+        # Geo-fencing check
+        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if store and store.get('latitude') and store.get('longitude') and latitude and longitude:
+            distance = calculate_distance_meters(
+                latitude,
+                longitude,
+                store['latitude'],
+                store['longitude']
             )
-    
-    # AI Verification
-    verification_result = await verify_serial_number_in_image(image_url, expected_serial)
-    
-    # Create the submitted image record
-    submitted_image = {
-        'mobileId': mobile_id,
-        'imageUrl': image_url,
-        'submittedAt': datetime.now(timezone.utc).isoformat(),
-        'latitude': latitude,
-        'longitude': longitude,
-        'expectedSerial': expected_serial,
-        'verificationResult': verification_result,
-        'verificationStatus': verification_result.get('status', 'needs_review'),
-        'extractedSerial': verification_result.get('extracted_serial', ''),
-        'verificationMessage': verification_result.get('message', '')
-    }
-    
-    await db.mobile_audit_tasks.update_one(
-        {'storeId': current_user.storeId, 'date': today},
-        {
-            '$push': {'submittedImages': submitted_image},
-            '$set': {'updatedAt': datetime.now(timezone.utc).isoformat()}
+            logger.info(f"Geo-fence check: distance={round(distance)}m, limit={GEOFENCE_RADIUS_METERS}m")
+            
+            if distance > GEOFENCE_RADIUS_METERS:
+                logger.warning(f"Geo-fence violation: {round(distance)}m > {GEOFENCE_RADIUS_METERS}m")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit audit. Current distance: {round(distance)} meters'
+                )
+        
+        # AI Verification
+        logger.info("Starting AI verification...")
+        verification_result = await verify_serial_number_in_image(image_url, expected_serial)
+        logger.info(f"AI verification result: {verification_result.get('status')}, confidence: {verification_result.get('confidence')}")
+        
+        # Create the submitted image record
+        submitted_image = {
+            'mobileId': mobile_id,
+            'imageUrl': image_url,
+            'submittedAt': datetime.now(timezone.utc).isoformat(),
+            'latitude': latitude,
+            'longitude': longitude,
+            'expectedSerial': expected_serial,
+            'verificationResult': verification_result,
+            'verificationStatus': verification_result.get('status', 'needs_review'),
+            'extractedSerial': verification_result.get('extracted_serial', ''),
+            'verificationMessage': verification_result.get('message', '')
         }
-    )
-    
-    # Update task status
-    updated_task = await db.mobile_audit_tasks.find_one(
-        {'storeId': current_user.storeId, 'date': today},
-        {'_id': 0}
-    )
-    
-    total_mobiles = len(updated_task.get('assignedMobiles', []))
-    submitted_count = len(updated_task.get('submittedImages', []))
-    
-    if submitted_count >= total_mobiles:
-        new_status = 'completed'
-    elif submitted_count > 0:
-        new_status = 'partial'
-    else:
-        new_status = 'pending'
-    
-    await db.mobile_audit_tasks.update_one(
-        {'storeId': current_user.storeId, 'date': today},
-        {'$set': {'status': new_status}}
-    )
-    
-    return {
-        'success': True,
-        'message': 'Audit photo submitted successfully',
-        'verification': verification_result,
-        'taskStatus': new_status,
-        'submittedCount': submitted_count,
-        'totalRequired': total_mobiles
+        
+        await db.mobile_audit_tasks.update_one(
+            {'storeId': current_user.storeId, 'date': today},
+            {
+                '$push': {'submittedImages': submitted_image},
+                '$set': {'updatedAt': datetime.now(timezone.utc).isoformat()}
+            }
+        )
+        
+        # Update task status
+        updated_task = await db.mobile_audit_tasks.find_one(
+            {'storeId': current_user.storeId, 'date': today},
+            {'_id': 0}
+        )
+        
+        total_mobiles = len(updated_task.get('assignedMobiles', []))
+        submitted_count = len(updated_task.get('submittedImages', []))
+        
+        if submitted_count >= total_mobiles:
+            new_status = 'completed'
+        elif submitted_count > 0:
+            new_status = 'partial'
+        else:
+            new_status = 'pending'
+        
+        await db.mobile_audit_tasks.update_one(
+            {'storeId': current_user.storeId, 'date': today},
+            {'$set': {'status': new_status}}
+        )
+        
+        logger.info(f"Mobile audit submitted successfully. Status: {new_status}, {submitted_count}/{total_mobiles}")
+        
+        return {
+            'success': True,
+            'message': 'Audit photo submitted successfully',
+            'verification': verification_result,
+            'taskStatus': new_status,
+            'submittedCount': submitted_count,
+            'totalRequired': total_mobiles
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        error_msg = f"Mobile audit submission error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_msg)
+        raise HTTPException(status_code=500, detail=f"Mobile audit submission failed: {str(e)}")
     }
 
 
