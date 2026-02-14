@@ -408,7 +408,6 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         error_msg = f"Mobile audit submission error: {str(e)}\n{traceback.format_exc()}"
         logger.error(error_msg)
         raise HTTPException(status_code=500, detail=f"Mobile audit submission failed: {str(e)}")
-    }
 
 
 # ==================== RETAIL HEAD - MOBILE AUDIT REVIEW ====================
