@@ -477,6 +477,18 @@ const HeadDashboard = () => {
           fetchAnalytics(period);
         }}
       />
+
+      {/* Mobile Floating Action Button for Quick Review */}
+      {pendingSubmissions.length > 0 && !quickReviewOpen && (
+        <button
+          onClick={() => setQuickReviewOpen(true)}
+          className="fixed bottom-6 right-6 sm:hidden z-50 flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-yellow-500 to-orange-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all active:scale-95"
+          data-testid="quick-review-fab"
+        >
+          <Zap className="w-5 h-5" />
+          <span className="font-semibold">{pendingSubmissions.length}</span>
+        </button>
+      )}
     </div>
   );
 };
