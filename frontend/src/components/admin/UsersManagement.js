@@ -201,56 +201,93 @@ const UsersManagement = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {users.map((user) => (
-          <Card key={user.id} className="card-hover" data-testid={`user-card-${user.id}`}>
-            <CardHeader>
-              <div className="flex items-start justify-between">
-                <div>
-                  <CardTitle className="text-base">{user.email}</CardTitle>
-                  <CardDescription className="text-xs mt-1">
-                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary">
-                      {user.role}
-                    </span>
-                  </CardDescription>
-                </div>
-                <div className="flex space-x-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleEdit(user)}
-                    data-testid={`edit-user-${user.id}`}
-                  >
-                    <Edit className="w-4 h-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete(user.id)}
-                    data-testid={`delete-user-${user.id}`}
-                  >
-                    <Trash2 className="w-4 h-4 text-red-500" />
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            {(user.storeName || user.assignedStores?.length > 0) && (
-              <CardContent>
-                {user.storeName && (
-                  <p className="text-sm text-muted-foreground">
-                    Store: {user.storeName}
-                  </p>
-                )}
-                {user.assignedStores?.length > 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Assigned Stores: {user.assignedStores.length}
-                  </p>
-                )}
-              </CardContent>
-            )}
-          </Card>
-        ))}
+      {/* Search */}
+      <div className="mb-4">
+        <Input
+          placeholder="Search users by email..."
+          value={searchTerm}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="max-w-sm"
+          data-testid="search-users-input"
+        />
       </div>
+
+      {(() => {
+        const filteredUsers = users.filter(user => 
+          user.email.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+        const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
+        const paginatedUsers = filteredUsers.slice(
+          (currentPage - 1) * ITEMS_PER_PAGE,
+          currentPage * ITEMS_PER_PAGE
+        );
+
+        return (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {paginatedUsers.map((user) => (
+                <Card key={user.id} className="card-hover" data-testid={`user-card-${user.id}`}>
+                  <CardHeader>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <CardTitle className="text-base">{user.email}</CardTitle>
+                        <CardDescription className="text-xs mt-1">
+                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary">
+                            {user.role}
+                          </span>
+                        </CardDescription>
+                      </div>
+                      <div className="flex space-x-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEdit(user)}
+                          data-testid={`edit-user-${user.id}`}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDelete(user.id)}
+                          data-testid={`delete-user-${user.id}`}
+                        >
+                          <Trash2 className="w-4 h-4 text-red-500" />
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  {(user.storeName || user.assignedStores?.length > 0) && (
+                    <CardContent>
+                      {user.storeName && (
+                        <p className="text-sm text-muted-foreground">
+                          Store: {user.storeName}
+                        </p>
+                      )}
+                      {user.assignedStores?.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          Assigned Stores: {user.assignedStores.length}
+                        </p>
+                      )}
+                    </CardContent>
+                  )}
+                </Card>
+              ))}
+            </div>
+            
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredUsers.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+            />
+          </>
+        );
+      })()}
     </div>
   );
 };
