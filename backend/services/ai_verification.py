@@ -1,7 +1,10 @@
 """AI-powered serial number verification service."""
 import logging
 import uuid
-from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContent
+import base64
+import tempfile
+import os
+from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
 from core.config import EMERGENT_LLM_KEY
 
 logger = logging.getLogger(__name__)
@@ -16,6 +19,7 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
     - extracted_serial: str - The serial number found in the image (if any)
     - message: str - Human-readable message
     """
+    temp_file_path = None
     try:
         if not EMERGENT_LLM_KEY:
             logger.warning("EMERGENT_LLM_KEY not configured, skipping AI verification")
@@ -32,6 +36,9 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
             session_id=f"audit-verify-{uuid.uuid4()}",
             system_message="You are an expert at reading serial numbers from product images. Be very careful with similar-looking characters like O/0, I/1/l, etc."
         )
+        
+        # Use a vision-capable model
+        chat.with_model("openai", "gpt-4o")
         
         prompt = f"""I need you to:
 1. Look at this image of a mobile phone
@@ -53,26 +60,49 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
             base64_data = parts[1] if len(parts) > 1 else image_url
             
             # Extract mime type
-            content_type = 'image/jpeg'
+            mime_type = 'image/jpeg'
             if 'image/png' in parts[0]:
-                content_type = 'image/png'
+                mime_type = 'image/png'
             elif 'image/webp' in parts[0]:
-                content_type = 'image/webp'
+                mime_type = 'image/webp'
+            
+            # Decode base64 and save to temp file
+            image_bytes = base64.b64decode(base64_data)
+            
+            # Determine file extension
+            ext = '.jpg'
+            if mime_type == 'image/png':
+                ext = '.png'
+            elif mime_type == 'image/webp':
+                ext = '.webp'
+            
+            # Create temp file
+            fd, temp_file_path = tempfile.mkstemp(suffix=ext)
+            os.close(fd)
+            with open(temp_file_path, 'wb') as f:
+                f.write(image_bytes)
         else:
-            # For URL-based images, download and convert to base64
-            import base64
+            # For URL-based images, download first
             import httpx
             with httpx.Client() as client:
                 img_response = client.get(image_url)
-                base64_data = base64.b64encode(img_response.content).decode('utf-8')
-            content_type = 'image/jpeg'
+                image_bytes = img_response.content
+            
+            mime_type = 'image/jpeg'
+            fd, temp_file_path = tempfile.mkstemp(suffix='.jpg')
+            os.close(fd)
+            with open(temp_file_path, 'wb') as f:
+                f.write(image_bytes)
         
-        # Create FileContent for image
-        file_contents = [FileContent(content_type=content_type, file_content_base64=base64_data)]
+        # Create FileContentWithMimeType for image
+        image_file = FileContentWithMimeType(
+            file_path=temp_file_path,
+            mime_type=mime_type
+        )
         
         # Send message with image
         response = await chat.send_message(
-            UserMessage(text=prompt, file_contents=file_contents)
+            UserMessage(text=prompt, file_contents=[image_file])
         )
         
         response_text = response.text if hasattr(response, 'text') else str(response)
@@ -134,3 +164,10 @@ Be very careful with similar-looking characters like O/0, I/1/l, etc."""
             'message': f'Verification error: {str(e)}',
             'status': 'needs_review'
         }
+    finally:
+        # Clean up temp file
+        if temp_file_path and os.path.exists(temp_file_path):
+            try:
+                os.unlink(temp_file_path)
+            except:
+                pass
