@@ -35,12 +35,25 @@ async def get_manager_tasks(current_user: User = Depends(get_current_user)):
 @router.post('/upload-image')
 async def upload_image(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Upload an image and return base64 data URL."""
-    require_manager(current_user)
-    
-    contents = await file.read()
-    base64_data = base64.b64encode(contents).decode()
-    data_url = f"data:{file.content_type};base64,{base64_data}"
-    return {'imageUrl': data_url}
+    try:
+        require_manager(current_user)
+        
+        logger.info(f"Upload image request from user {current_user.id}, file: {file.filename}, content_type: {file.content_type}")
+        
+        contents = await file.read()
+        logger.info(f"Read {len(contents)} bytes from uploaded file")
+        
+        base64_data = base64.b64encode(contents).decode()
+        data_url = f"data:{file.content_type};base64,{base64_data}"
+        
+        logger.info(f"Successfully created data URL, length: {len(data_url)}")
+        return {'imageUrl': data_url}
+    except HTTPException:
+        raise
+    except Exception as e:
+        error_msg = f"Upload image error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_msg)
+        raise HTTPException(status_code=500, detail=f"Image upload failed: {str(e)}")
 
 
 @router.post('/submit', response_model=DailySubmission)
