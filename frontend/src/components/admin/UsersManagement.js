@@ -9,9 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { toast } from 'sonner';
 import { Plus, Trash2, UserPlus, Edit } from 'lucide-react';
 import BulkUploadUsers from '@/components/admin/BulkUploadUsers';
+import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+const ITEMS_PER_PAGE = 10;
 
 const UsersManagement = () => {
   const [users, setUsers] = useState([]);
@@ -19,6 +21,8 @@ const UsersManagement = () => {
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState({
     email: '',
     password: '',
