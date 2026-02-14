@@ -236,7 +236,7 @@ const MobileInventoryManagement = () => {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Today's Inventory</CardDescription>
-              <CardTitle className="text-3xl text-primary">{stats.totalPhones}</CardTitle>
+              <CardTitle className="text-3xl text-primary">{stats.totalInventoryItems || 0}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground">Total phones in stock</p>
@@ -245,7 +245,7 @@ const MobileInventoryManagement = () => {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Audit Tasks</CardDescription>
-              <CardTitle className="text-3xl">{stats.auditTasks}</CardTitle>
+              <CardTitle className="text-3xl">{stats.auditStats?.total || 0}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground">Stores with audit tasks</p>
@@ -254,7 +254,7 @@ const MobileInventoryManagement = () => {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Completed</CardDescription>
-              <CardTitle className="text-3xl text-green-600">{stats.completedAudits}</CardTitle>
+              <CardTitle className="text-3xl text-green-600">{stats.auditStats?.completed || 0}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground">Audits completed today</p>
@@ -263,7 +263,7 @@ const MobileInventoryManagement = () => {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Pending</CardDescription>
-              <CardTitle className="text-3xl text-yellow-600">{stats.pendingAudits}</CardTitle>
+              <CardTitle className="text-3xl text-yellow-600">{stats.auditStats?.pending || 0}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground">Audits pending</p>
