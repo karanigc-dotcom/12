@@ -236,6 +236,32 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
 - **Resolution**: Emergent Support fixed MongoDB Atlas connectivity/whitelisting
 - **Status**: RESOLVED by infrastructure team
 
+## Updates (Feb 15, 2026)
+
+### Image Deletion After Successful AI Verification (P0 - IMPLEMENTED)
+- **User Request**: Delete uploaded photo from server after mobile audit is AI verified to save storage space
+- **Implementation**:
+  - Modified `/api/manager/submit-mobile-audit` endpoint in `audit.py`
+  - When AI verification returns `status='verified'`, `imageUrl` is set to `null` while keeping all verification metadata
+  - Added `imageDeletedAfterVerification` flag to track deletion status
+  - API response includes `imageDeleted: true/false` to inform frontend
+- **Files Modified**:
+  - `/app/backend/routes/audit.py` (lines 353-367)
+- **Status**: IMPLEMENTED and tested (100% pass rate)
+
+### Automatic 40-Day Photo Retention Policy (P0 - IMPLEMENTED)
+- **User Request**: Auto-delete all photos older than 40 days (updated from 30 days)
+- **Implementation**:
+  - Background job runs daily to clean up old images
+  - Cleans three collections:
+    1. `submissions` - Regular task submission images
+    2. `mobile_audit_tasks.submittedImages` - Mobile audit photos
+    3. `failed_audit_resolutions` - Original and resolution images
+  - Sets `imageUrl` to `null` and adds `imagesCleanedAt` timestamp
+- **Files Modified**:
+  - `/app/backend/services/background.py` - `PHOTO_RETENTION_DAYS = 40`
+- **Status**: IMPLEMENTED and verified via code review
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
