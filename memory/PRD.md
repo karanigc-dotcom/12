@@ -262,6 +262,21 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/backend/services/background.py` - `PHOTO_RETENTION_DAYS = 40`
 - **Status**: IMPLEMENTED and verified via code review
 
+### Admin View for Unresolved Failed Audits (P0 - IMPLEMENTED)
+- **User Request**: Admins should see store, IMEI details, and date for all failed mobile audits not yet resolved
+- **Implementation**:
+  - New API endpoint: `GET /api/admin/failed-audits` - Returns all unresolved failed audits
+  - New API endpoint: `GET /api/admin/failed-audits/export` - Excel export of failed audits
+  - Updated `MobileInventoryManagement.js` with:
+    - New "Unresolved Failed" stat card (red themed)
+    - Tab navigation: "Today's Audits" and "Unresolved Failed Audits" with badge count
+    - Detailed table showing: Date, Store (name/code), Expected IMEI, Found IMEIs, Retail Head, Status
+    - Export to Excel button
+- **Files Modified**:
+  - `/app/backend/routes/admin.py` - Added `get_admin_failed_audits` and `export_failed_audits` endpoints
+  - `/app/frontend/src/components/admin/MobileInventoryManagement.js` - Added failed audits UI
+- **Status**: IMPLEMENTED and tested (100% pass rate)
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
