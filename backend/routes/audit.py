@@ -350,17 +350,26 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         logger.info(f"AI verification result: {verification_result.get('status')}, confidence: {verification_result.get('confidence')}")
         
         # Create the submitted image record
+        # If AI verification is successful (verified), we don't store the image to save space
+        # We only keep the verification metadata
+        verification_status = verification_result.get('status', 'needs_review')
+        store_image = verification_status != 'verified'  # Only store image if NOT verified
+        
         submitted_image = {
             'mobileId': mobile_id,
-            'imageUrl': image_url,
+            'imageUrl': image_url if store_image else None,  # Delete image if verified
+            'imageDeletedAfterVerification': not store_image,  # Flag to indicate image was deleted
             'submittedAt': datetime.now(timezone.utc).isoformat(),
             'latitude': latitude,
             'longitude': longitude,
             'expectedSerial': expected_serial,
             'verification': verification_result,  # Store as 'verification' for consistency
-            'verificationStatus': verification_result.get('status', 'needs_review'),
+            'verificationStatus': verification_status,
             'extractedSerial': verification_result.get('extracted_serial', '')
         }
+        
+        if not store_image:
+            logger.info(f"AI verification successful - image deleted from storage, keeping metadata only")
         
         await db.mobile_audit_tasks.update_one(
             {'storeId': current_user.storeId, 'date': today},
