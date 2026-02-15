@@ -366,6 +366,7 @@ const FailedAuditResolutions = () => {
                       onClick={() => handleReview('approve')}
                       disabled={reviewing}
                       className="flex-1 bg-green-600 hover:bg-green-700"
+                      data-testid="approve-resolution-btn"
                     >
                       <CheckCircle className="w-4 h-4 mr-2" />
                       Approve
@@ -375,12 +376,60 @@ const FailedAuditResolutions = () => {
               )}
 
               {selectedAudit.status === 'pending' && (
-                <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200 text-center">
-                  <Clock className="w-8 h-8 mx-auto text-yellow-500 mb-2" />
-                  <p className="font-medium">Awaiting Store Response</p>
-                  <p className="text-sm text-muted-foreground">
-                    The store manager needs to submit a new photo with the correct serial number
-                  </p>
+                <div className="space-y-4 pt-4 border-t">
+                  {/* AI Mismatch Info */}
+                  <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
+                    <div className="flex items-start gap-3">
+                      <Clock className="w-5 h-5 text-yellow-500 mt-0.5" />
+                      <div className="flex-1">
+                        <p className="font-medium text-yellow-800">AI Verification Failed</p>
+                        <p className="text-sm text-yellow-700 mt-1">
+                          The AI could not match the serial number. Review the image above - if the correct serial number is visible, you can manually approve this audit.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Manual Approval Option */}
+                  <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
+                    <h4 className="font-semibold text-blue-800 flex items-center gap-2 mb-3">
+                      <Eye className="w-4 h-4" />
+                      Manual Review Option
+                    </h4>
+                    <p className="text-sm text-blue-700 mb-4">
+                      If you can see the expected serial number <span className="font-mono font-bold">({selectedAudit.expectedSerial})</span> clearly in the original image, you can approve this audit directly. The audit will be marked as <span className="font-semibold">"Approved by Retail Head"</span>.
+                    </p>
+                    
+                    <div>
+                      <Label>Review Note (Optional)</Label>
+                      <Textarea
+                        value={reviewNote}
+                        onChange={(e) => setReviewNote(e.target.value)}
+                        placeholder="e.g., Serial number clearly visible in image, AI misread..."
+                        rows={2}
+                        className="mt-1"
+                      />
+                    </div>
+                  </div>
+                  
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => setSelectedAudit(null)}
+                      className="flex-1"
+                    >
+                      Wait for Store Response
+                    </Button>
+                    <Button
+                      onClick={() => handleReview('approve')}
+                      disabled={reviewing}
+                      className="flex-1 bg-green-600 hover:bg-green-700"
+                      data-testid="direct-approve-btn"
+                    >
+                      <CheckCircle className="w-4 h-4 mr-2" />
+                      {reviewing ? 'Approving...' : 'Approve (Verified by RM)'}
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
