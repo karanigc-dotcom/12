@@ -142,12 +142,12 @@ class TestImageDeletionE2E:
         # Create a simple test image (1x1 red pixel PNG)
         test_image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
         
-        # Submit audit (Note: may fail geo-fence check but we can still verify response structure)
+        # Submit audit with correct store coordinates (STR001: 28.6139, 77.209)
         submit_data = {
             "mobileId": mobile.get('id'),
             "imageUrl": test_image,
-            "latitude": 40.7128,  # Default coordinates - may trigger geo-fence
-            "longitude": -74.0060
+            "latitude": 28.6139,  # STR001 store coordinates
+            "longitude": 77.209
         }
         
         response = requests.post(
