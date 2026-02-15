@@ -416,7 +416,7 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
                 'storeId': current_user.storeId,
                 'storeName': store_name,
                 'mobileId': mobile_id,
-                'modelName': target_mobile.get('model', 'Unknown'),
+                'modelName': assigned_mobile.get('model', 'Unknown'),
                 'expectedSerial': expected_serial,
                 'originalImageUrl': image_url,
                 'originalSubmittedAt': datetime.now(timezone.utc).isoformat(),
