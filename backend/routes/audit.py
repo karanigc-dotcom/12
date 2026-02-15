@@ -560,7 +560,9 @@ async def review_failed_audit(
     note: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    """Retail Head reviews a failed audit resolution."""
+    """Retail Head reviews a failed audit resolution.
+    Can approve directly from 'pending' status if AI misread the serial number.
+    """
     require_head(current_user)
     
     # Find the resolution
@@ -588,8 +590,18 @@ async def review_failed_audit(
         'updatedAt': datetime.now(timezone.utc).isoformat()
     }
     
+    current_status = resolution.get('status', '')
+    
     if action == 'approve':
         update_data['status'] = 'approved'
+        
+        # Track if this was a direct approval (from pending status without resolution image)
+        if current_status == 'pending' and not resolution.get('resolutionImageUrl'):
+            update_data['directApprovalByRM'] = True
+            update_data['approvalType'] = 'direct_rm_verification'
+            logger.info(f"Direct RM approval for resolution {resolution_id} - AI misread correction")
+        else:
+            update_data['approvalType'] = 'resolution_reviewed'
         
         # Also update the original audit task submission status
         await db.mobile_audit_tasks.update_one(
@@ -603,7 +615,8 @@ async def review_failed_audit(
                     'submittedImages.$.verification.status': 'verified',
                     'submittedImages.$.verification.manuallyApproved': True,
                     'submittedImages.$.verification.approvedBy': current_user.id,
-                    'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat()
+                    'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat(),
+                    'submittedImages.$.verification.approvalType': update_data.get('approvalType', 'manual')
                 }
             }
         )
@@ -622,7 +635,8 @@ async def review_failed_audit(
     return {
         'success': True,
         'message': f'Resolution {action}d successfully',
-        'newStatus': update_data.get('status', 'updated')
+        'newStatus': update_data.get('status', 'updated'),
+        'approvalType': update_data.get('approvalType') if action == 'approve' else None
     }
 
 
