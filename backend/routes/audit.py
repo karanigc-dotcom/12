@@ -445,8 +445,9 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         
         return {
             'success': True,
-            'message': 'Audit photo submitted successfully',
+            'message': 'Audit photo submitted successfully' + (' - image deleted after successful verification' if not store_image else ''),
             'verification': verification_result,
+            'imageDeleted': not store_image,  # Inform frontend that image was deleted after verification
             'taskStatus': new_status,
             'submittedCount': submitted_count,
             'totalRequired': total_mobiles
