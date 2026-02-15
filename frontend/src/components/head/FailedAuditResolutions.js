@@ -41,8 +41,8 @@ const FailedAuditResolutions = () => {
     setLoading(true);
     try {
       const [auditsRes, statsRes] = await Promise.all([
-        axios.get(`${API}/audit/head/failed-audits`),
-        axios.get(`${API}/audit/head/failed-audits/stats`)
+        axios.get(`${API}/head/failed-audits`),
+        axios.get(`${API}/head/failed-audits/stats`)
       ]);
       setFailedAudits(auditsRes.data.failedAudits || []);
       setStats(statsRes.data);
