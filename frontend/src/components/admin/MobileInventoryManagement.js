@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Smartphone, Upload, Download, FileSpreadsheet, CheckCircle, XCircle, Package, RefreshCw, AlertCircle } from 'lucide-react';
+import { Smartphone, Upload, Download, FileSpreadsheet, CheckCircle, XCircle, Package, RefreshCw, AlertCircle, AlertTriangle, FileDown } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -12,11 +12,13 @@ const API = `${BACKEND_URL}/api`;
 const MobileInventoryManagement = () => {
   const [stats, setStats] = useState(null);
   const [auditResults, setAuditResults] = useState([]);
+  const [failedAudits, setFailedAudits] = useState({ failedAudits: [], stats: {} });
   const [loading, setLoading] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadResults, setUploadResults] = useState(null);
+  const [activeTab, setActiveTab] = useState('today'); // 'today' or 'failed'
 
   useEffect(() => {
     fetchData();
@@ -25,12 +27,14 @@ const MobileInventoryManagement = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [statsRes, auditRes] = await Promise.all([
+      const [statsRes, auditRes, failedRes] = await Promise.all([
         axios.get(`${API}/admin/mobile-inventory-stats`),
-        axios.get(`${API}/admin/mobile-audit-results`)
+        axios.get(`${API}/admin/mobile-audit-results`),
+        axios.get(`${API}/admin/failed-audits`)
       ]);
       setStats(statsRes.data);
       setAuditResults(auditRes.data);
+      setFailedAudits(failedRes.data);
     } catch (error) {
       console.error('Failed to fetch data:', error);
     } finally {
