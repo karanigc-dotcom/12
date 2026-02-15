@@ -300,6 +300,25 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/admin/AdminAnalytics.js` - Added Yesterday's Task Summary table
 - **Status**: IMPLEMENTED and tested (100% pass rate - 13/13 backend tests passed)
 
+### Direct RM Approval for Failed Audits (P0 - IMPLEMENTED)
+- **User Request**: Retail heads should be able to approve failed audits directly by viewing the original photo, when AI misreads the serial number
+- **Implementation**:
+  - Updated `/api/head/failed-audits/review` endpoint to allow approval from 'pending' status
+  - New database fields tracked:
+    - `directApprovalByRM: true` - Flags direct approval without resubmission
+    - `approvalType: 'direct_rm_verification'` - Tracks approval method
+  - Updated `mobile_audit_tasks.submittedImages.verification` with `approvalType` field
+  - Updated `FailedAuditResolutions.js` UI:
+    - "AI Verification Failed" warning explaining the situation
+    - "Manual Review Option" info box with expected serial number displayed
+    - "Review Note (Optional)" textarea with placeholder
+    - "Wait for Store Response" button (cancel/close)
+    - "Approve (Verified by RM)" green button for direct approval
+- **Files Modified**:
+  - `/app/backend/routes/audit.py` - Enhanced `review_failed_audit` endpoint
+  - `/app/frontend/src/components/head/FailedAuditResolutions.js` - Added direct approval UI
+- **Status**: IMPLEMENTED and tested (100% pass rate - 9/9 backend tests passed)
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
