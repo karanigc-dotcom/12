@@ -54,20 +54,16 @@ const PendingResolutions = () => {
     if (!file) return;
 
     try {
-      // Compress the image
-      const compressed = await compressImage(file, {
+      // Compress the image - returns base64 string directly
+      const compressedBase64 = await compressImage(file, {
         maxWidth: 1920,
         maxHeight: 1920,
         quality: 0.8
       });
       
-      // Convert to base64
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCapturedImage(reader.result);
-      };
-      reader.readAsDataURL(compressed);
+      setCapturedImage(compressedBase64);
     } catch (error) {
+      console.error('Image processing error:', error);
       toast.error('Failed to process image');
     }
   };
