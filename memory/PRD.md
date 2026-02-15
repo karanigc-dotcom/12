@@ -319,6 +319,18 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/head/FailedAuditResolutions.js` - Added direct approval UI
 - **Status**: IMPLEMENTED and tested (100% pass rate - 9/9 backend tests passed)
 
+### Bug Fix: Store Manager Resolution Photo Upload (P0 - FIXED)
+- **Bug Report**: Store manager was unable to upload new photo when clicking "Fix" to recapture mobile photo for failed audits
+- **Root Cause**: The `/api/manager/submit-resolution` endpoint was expecting the image as a URL query parameter, but base64 encoded images are too large for URL parameters (URL length limits)
+- **Fix Applied**:
+  - Created `ResolutionSubmission` Pydantic model for JSON body parsing
+  - Changed endpoint from query params to JSON body
+  - Updated frontend `PendingResolutions.js` to send JSON body instead of query params
+- **Files Modified**:
+  - `/app/backend/routes/audit.py` - Added Pydantic model, changed endpoint to accept JSON body
+  - `/app/frontend/src/components/manager/PendingResolutions.js` - Updated axios call to send JSON body
+- **Status**: FIXED and tested (100% pass rate - 14/14 backend tests passed)
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
