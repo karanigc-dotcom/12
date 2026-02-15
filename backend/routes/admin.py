@@ -475,3 +475,120 @@ async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
         return {'success': True, 'message': f'Cleaned up images from {result.modified_count} submissions', 'affected': result.modified_count}
     
     return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
+
+
+# ==================== FAILED AUDIT MANAGEMENT ====================
+
+@router.get('/failed-audits')
+async def get_admin_failed_audits(current_user: User = Depends(get_current_user)):
+    """Get all unresolved failed mobile audits for admin view.
+    Shows store name, IMEI details, and date for audits not yet resolved by retail heads."""
+    require_admin(current_user)
+    
+    # Get all unresolved failed audits (pending or resolution_submitted but not approved)
+    query = {
+        'status': {'$in': ['pending', 'resolution_submitted']}
+    }
+    
+    failed_audits = await db.failed_audit_resolutions.find(query, {'_id': 0}).sort('createdAt', -1).to_list(500)
+    
+    # Enrich with additional store and retail head info
+    store_ids = list(set(a.get('storeId') for a in failed_audits if a.get('storeId')))
+    stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(len(store_ids) or 1)
+    store_map = {s['storeId']: s for s in stores}
+    
+    # Enrich audit data
+    enriched_audits = []
+    for audit in failed_audits:
+        store = store_map.get(audit.get('storeId'), {})
+        enriched_audit = {
+            **audit,
+            'storeName': store.get('name', audit.get('storeName', 'Unknown')),
+            'storeCode': audit.get('storeId', ''),
+            'retailHeadName': store.get('retailHeadName', audit.get('retailHeadEmail', 'Unknown')),
+            'retailHeadId': store.get('retailHeadId', audit.get('retailHeadId', '')),
+        }
+        enriched_audits.append(enriched_audit)
+    
+    # Calculate stats
+    pending_count = len([a for a in failed_audits if a.get('status') == 'pending'])
+    awaiting_review = len([a for a in failed_audits if a.get('status') == 'resolution_submitted'])
+    
+    return {
+        'failedAudits': enriched_audits,
+        'stats': {
+            'totalUnresolved': len(failed_audits),
+            'pending': pending_count,
+            'awaitingReview': awaiting_review,
+            'uniqueStores': len(set(a.get('storeId') for a in failed_audits))
+        }
+    }
+
+
+@router.get('/failed-audits/export')
+async def export_failed_audits(current_user: User = Depends(get_current_user)):
+    """Export all unresolved failed audits to Excel."""
+    require_admin(current_user)
+    
+    # Get all unresolved failed audits
+    failed_audits = await db.failed_audit_resolutions.find(
+        {'status': {'$in': ['pending', 'resolution_submitted']}},
+        {'_id': 0}
+    ).sort('createdAt', -1).to_list(500)
+    
+    # Enrich with store info
+    store_ids = list(set(a.get('storeId') for a in failed_audits if a.get('storeId')))
+    stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(len(store_ids) or 1)
+    store_map = {s['storeId']: s for s in stores}
+    
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Unresolved Failed Audits'
+    
+    header_fill = PatternFill(start_color='DC2626', end_color='DC2626', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    
+    headers = ['Date', 'Store Code', 'Store Name', 'Retail Head', 'Model Name', 'Expected IMEI', 'Found IMEIs', 'AI Confidence', 'Status', 'Manager Email', 'Created At']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    
+    for row_idx, audit in enumerate(failed_audits, 2):
+        store = store_map.get(audit.get('storeId'), {})
+        ws.cell(row=row_idx, column=1, value=audit.get('auditDate', ''))
+        ws.cell(row=row_idx, column=2, value=audit.get('storeId', ''))
+        ws.cell(row=row_idx, column=3, value=store.get('name', audit.get('storeName', 'Unknown')))
+        ws.cell(row=row_idx, column=4, value=store.get('retailHeadName', audit.get('retailHeadEmail', 'Unknown')))
+        ws.cell(row=row_idx, column=5, value=audit.get('modelName', ''))
+        ws.cell(row=row_idx, column=6, value=audit.get('expectedSerial', ''))
+        ws.cell(row=row_idx, column=7, value=', '.join(audit.get('foundSerials', [])))
+        ws.cell(row=row_idx, column=8, value=f"{audit.get('aiConfidence', 0)}%")
+        ws.cell(row=row_idx, column=9, value=audit.get('status', '').upper().replace('_', ' '))
+        ws.cell(row=row_idx, column=10, value=audit.get('managerEmail', ''))
+        ws.cell(row=row_idx, column=11, value=audit.get('createdAt', ''))
+        
+        # Color code status
+        status_cell = ws.cell(row=row_idx, column=9)
+        if audit.get('status') == 'pending':
+            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
+            status_cell.font = Font(color='DC2626', bold=True)
+        else:
+            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+            status_cell.font = Font(color='F59E0B', bold=True)
+    
+    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']:
+        ws.column_dimensions[col].width = 18 if col in ['F', 'G', 'K'] else 15
+    
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f'Unresolved_Failed_Audits_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
+    
+    return StreamingResponse(
+        excel_file,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename={filename}'}
+    )
