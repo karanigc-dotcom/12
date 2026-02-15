@@ -40,7 +40,7 @@ const PendingResolutions = () => {
   const fetchResolutions = async () => {
     setLoading(true);
     try {
-      const response = await axios.get(`${API}/audit/manager/pending-resolutions`);
+      const response = await axios.get(`${API}/manager/pending-resolutions`);
       setResolutions(response.data.resolutions || []);
     } catch (error) {
       toast.error('Failed to load pending resolutions');
