@@ -58,7 +58,7 @@ const FailedAuditResolutions = () => {
     
     setReviewing(true);
     try {
-      await axios.post(`${API}/audit/head/failed-audits/review`, null, {
+      await axios.post(`${API}/head/failed-audits/review`, null, {
         params: {
           resolution_id: selectedAudit.id,
           action: action,
