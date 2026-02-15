@@ -393,6 +393,48 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         
         logger.info(f"Mobile audit submitted successfully. Status: {new_status}, {submitted_count}/{total_mobiles}")
         
+        # If verification failed or needs review, create a failed audit resolution
+        verification_status = verification_result.get('status', 'needs_review')
+        if verification_status in ['failed', 'needs_review']:
+            logger.info(f"Creating failed audit resolution for status: {verification_status}")
+            
+            # Get store details
+            store_name = store.get('name', 'Unknown Store') if store else 'Unknown Store'
+            
+            # Get retail head for this store
+            retail_head_id = store.get('assignedHeadId') if store else None
+            retail_head_email = ""
+            if retail_head_id:
+                head_user = await db.users.find_one({'id': retail_head_id}, {'_id': 0, 'email': 1})
+                retail_head_email = head_user.get('email', '') if head_user else ""
+            
+            # Create failed audit resolution record
+            failed_resolution = {
+                'id': str(uuid.uuid4()),
+                'auditTaskId': updated_task.get('id', ''),
+                'auditDate': today,
+                'storeId': current_user.storeId,
+                'storeName': store_name,
+                'mobileId': mobile_id,
+                'modelName': target_mobile.get('model', 'Unknown'),
+                'expectedSerial': expected_serial,
+                'originalImageUrl': image_url,
+                'originalSubmittedAt': datetime.now(timezone.utc).isoformat(),
+                'foundSerials': verification_result.get('found_serials', []),
+                'aiConfidence': verification_result.get('confidence', 0),
+                'aiMessage': verification_result.get('message', ''),
+                'managerId': current_user.id,
+                'managerEmail': current_user.email,
+                'retailHeadId': retail_head_id or '',
+                'retailHeadEmail': retail_head_email,
+                'status': 'pending',
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+                'updatedAt': datetime.now(timezone.utc).isoformat()
+            }
+            
+            await db.failed_audit_resolutions.insert_one(failed_resolution)
+            logger.info(f"Created failed audit resolution: {failed_resolution['id']}")
+        
         return {
             'success': True,
             'message': 'Audit photo submitted successfully',
