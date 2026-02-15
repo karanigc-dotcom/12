@@ -49,6 +49,7 @@ const HeadDashboard = () => {
   const navItems = [
     { path: '/head', label: 'Submissions', icon: List },
     { path: '/head/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
+    { path: '/head/failed-audits', label: 'Failed Audits', icon: AlertTriangle },
     { path: '/head/analytics', label: 'Analytics', icon: BarChart3 },
   ];
 
