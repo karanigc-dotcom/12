@@ -5,7 +5,7 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { LogOut, CheckCircle, XCircle, Clock, Star, List, BarChart3, Smartphone, Zap } from 'lucide-react';
+import { LogOut, CheckCircle, XCircle, Clock, Star, List, BarChart3, Smartphone, Zap, AlertTriangle } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -16,6 +16,7 @@ import { format } from 'date-fns';
 import DetailedAnalytics from '@/components/head/DetailedAnalytics';
 import HeadMobileAudit from '@/components/head/HeadMobileAudit';
 import QuickReview from '@/components/head/QuickReview';
+import FailedAuditResolutions from '@/components/head/FailedAuditResolutions';
 import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
