@@ -660,13 +660,20 @@ async def get_manager_pending_resolutions(current_user: User = Depends(get_curre
     }
 
 
+from pydantic import BaseModel
+
+class ResolutionSubmission(BaseModel):
+    """Model for resolution submission request body."""
+    resolution_id: str
+    image_url: str
+    note: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
 @router.post('/manager/submit-resolution')
 async def submit_resolution(
-    resolution_id: str,
-    image_url: str,
-    note: str = None,
-    latitude: float = None,
-    longitude: float = None,
+    submission: ResolutionSubmission,
     current_user: User = Depends(get_current_user)
 ):
     """Manager submits a new photo for failed audit resolution."""
@@ -674,7 +681,7 @@ async def submit_resolution(
     
     # Find the resolution
     resolution = await db.failed_audit_resolutions.find_one(
-        {'id': resolution_id},
+        {'id': submission.resolution_id},
         {'_id': 0}
     )
     
@@ -691,13 +698,17 @@ async def submit_resolution(
     
     # Run AI verification on the new image
     expected_serial = resolution.get('expectedSerial', '')
-    verification_result = await verify_serial_number_in_image(image_url, expected_serial)
+    logger.info(f"Running AI verification for resolution {submission.resolution_id}, expected serial: {expected_serial}")
+    verification_result = await verify_serial_number_in_image(submission.image_url, expected_serial)
+    logger.info(f"AI verification result: {verification_result.get('status')}")
     
     # Update the resolution
     update_data = {
-        'resolutionImageUrl': image_url,
+        'resolutionImageUrl': submission.image_url,
         'resolutionSubmittedAt': datetime.now(timezone.utc).isoformat(),
-        'resolutionNote': note,
+        'resolutionNote': submission.note,
+        'resolutionLatitude': submission.latitude,
+        'resolutionLongitude': submission.longitude,
         'resolutionVerification': verification_result,
         'status': 'resolution_submitted',
         'updatedAt': datetime.now(timezone.utc).isoformat()
@@ -708,7 +719,7 @@ async def submit_resolution(
         update_data['aiVerifiedOnResubmit'] = True
     
     await db.failed_audit_resolutions.update_one(
-        {'id': resolution_id},
+        {'id': submission.resolution_id},
         {'$set': update_data}
     )
     
