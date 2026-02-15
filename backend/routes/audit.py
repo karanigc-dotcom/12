@@ -403,7 +403,6 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         logger.info(f"Mobile audit submitted successfully. Status: {new_status}, {submitted_count}/{total_mobiles}")
         
         # If verification failed or needs review, create a failed audit resolution
-        verification_status = verification_result.get('status', 'needs_review')
         if verification_status in ['failed', 'needs_review']:
             logger.info(f"Creating failed audit resolution for status: {verification_status}")
             
