@@ -277,6 +277,29 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/admin/MobileInventoryManagement.js` - Added failed audits UI
 - **Status**: IMPLEMENTED and tested (100% pass rate)
 
+### Admin Yesterday's Task Summary (P0 - IMPLEMENTED)
+- **User Request**: Admin Overview page needs detailed summary of yesterday's tasks with store names in rows and tasks in columns
+- **Implementation**:
+  - New API endpoint: `GET /api/admin/yesterday-summary` - Returns detailed task completion by store
+  - Table structure:
+    - Rows: Store names (with store ID)
+    - Columns: All task templates + Mobile Audit column
+    - Clock icon on time-bound task headers
+  - Green tick logic:
+    - Time-bound tasks: Green tick if completed within deadline AND approved by retail head
+    - Other tasks: Green tick if approved by retail head
+    - Mobile Audit: Green tick if all 3 phones verified by AI OR manually approved by retail head
+  - Status indicators:
+    - Green checkmark: Completed & Approved
+    - Red X: Submitted but not approved/on-time
+    - Empty circle: Not submitted
+  - Stats display: Tasks Completed, Audits Verified, Overall completion %
+  - Legend explaining all status indicators
+- **Files Modified**:
+  - `/app/backend/routes/admin.py` - Added `get_yesterday_summary` endpoint
+  - `/app/frontend/src/components/admin/AdminAnalytics.js` - Added Yesterday's Task Summary table
+- **Status**: IMPLEMENTED and tested (100% pass rate - 13/13 backend tests passed)
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
