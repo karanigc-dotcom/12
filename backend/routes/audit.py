@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone
+from typing import Optional
 import io
 import uuid
 import random
@@ -10,6 +11,7 @@ import traceback
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
+from pydantic import BaseModel
 
 from core.security import User, get_current_user
 from core.database import db
