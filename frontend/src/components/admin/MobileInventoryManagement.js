@@ -267,7 +267,7 @@ const MobileInventoryManagement = () => {
 
       {/* Stats Cards */}
       {stats && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Today's Inventory</CardDescription>
@@ -304,81 +304,234 @@ const MobileInventoryManagement = () => {
               <p className="text-xs text-muted-foreground">Audits pending</p>
             </CardContent>
           </Card>
+          <Card className="border-red-200 bg-red-50/50">
+            <CardHeader className="pb-2">
+              <CardDescription className="text-red-600">Unresolved Failed</CardDescription>
+              <CardTitle className="text-3xl text-red-600">{failedAudits.stats?.totalUnresolved || 0}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-red-500">Needs retail head action</p>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* Audit Results Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Today's Audit Status</CardTitle>
-          <CardDescription>Mobile audit completion by store</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {auditResults.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <Package className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>No audit tasks for today</p>
-              <p className="text-sm">Upload a stock sheet to generate audit tasks</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-3 px-4">Store</th>
-                    <th className="text-left py-3 px-4">Assigned Mobiles</th>
-                    <th className="text-left py-3 px-4">Verification</th>
-                    <th className="text-left py-3 px-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditResults.map((task) => (
-                    <tr key={task.id} className="border-b hover:bg-muted/50">
-                      <td className="py-3 px-4">
-                        <div className="font-medium">{task.storeName}</div>
-                        <div className="text-xs text-muted-foreground">{task.storeId}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
-                          {task.assignedMobiles.map((mobile, idx) => {
-                            const submission = task.submittedImages?.find(s => s.mobileId === mobile.id);
-                            return (
-                              <div key={idx} className="text-xs flex items-center gap-2">
-                                <span className="font-medium">{mobile.modelName}</span>
-                                <span className="text-muted-foreground">SN: {mobile.serialNumber}</span>
-                                {submission && getVerificationBadge(submission.verification)}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
-                          {task.submittedImages?.map((sub, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              {sub.verification?.status === 'verified' ? (
-                                <CheckCircle className="w-4 h-4 text-green-600" />
-                              ) : sub.verification?.status === 'failed' ? (
-                                <XCircle className="w-4 h-4 text-red-600" />
-                              ) : (
-                                <AlertCircle className="w-4 h-4 text-yellow-600" />
-                              )}
-                              <span className="text-xs">{sub.verification?.confidence || 0}%</span>
-                            </div>
-                          )) || <span className="text-xs text-muted-foreground">No submissions</span>}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        {getStatusBadge(task.status)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      {/* Tab Navigation */}
+      <div className="flex space-x-1 border-b">
+        <button
+          onClick={() => setActiveTab('today')}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === 'today'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+          data-testid="tab-today-audits"
+        >
+          Today's Audits
+        </button>
+        <button
+          onClick={() => setActiveTab('failed')}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+            activeTab === 'failed'
+              ? 'border-red-600 text-red-600'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+          data-testid="tab-failed-audits"
+        >
+          <AlertTriangle className="w-4 h-4" />
+          Unresolved Failed Audits
+          {failedAudits.stats?.totalUnresolved > 0 && (
+            <span className="px-2 py-0.5 text-xs rounded-full bg-red-100 text-red-700">
+              {failedAudits.stats.totalUnresolved}
+            </span>
           )}
-        </CardContent>
-      </Card>
+        </button>
+      </div>
+
+      {/* Today's Audit Results Table */}
+      {activeTab === 'today' && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Today's Audit Status</CardTitle>
+            <CardDescription>Mobile audit completion by store</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {auditResults.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <Package className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                <p>No audit tasks for today</p>
+                <p className="text-sm">Upload a stock sheet to generate audit tasks</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="text-left py-3 px-4">Store</th>
+                      <th className="text-left py-3 px-4">Assigned Mobiles</th>
+                      <th className="text-left py-3 px-4">Verification</th>
+                      <th className="text-left py-3 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditResults.map((task) => (
+                      <tr key={task.id} className="border-b hover:bg-muted/50">
+                        <td className="py-3 px-4">
+                          <div className="font-medium">{task.storeName}</div>
+                          <div className="text-xs text-muted-foreground">{task.storeId}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="space-y-1">
+                            {task.assignedMobiles.map((mobile, idx) => {
+                              const submission = task.submittedImages?.find(s => s.mobileId === mobile.id);
+                              return (
+                                <div key={idx} className="text-xs flex items-center gap-2">
+                                  <span className="font-medium">{mobile.modelName}</span>
+                                  <span className="text-muted-foreground">SN: {mobile.serialNumber}</span>
+                                  {submission && getVerificationBadge(submission.verification)}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="space-y-1">
+                            {task.submittedImages?.map((sub, idx) => (
+                              <div key={idx} className="flex items-center gap-2">
+                                {sub.verification?.status === 'verified' ? (
+                                  <CheckCircle className="w-4 h-4 text-green-600" />
+                                ) : sub.verification?.status === 'failed' ? (
+                                  <XCircle className="w-4 h-4 text-red-600" />
+                                ) : (
+                                  <AlertCircle className="w-4 h-4 text-yellow-600" />
+                                )}
+                                <span className="text-xs">{sub.verification?.confidence || 0}%</span>
+                              </div>
+                            )) || <span className="text-xs text-muted-foreground">No submissions</span>}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {getStatusBadge(task.status)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Unresolved Failed Audits Table */}
+      {activeTab === 'failed' && (
+        <Card className="border-red-200">
+          <CardHeader>
+            <div className="flex justify-between items-start">
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2 text-red-700">
+                  <AlertTriangle className="w-5 h-5" />
+                  Unresolved Failed Audits
+                </CardTitle>
+                <CardDescription>
+                  Mobile audits that failed AI verification and haven't been resolved by retail heads.
+                  {failedAudits.stats?.uniqueStores > 0 && (
+                    <span className="ml-2 text-red-600">
+                      ({failedAudits.stats.uniqueStores} store{failedAudits.stats.uniqueStores > 1 ? 's' : ''} affected)
+                    </span>
+                  )}
+                </CardDescription>
+              </div>
+              {failedAudits.failedAudits?.length > 0 && (
+                <Button variant="outline" size="sm" onClick={handleExportFailedAudits} data-testid="export-failed-audits">
+                  <FileDown className="w-4 h-4 mr-2" />
+                  Export to Excel
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {failedAudits.failedAudits?.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <CheckCircle className="w-12 h-12 mx-auto mb-3 text-green-500 opacity-70" />
+                <p className="text-green-700 font-medium">All clear!</p>
+                <p className="text-sm">No unresolved failed audits at this time</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-red-50">
+                      <th className="text-left py-3 px-4">Date</th>
+                      <th className="text-left py-3 px-4">Store</th>
+                      <th className="text-left py-3 px-4">Expected IMEI</th>
+                      <th className="text-left py-3 px-4">Found IMEIs</th>
+                      <th className="text-left py-3 px-4">Retail Head</th>
+                      <th className="text-left py-3 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {failedAudits.failedAudits.map((audit) => (
+                      <tr key={audit.id} className="border-b hover:bg-red-50/50">
+                        <td className="py-3 px-4">
+                          <div className="font-medium">{formatDate(audit.auditDate)}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {formatDate(audit.createdAt)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium">{audit.storeName}</div>
+                          <div className="text-xs text-muted-foreground">{audit.storeCode}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-mono text-xs bg-gray-100 px-2 py-1 rounded">
+                            {audit.expectedSerial}
+                          </div>
+                          {audit.modelName && (
+                            <div className="text-xs text-muted-foreground mt-1">{audit.modelName}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {audit.foundSerials?.length > 0 ? (
+                            <div className="space-y-1">
+                              {audit.foundSerials.slice(0, 3).map((serial, idx) => (
+                                <div key={idx} className="font-mono text-xs bg-yellow-50 px-2 py-0.5 rounded">
+                                  {serial}
+                                </div>
+                              ))}
+                              {audit.foundSerials.length > 3 && (
+                                <div className="text-xs text-muted-foreground">
+                                  +{audit.foundSerials.length - 3} more
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-red-500">None found</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-sm">{audit.retailHeadName}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {audit.status === 'pending' ? (
+                            <span className="px-2 py-1 text-xs rounded-full bg-red-100 text-red-700">
+                              Awaiting Resolution
+                            </span>
+                          ) : (
+                            <span className="px-2 py-1 text-xs rounded-full bg-yellow-100 text-yellow-700">
+                              Review Pending
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 };
