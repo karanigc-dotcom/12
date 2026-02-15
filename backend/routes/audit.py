@@ -662,8 +662,6 @@ async def get_manager_pending_resolutions(current_user: User = Depends(get_curre
     }
 
 
-from pydantic import BaseModel
-
 class ResolutionSubmission(BaseModel):
     """Model for resolution submission request body."""
     resolution_id: str
