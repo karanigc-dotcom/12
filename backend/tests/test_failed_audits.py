@@ -18,7 +18,7 @@ class TestFailedAuditsEndpoints:
             "password": "admin123"
         })
         assert response.status_code == 200, f"Login failed: {response.text}"
-        return response.json().get("access_token")
+        return response.json().get("token")
     
     @pytest.fixture(scope="class")
     def auth_headers(self, auth_token):
@@ -104,7 +104,7 @@ class TestFailedAuditsEndpoints:
         if manager_response.status_code != 200:
             pytest.skip("Manager user not available for testing")
         
-        manager_token = manager_response.json().get("access_token")
+        manager_token = manager_response.json().get("token")
         manager_headers = {"Authorization": f"Bearer {manager_token}"}
         
         response = requests.get(f"{BASE_URL}/api/admin/failed-audits", headers=manager_headers)
@@ -151,7 +151,7 @@ class TestFailedAuditsDataIntegrity:
             "email": "admin@retailflow.com",
             "password": "admin123"
         })
-        return response.json().get("access_token")
+        return response.json().get("token")
     
     @pytest.fixture(scope="class")
     def auth_headers(self, auth_token):
