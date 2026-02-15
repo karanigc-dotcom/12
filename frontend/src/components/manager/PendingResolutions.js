@@ -97,14 +97,12 @@ const PendingResolutions = () => {
         console.warn('Could not get location:', geoError);
       }
 
-      const response = await axios.post(`${API}/manager/submit-resolution`, null, {
-        params: {
-          resolution_id: selectedResolution.id,
-          image_url: capturedImage,
-          note: note || null,
-          latitude,
-          longitude
-        }
+      const response = await axios.post(`${API}/manager/submit-resolution`, {
+        resolution_id: selectedResolution.id,
+        image_url: capturedImage,
+        note: note || null,
+        latitude,
+        longitude
       });
 
       if (response.data.autoVerified) {
