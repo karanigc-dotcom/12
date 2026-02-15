@@ -249,11 +249,21 @@ class TestDirectApprovalValidation:
     
     def test_invalid_action_returns_400(self, head_headers):
         """Test that invalid action parameter returns 400 error"""
+        # First get a valid pending resolution ID
+        response = requests.get(f"{BASE_URL}/api/head/failed-audits", headers=head_headers)
+        data = response.json()
+        pending_audits = [a for a in data.get('failedAudits', []) if a.get('status') == 'pending']
+        
+        if len(pending_audits) == 0:
+            pytest.skip("No pending audits to test invalid action")
+        
+        valid_resolution_id = pending_audits[0]['id']
+        
         response = requests.post(
             f"{BASE_URL}/api/head/failed-audits/review",
             headers=head_headers,
             params={
-                "resolution_id": "any-id",
+                "resolution_id": valid_resolution_id,
                 "action": "invalid_action"
             }
         )
