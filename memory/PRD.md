@@ -208,6 +208,29 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - Keyboard shortcuts: A=approve, R=reject, S=skip, Arrow keys=navigate
   - Completion toast and dashboard refresh
 
+### Failed Audit Resolution System (P0 - IMPLEMENTED)
+- **Purpose**: Track and resolve failed mobile audit verifications
+- **Workflow**:
+  1. When AI verification fails, a resolution request is auto-created
+  2. Resolution persists until manually approved by Retail Head (survives new day audits)
+  3. Store Manager can submit corrected photo
+  4. Retail Head reviews and approves/rejects/requests resubmit
+- **Backend Endpoints**:
+  - `GET /api/head/failed-audits` - List all pending resolutions
+  - `GET /api/head/failed-audits/stats` - Get resolution statistics
+  - `POST /api/head/failed-audits/review` - Approve/reject/request resubmit
+  - `GET /api/manager/pending-resolutions` - Manager's pending resolutions
+  - `POST /api/manager/submit-resolution` - Submit corrected photo
+- **Frontend Components**:
+  - `/app/frontend/src/components/head/FailedAuditResolutions.js` - Retail Head view
+  - `/app/frontend/src/components/manager/PendingResolutions.js` - Manager view
+- **Database Collection**: `failed_audit_resolutions`
+
+### Mobile-Optimized Retail Head Dashboard (P1 - IMPLEMENTED)
+- On mobile (<768px): Shows Quick Review CTA card only, hides individual submission cards
+- Faster performance on mobile due to reduced DOM elements
+- Mobile navigation bar with tabs for Submissions, Mobile Audit, Failed Audits, Analytics
+
 ## Production Database Fix (Feb 14, 2026)
 - **Issue**: Production database timeout errors (customer-apps-shard-00-01.argyg3.mongodb.net)
 - **Resolution**: Emergent Support fixed MongoDB Atlas connectivity/whitelisting
