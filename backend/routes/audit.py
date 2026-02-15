@@ -478,3 +478,220 @@ async def get_head_mobile_audit_results(date: str = None, current_user: User = D
         task['storeName'] = store.get('name', 'Unknown') if store else 'Unknown'
     
     return audit_tasks
+
+
+
+# ==================== FAILED AUDIT RESOLUTIONS ====================
+
+@router.get('/head/failed-audits')
+async def get_head_failed_audits(current_user: User = Depends(get_current_user)):
+    """Get all pending failed audit resolutions for retail head's assigned stores.
+    These persist until resolved, regardless of date."""
+    require_head(current_user)
+    
+    # Get all unresolved failed audits for this retail head's stores
+    query = {
+        'storeId': {'$in': current_user.assignedStores or []},
+        'status': {'$in': ['pending', 'resolution_submitted']}  # Not yet approved
+    }
+    
+    failed_audits = await db.failed_audit_resolutions.find(query, {'_id': 0}).sort('createdAt', -1).to_list(500)
+    
+    return {
+        'failedAudits': failed_audits,
+        'totalPending': len([a for a in failed_audits if a.get('status') == 'pending']),
+        'totalAwaitingReview': len([a for a in failed_audits if a.get('status') == 'resolution_submitted'])
+    }
+
+
+@router.get('/head/failed-audits/stats')
+async def get_head_failed_audit_stats(current_user: User = Depends(get_current_user)):
+    """Get statistics for failed audits across all assigned stores."""
+    require_head(current_user)
+    
+    store_ids = current_user.assignedStores or []
+    
+    # Count by status
+    pending_count = await db.failed_audit_resolutions.count_documents({
+        'storeId': {'$in': store_ids},
+        'status': 'pending'
+    })
+    
+    awaiting_review = await db.failed_audit_resolutions.count_documents({
+        'storeId': {'$in': store_ids},
+        'status': 'resolution_submitted'
+    })
+    
+    resolved_count = await db.failed_audit_resolutions.count_documents({
+        'storeId': {'$in': store_ids},
+        'status': 'approved'
+    })
+    
+    # Get stores with pending issues
+    pipeline = [
+        {'$match': {'storeId': {'$in': store_ids}, 'status': {'$in': ['pending', 'resolution_submitted']}}},
+        {'$group': {'_id': '$storeId', 'count': {'$sum': 1}}},
+        {'$sort': {'count': -1}}
+    ]
+    stores_with_issues = await db.failed_audit_resolutions.aggregate(pipeline).to_list(100)
+    
+    return {
+        'pending': pending_count,
+        'awaitingReview': awaiting_review,
+        'resolved': resolved_count,
+        'totalUnresolved': pending_count + awaiting_review,
+        'storesWithIssues': len(stores_with_issues)
+    }
+
+
+@router.post('/head/failed-audits/review')
+async def review_failed_audit(
+    resolution_id: str,
+    action: str,  # approve, reject, request_resubmit
+    note: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    """Retail Head reviews a failed audit resolution."""
+    require_head(current_user)
+    
+    # Find the resolution
+    resolution = await db.failed_audit_resolutions.find_one(
+        {'id': resolution_id},
+        {'_id': 0}
+    )
+    
+    if not resolution:
+        raise HTTPException(status_code=404, detail='Resolution not found')
+    
+    # Verify store is assigned to this head
+    if resolution.get('storeId') not in (current_user.assignedStores or []):
+        raise HTTPException(status_code=403, detail='Not authorized to review this resolution')
+    
+    # Validate action
+    if action not in ['approve', 'reject', 'request_resubmit']:
+        raise HTTPException(status_code=400, detail='Invalid action. Must be: approve, reject, or request_resubmit')
+    
+    # Update based on action
+    update_data = {
+        'reviewedBy': current_user.id,
+        'reviewedAt': datetime.now(timezone.utc).isoformat(),
+        'reviewNote': note,
+        'updatedAt': datetime.now(timezone.utc).isoformat()
+    }
+    
+    if action == 'approve':
+        update_data['status'] = 'approved'
+        
+        # Also update the original audit task submission status
+        await db.mobile_audit_tasks.update_one(
+            {
+                'storeId': resolution.get('storeId'),
+                'date': resolution.get('auditDate'),
+                'submittedImages.mobileId': resolution.get('mobileId')
+            },
+            {
+                '$set': {
+                    'submittedImages.$.verification.status': 'verified',
+                    'submittedImages.$.verification.manuallyApproved': True,
+                    'submittedImages.$.verification.approvedBy': current_user.id,
+                    'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat()
+                }
+            }
+        )
+    elif action == 'reject':
+        update_data['status'] = 'rejected'
+    else:  # request_resubmit
+        update_data['status'] = 'pending'
+        update_data['resolutionImageUrl'] = None
+        update_data['resolutionSubmittedAt'] = None
+    
+    await db.failed_audit_resolutions.update_one(
+        {'id': resolution_id},
+        {'$set': update_data}
+    )
+    
+    return {
+        'success': True,
+        'message': f'Resolution {action}d successfully',
+        'newStatus': update_data.get('status', 'updated')
+    }
+
+
+@router.get('/manager/pending-resolutions')
+async def get_manager_pending_resolutions(current_user: User = Depends(get_current_user)):
+    """Get pending failed audit resolutions for the manager's store."""
+    require_manager(current_user)
+    
+    # Get pending resolutions for this manager's store
+    resolutions = await db.failed_audit_resolutions.find(
+        {
+            'storeId': current_user.storeId,
+            'status': {'$in': ['pending', 'rejected']}  # Pending or rejected (needs resubmit)
+        },
+        {'_id': 0}
+    ).sort('createdAt', -1).to_list(100)
+    
+    return {
+        'resolutions': resolutions,
+        'count': len(resolutions)
+    }
+
+
+@router.post('/manager/submit-resolution')
+async def submit_resolution(
+    resolution_id: str,
+    image_url: str,
+    note: str = None,
+    latitude: float = None,
+    longitude: float = None,
+    current_user: User = Depends(get_current_user)
+):
+    """Manager submits a new photo for failed audit resolution."""
+    require_manager(current_user)
+    
+    # Find the resolution
+    resolution = await db.failed_audit_resolutions.find_one(
+        {'id': resolution_id},
+        {'_id': 0}
+    )
+    
+    if not resolution:
+        raise HTTPException(status_code=404, detail='Resolution not found')
+    
+    # Verify it belongs to manager's store
+    if resolution.get('storeId') != current_user.storeId:
+        raise HTTPException(status_code=403, detail='Not authorized to submit for this resolution')
+    
+    # Verify status allows submission
+    if resolution.get('status') not in ['pending', 'rejected']:
+        raise HTTPException(status_code=400, detail='Resolution is not in a state that allows submission')
+    
+    # Run AI verification on the new image
+    expected_serial = resolution.get('expectedSerial', '')
+    verification_result = await verify_serial_number_in_image(image_url, expected_serial)
+    
+    # Update the resolution
+    update_data = {
+        'resolutionImageUrl': image_url,
+        'resolutionSubmittedAt': datetime.now(timezone.utc).isoformat(),
+        'resolutionNote': note,
+        'resolutionVerification': verification_result,
+        'status': 'resolution_submitted',
+        'updatedAt': datetime.now(timezone.utc).isoformat()
+    }
+    
+    # If AI verification passes, auto-mark for easy approval
+    if verification_result.get('status') == 'verified':
+        update_data['aiVerifiedOnResubmit'] = True
+    
+    await db.failed_audit_resolutions.update_one(
+        {'id': resolution_id},
+        {'$set': update_data}
+    )
+    
+    return {
+        'success': True,
+        'message': 'Resolution photo submitted successfully',
+        'verification': verification_result,
+        'autoVerified': verification_result.get('status') == 'verified'
+    }
