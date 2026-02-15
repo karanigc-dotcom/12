@@ -129,6 +129,37 @@ const MobileInventoryManagement = () => {
     }
   };
 
+  const handleExportFailedAudits = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/failed-audits/export`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Unresolved_Failed_Audits_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('Failed audits report downloaded');
+    } catch (error) {
+      toast.error('Failed to export report');
+    }
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return 'N/A';
+    try {
+      return new Date(dateStr).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+      });
+    } catch {
+      return dateStr;
+    }
+  };
+
   if (loading) {
     return <div className="text-center py-8">Loading...</div>;
   }
