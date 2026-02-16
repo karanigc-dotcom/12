@@ -1,13 +1,16 @@
 """Admin routes - user, task, store management and analytics."""
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from fastapi.responses import StreamingResponse
-from typing import List
+from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 import io
 import uuid
+import logging
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
+
+logger = logging.getLogger(__name__)
 
 from core.security import User, hash_password, get_current_user
 from models.user import UserCreate
