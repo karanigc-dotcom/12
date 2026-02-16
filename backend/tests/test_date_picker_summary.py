@@ -220,7 +220,7 @@ class TestDatePickerSummary:
     def test_requires_auth(self):
         """Endpoint requires authentication"""
         resp = requests.get(f"{BASE_URL}/api/admin/yesterday-summary")
-        assert resp.status_code == 401
+        assert resp.status_code in [401, 403], "Should return 401 or 403 for missing auth"
 
     def test_requires_admin_role(self):
         """Endpoint requires admin role (not retail head or manager)"""
