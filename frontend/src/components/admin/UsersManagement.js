@@ -302,7 +302,7 @@ const UsersManagement = () => {
                       </div>
                     </div>
                   </CardHeader>
-                  {(user.storeName || user.assignedStores?.length > 0) && (
+                  {(user.storeName || user.assignedStores?.length > 0 || user.assignedRetailHeads?.length > 0) && (
                     <CardContent>
                       {user.storeName && (
                         <p className="text-sm text-muted-foreground">
@@ -312,6 +312,11 @@ const UsersManagement = () => {
                       {user.assignedStores?.length > 0 && (
                         <p className="text-sm text-muted-foreground">
                           Assigned Stores: {user.assignedStores.length}
+                        </p>
+                      )}
+                      {user.assignedRetailHeads?.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          Retail Heads: {user.assignedRetailHeads.length}
                         </p>
                       )}
                     </CardContent>
