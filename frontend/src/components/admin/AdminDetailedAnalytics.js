@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const AdminDetailedAnalytics = () => {
+const AdminDetailedAnalytics = ({ apiPrefix }) => {
+  const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [period, setPeriod] = useState('monthly');
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -31,7 +32,7 @@ const AdminDetailedAnalytics = () => {
 
   const fetchStores = async () => {
     try {
-      const response = await axios.get(`${API}/admin/stores`);
+      const response = await axios.get(`${base}/stores`);
       setStores(response.data);
     } catch (error) {
       console.error('Failed to fetch stores:', error);
@@ -41,7 +42,7 @@ const AdminDetailedAnalytics = () => {
   const fetchDetailedAnalytics = async () => {
     setLoading(true);
     try {
-      const response = await axios.get(`${API}/admin/detailed-analytics?period=${period}`);
+      const response = await axios.get(`${base}/detailed-analytics?period=${period}`);
       setAnalytics(response.data);
     } catch (error) {
       console.error('Failed to fetch analytics:', error);
@@ -54,7 +55,7 @@ const AdminDetailedAnalytics = () => {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const response = await axios.get(`${API}/admin/export-report?period=${period}`, {
+      const response = await axios.get(`${base}/export-report?period=${period}`, {
         responseType: 'blob',
       });
       
