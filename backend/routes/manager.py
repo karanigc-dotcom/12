@@ -70,7 +70,20 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             logger.warning(f"Task not found: {submission_data.taskTemplateId}")
             raise HTTPException(status_code=404, detail='Task not found')
         logger.info(f"Found task: {task.get('title')}")
-        
+
+        # Start time enforcement
+        if task.get('hasStartTime') and task.get('startTime'):
+            now = datetime.now(timezone.utc)
+            try:
+                sh, sm = map(int, task['startTime'].split(':'))
+                if (now.hour < sh) or (now.hour == sh and now.minute < sm):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"This task cannot be submitted before {task['startTime']}. Please try again later."
+                    )
+            except ValueError:
+                pass  # If time format is invalid, skip check
+
         store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
         if not store:
             logger.warning(f"Store not found: {current_user.storeId}")
