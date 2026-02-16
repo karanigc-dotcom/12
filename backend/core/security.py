@@ -23,6 +23,7 @@ class User(BaseModel):
     storeId: Optional[str] = None
     storeName: Optional[str] = None
     assignedStores: Optional[List[str]] = []
+    assignedRetailHeads: Optional[List[str]] = []
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
