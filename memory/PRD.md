@@ -331,6 +331,29 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/manager/PendingResolutions.js` - Updated axios call to send JSON body
 - **Status**: FIXED and tested (100% pass rate - 14/14 backend tests passed)
 
+### Power User Role (P0 - IMPLEMENTED)
+- **User Request**: New role "Power User" with admin-like visibility but restricted access. No Users/Tasks/Stores tabs, no bulk audit upload. Admin assigns retail heads to power user; power user sees data from stores under those heads. One retail head can be assigned to multiple power users.
+- **Implementation**:
+  - New `power_user` role with `assignedRetailHeads` field on User model
+  - New backend routes file `/api/power/*` with filtered endpoints: analytics, yesterday-summary, detailed-analytics, all-submissions, failed-audits (with review), mobile-audit-results, stores, users
+  - Power user dashboard mirrors admin but only shows: Overview, Analytics, Submissions, Mobile Audit
+  - Admin user creation dialog: "Power User" role + retail head multi-select checkboxes
+  - All data automatically filtered by stores under assigned retail heads
+- **Files Created/Modified**:
+  - `/app/backend/routes/power.py` - New power user API routes
+  - `/app/backend/core/security.py` - Added assignedRetailHeads to User model
+  - `/app/backend/models/user.py` - Added assignedRetailHeads to UserCreate
+  - `/app/backend/server.py` - Registered power router
+  - `/app/frontend/src/pages/PowerUserDashboard.js` - New power user dashboard
+  - `/app/frontend/src/components/power/PowerMobileAudit.js` - Mobile audit without upload
+  - `/app/frontend/src/components/admin/UsersManagement.js` - Power user role + retail head assignment
+  - `/app/frontend/src/App.js` - Added /power/* route
+  - `/app/frontend/src/components/admin/AdminAnalytics.js` - Added apiPrefix prop
+  - `/app/frontend/src/components/admin/AdminDetailedAnalytics.js` - Added apiPrefix prop
+  - `/app/frontend/src/components/admin/AdminSubmissions.js` - Added apiPrefix prop
+- **Test Credentials**: power@retailflow.com / power123
+- **Status**: IMPLEMENTED and tested (100% pass rate - 22/22 backend, all frontend verified)
+
 ## Updates (Feb 16, 2026)
 
 ### Task Start Time Option (P0 - IMPLEMENTED)
