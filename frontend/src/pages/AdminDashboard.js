@@ -5,7 +5,7 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { Users, ClipboardList, Store, LogOut, BarChart3, Plus, TrendingUp, Image, Smartphone } from 'lucide-react';
+import { Users, ClipboardList, Store, LogOut, BarChart3, Plus, TrendingUp, Image, Smartphone, MapPin } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
 import StoresManagement from '@/components/admin/StoresManagement';
@@ -13,6 +13,7 @@ import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
 import MobileInventoryManagement from '@/components/admin/MobileInventoryManagement';
+import AttendanceReport from '@/components/admin/AttendanceReport';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -48,6 +49,7 @@ const AdminDashboard = () => {
     { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
     { path: '/admin/stores', label: 'Stores', icon: Store },
     { path: '/admin/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
+    { path: '/admin/attendance', label: 'Attendance', icon: MapPin },
   ];
 
   return (
@@ -101,6 +103,7 @@ const AdminDashboard = () => {
           <Route path="/tasks" element={<TasksManagement />} />
           <Route path="/stores" element={<StoresManagement />} />
           <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
+          <Route path="/attendance" element={<AttendanceReport />} />
         </Routes>
       </main>
     </div>
