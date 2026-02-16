@@ -94,6 +94,8 @@ const TasksManagement = () => {
       maxImages: 3,
       hasDeadline: false,
       deadlineTime: '',
+      hasStartTime: false,
+      startTime: '',
     });
     setEditMode(false);
     setCurrentTask(null);
