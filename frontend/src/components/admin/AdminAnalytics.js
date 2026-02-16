@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Store, ClipboardList, FileCheck, CheckCircle, XCircle, Clock, Smartphone, Calendar } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Users, Store, ClipboardList, FileCheck, CheckCircle, XCircle, Clock, Smartphone, Calendar, Filter } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -9,9 +10,12 @@ const API = `${BACKEND_URL}/api`;
 const AdminAnalytics = ({ stats }) => {
   const [yesterdaySummary, setYesterdaySummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [retailHeads, setRetailHeads] = useState([]);
+  const [selectedRetailHead, setSelectedRetailHead] = useState('all');
 
   useEffect(() => {
     fetchYesterdaySummary();
+    fetchRetailHeads();
   }, []);
 
   const fetchYesterdaySummary = async () => {
@@ -25,6 +29,49 @@ const AdminAnalytics = ({ stats }) => {
       setLoadingSummary(false);
     }
   };
+
+  const fetchRetailHeads = async () => {
+    try {
+      const response = await axios.get(`${API}/admin/users`);
+      const heads = response.data.filter(user => user.role === 'head');
+      setRetailHeads(heads);
+    } catch (error) {
+      console.error('Failed to fetch retail heads:', error);
+    }
+  };
+
+  // Filter stores based on selected retail head
+  const filteredStores = useMemo(() => {
+    if (!yesterdaySummary?.stores) return [];
+    if (selectedRetailHead === 'all') return yesterdaySummary.stores;
+    
+    return yesterdaySummary.stores.filter(store => {
+      // Match by retail head ID or email
+      return store.retailHeadId === selectedRetailHead || 
+             store.retailHeadEmail === selectedRetailHead;
+    });
+  }, [yesterdaySummary?.stores, selectedRetailHead]);
+
+  // Recalculate stats for filtered stores
+  const filteredStats = useMemo(() => {
+    if (!yesterdaySummary?.tasks || filteredStores.length === 0) {
+      return { completedTasks: 0, totalPossible: 0, completionRate: 0, mobileAuditCompleted: 0 };
+    }
+    
+    const totalTasks = yesterdaySummary.tasks.length;
+    const completedTasks = filteredStores.reduce(
+      (sum, store) => sum + store.tasks.filter(t => t.isGreen).length, 0
+    );
+    const totalPossible = filteredStores.length * totalTasks;
+    const mobileAuditCompleted = filteredStores.filter(s => s.mobileAudit?.isGreen).length;
+    
+    return {
+      completedTasks,
+      totalPossible,
+      completionRate: totalPossible > 0 ? Math.round((completedTasks / totalPossible) * 100) : 0,
+      mobileAuditCompleted
+    };
+  }, [filteredStores, yesterdaySummary?.tasks]);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return '';
