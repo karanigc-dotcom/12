@@ -78,6 +78,23 @@ async def power_get_retail_heads(current_user: User = Depends(get_current_user))
     return heads
 
 
+@router.get('/users')
+async def power_get_users(current_user: User = Depends(get_current_user)):
+    """Return assigned retail heads (compatible with admin/users filter)."""
+    require_power_user(current_user)
+    head_ids = current_user.assignedRetailHeads or []
+    heads = await db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'password': 0}).to_list(len(head_ids) or 1)
+    return heads
+
+
+@router.get('/stores')
+async def power_get_stores(current_user: User = Depends(get_current_user)):
+    """Return stores visible to this power user."""
+    require_power_user(current_user)
+    stores = await get_visible_stores(current_user)
+    return stores
+
+
 # ==================== YESTERDAY / DATE SUMMARY ====================
 
 @router.get('/yesterday-summary')
