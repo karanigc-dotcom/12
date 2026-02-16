@@ -167,17 +167,56 @@ const UsersManagement = () => {
               </div>
               <div>
                 <Label>Role</Label>
-                <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
+                <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value, assignedRetailHeads: [] })}>
                   <SelectTrigger data-testid="user-role-select">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="admin">Admin</SelectItem>
+                    <SelectItem value="power_user">Power User</SelectItem>
                     <SelectItem value="manager">Store Manager</SelectItem>
                     <SelectItem value="head">Retail Head</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+              {formData.role === 'power_user' && (
+                <div>
+                  <Label>Assign Retail Heads</Label>
+                  <p className="text-xs text-muted-foreground mb-2">Select one or more retail heads. The power user will see data from all stores under these heads.</p>
+                  <div className="border rounded-md p-3 space-y-2 max-h-48 overflow-y-auto" data-testid="retail-head-checklist">
+                    {users.filter(u => u.role === 'head').map((head) => {
+                      const isChecked = (formData.assignedRetailHeads || []).includes(head.id);
+                      return (
+                        <label key={head.id} className="flex items-center gap-2 cursor-pointer hover:bg-muted/50 px-2 py-1 rounded">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const current = formData.assignedRetailHeads || [];
+                              const updated = isChecked
+                                ? current.filter(id => id !== head.id)
+                                : [...current, head.id];
+                              setFormData({ ...formData, assignedRetailHeads: updated });
+                            }}
+                            className="rounded border-gray-300"
+                            data-testid={`assign-head-${head.id}`}
+                          />
+                          <span className="text-sm">{head.email}</span>
+                          {head.assignedStores?.length > 0 && (
+                            <span className="text-xs text-muted-foreground ml-auto">{head.assignedStores.length} stores</span>
+                          )}
+                        </label>
+                      );
+                    })}
+                    {users.filter(u => u.role === 'head').length === 0 && (
+                      <p className="text-sm text-muted-foreground text-center py-2">No retail heads found</p>
+                    )}
+                  </div>
+                  {formData.assignedRetailHeads?.length > 0 && (
+                    <p className="text-xs text-green-600 mt-1">{formData.assignedRetailHeads.length} retail head(s) selected</p>
+                  )}
+                </div>
+              )}
               {formData.role === 'manager' && (
                 <div>
                   <Label>Assign Store</Label>
