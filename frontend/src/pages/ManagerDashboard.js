@@ -237,6 +237,14 @@ const ManagerDashboard = () => {
           <TabsContent value="today" className="space-y-4 mt-6">
             {(todayStatus?.tasks || tasks).map((task) => {
               const isCompleted = task.isCompleted || false;
+              const now = new Date();
+              let beforeStartTime = false;
+              if (task.hasStartTime && task.startTime) {
+                const [sh, sm] = task.startTime.split(':').map(Number);
+                const nowH = now.getUTCHours();
+                const nowM = now.getUTCMinutes();
+                beforeStartTime = (nowH < sh) || (nowH === sh && nowM < sm);
+              }
               return (
                 <Card
                   key={task.id}
@@ -262,6 +270,12 @@ const ManagerDashboard = () => {
                           <span>Max {task.maxImages} photos</span>
                         </div>
                       )}
+                      {task.hasStartTime && task.startTime && (
+                        <div className={`flex items-center space-x-1 ${beforeStartTime ? 'text-orange-600 font-medium' : ''}`}>
+                          <TimerOff className="w-4 h-4" />
+                          <span>Opens: {task.startTime}</span>
+                        </div>
+                      )}
                       {task.hasDeadline && (
                         <div className="flex items-center space-x-1">
                           <Clock className="w-4 h-4" />
@@ -279,6 +293,16 @@ const ManagerDashboard = () => {
                       >
                         <CheckCircle2 className="w-4 h-4 mr-2" />
                         SUBMITTED
+                      </Button>
+                    ) : beforeStartTime ? (
+                      <Button
+                        disabled
+                        variant="outline"
+                        className="w-full cursor-not-allowed"
+                        data-testid={`submit-task-button-${task.id}`}
+                      >
+                        <TimerOff className="w-4 h-4 mr-2" />
+                        Available at {task.startTime}
                       </Button>
                     ) : (
                       <Button
