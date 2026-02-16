@@ -478,164 +478,225 @@ async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
 
 
 @router.get('/yesterday-summary')
-async def get_yesterday_summary(current_user: User = Depends(get_current_user)):
-    """Get detailed summary of yesterday's task completion by store.
-    Shows store names in rows, tasks in columns with mobile audit column.
-    Green tick logic:
-    - Time-bound tasks: Completed within deadline AND approved by retail head
-    - Other tasks: Approved by retail head
-    - Mobile audit: All 3 phones verified by AI OR approved by retail head
+async def get_yesterday_summary(
+    date: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    """Get detailed summary of task completion by store for a given date or date range.
+    Query params:
+    - date: Single date (YYYY-MM-DD). Defaults to yesterday.
+    - start_date + end_date: Date range (YYYY-MM-DD). Overrides 'date' param.
     """
     require_admin(current_user)
-    
-    # Calculate yesterday's date
-    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
-    
-    # Get all stores
+
+    is_range = bool(start_date and end_date)
+
+    if is_range:
+        query_start = start_date
+        query_end = end_date
+    else:
+        target_date = date or (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
+        query_start = target_date
+        query_end = target_date
+
+    # Count days in range
+    start_dt = datetime.strptime(query_start, '%Y-%m-%d')
+    end_dt = datetime.strptime(query_end, '%Y-%m-%d')
+    total_days = (end_dt - start_dt).days + 1
+    # Generate list of all dates in range
+    date_list = [(start_dt + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(total_days)]
+
+    # Get all stores and tasks
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    
-    # Get all task templates
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    
-    # Get yesterday's submissions
-    submissions = await db.submissions.find(
-        {'date': yesterday},
-        {'_id': 0}
-    ).to_list(5000)
-    
-    # Get yesterday's mobile audit tasks
-    mobile_audits = await db.mobile_audit_tasks.find(
-        {'date': yesterday},
-        {'_id': 0}
-    ).to_list(500)
-    
-    # Build summary for each store
+
+    # Fetch submissions and audits for the date range
+    date_query = {'date': query_start} if not is_range else {'date': {'$gte': query_start, '$lte': query_end}}
+    submissions = await db.submissions.find(date_query, {'_id': 0}).to_list(10000)
+    mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0}).to_list(2000)
+
+    def _check_on_time(submission, task):
+        """Check if a submission was made before the task deadline."""
+        if not (task.get('hasDeadline') and task.get('deadlineTime')):
+            return True
+        try:
+            submitted_time = submission.get('submittedAt', '')
+            if isinstance(submitted_time, str):
+                if 'T' in submitted_time:
+                    submitted_dt = datetime.fromisoformat(submitted_time.replace('Z', '+00:00'))
+                else:
+                    submitted_dt = datetime.strptime(submitted_time, '%Y-%m-%d %H:%M:%S')
+            else:
+                submitted_dt = submitted_time
+            deadline_time = task.get('deadlineTime', '23:59')
+            dh, dm = map(int, deadline_time.split(':'))
+            return (submitted_dt.hour < dh) or (submitted_dt.hour == dh and submitted_dt.minute <= dm)
+        except Exception:
+            return True
+
+    def _is_green(submission, task):
+        """Return True if a submission qualifies as green for this task."""
+        if not submission:
+            return False
+        approved = submission.get('status') == 'approved'
+        if task.get('hasDeadline'):
+            return approved and _check_on_time(submission, task)
+        return approved
+
+    def _audit_verified_count(audit):
+        """Count how many images in an audit are verified/approved."""
+        if not audit:
+            return 0
+        count = 0
+        for img in audit.get('submittedImages', []):
+            v = img.get('verification', {})
+            if v.get('status') == 'verified' or v.get('manuallyApproved'):
+                count += 1
+        return count
+
+    # ─── Single-date mode (same format as before) ───
+    if not is_range:
+        store_summaries = []
+        for store in stores:
+            sid = store.get('storeId')
+            store_subs = [s for s in submissions if s.get('storeId') == sid]
+            store_audit = next((a for a in mobile_audits if a.get('storeId') == sid), None)
+
+            task_statuses = []
+            for task in tasks:
+                sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id')), None)
+                on_time = _check_on_time(sub, task) if sub else False
+                green = _is_green(sub, task)
+                task_statuses.append({
+                    'taskId': task.get('id'),
+                    'taskTitle': task.get('title', ''),
+                    'hasDeadline': task.get('hasDeadline', False),
+                    'deadlineTime': task.get('deadlineTime'),
+                    'submitted': sub is not None,
+                    'approved': sub.get('status') == 'approved' if sub else False,
+                    'onTime': on_time,
+                    'isGreen': green,
+                    'submittedAt': sub.get('submittedAt', '') if sub else '',
+                    'status': sub.get('status', 'pending') if sub else '',
+                })
+
+            vc = _audit_verified_count(store_audit)
+            mobile_audit_status = {
+                'hasAudit': store_audit is not None,
+                'totalRequired': 3,
+                'verified': vc,
+                'totalSubmitted': len(store_audit.get('submittedImages', [])) if store_audit else 0,
+                'manuallyApproved': 0,
+                'isGreen': vc >= 3,
+            }
+
+            store_summaries.append({
+                'storeId': sid,
+                'storeName': store.get('name', 'Unknown'),
+                'retailHeadId': store.get('retailHeadId', ''),
+                'retailHeadName': store.get('retailHeadName', 'Unknown'),
+                'retailHeadEmail': store.get('retailHeadEmail', ''),
+                'tasks': task_statuses,
+                'mobileAudit': mobile_audit_status,
+            })
+
+        total_green = sum(sum(1 for t in s['tasks'] if t['isGreen']) for s in store_summaries)
+        total_possible = len(stores) * len(tasks)
+        audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
+
+        return {
+            'date': query_start,
+            'dateRange': False,
+            'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
+            'stores': store_summaries,
+            'stats': {
+                'totalStores': len(stores),
+                'totalTasks': len(tasks),
+                'completedTasks': total_green,
+                'totalPossible': total_possible,
+                'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
+                'mobileAuditCompleted': audit_green,
+                'mobileAuditRate': round((audit_green / len(stores) * 100) if stores else 0, 1),
+            },
+        }
+
+    # ─── Date-range mode (aggregated across days) ───
     store_summaries = []
-    
     for store in stores:
-        store_id = store.get('storeId')
-        store_submissions = [s for s in submissions if s.get('storeId') == store_id]
-        store_audit = next((a for a in mobile_audits if a.get('storeId') == store_id), None)
-        
-        # Build task status for each task
+        sid = store.get('storeId')
+        store_subs = [s for s in submissions if s.get('storeId') == sid]
+        store_audits = [a for a in mobile_audits if a.get('storeId') == sid]
+
         task_statuses = []
         for task in tasks:
-            task_id = task.get('id')
-            submission = next((s for s in store_submissions if s.get('taskTemplateId') == task_id), None)
-            
-            status = {
-                'taskId': task_id,
+            green_days = 0
+            submitted_days = 0
+            for d in date_list:
+                sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id') and s.get('date') == d), None)
+                if sub:
+                    submitted_days += 1
+                if _is_green(sub, task):
+                    green_days += 1
+
+            task_statuses.append({
+                'taskId': task.get('id'),
                 'taskTitle': task.get('title', ''),
                 'hasDeadline': task.get('hasDeadline', False),
-                'deadlineTime': task.get('deadlineTime'),
-                'submitted': False,
-                'approved': False,
-                'onTime': False,
-                'isGreen': False  # Final status for green tick
-            }
-            
-            if submission:
-                status['submitted'] = True
-                status['submittedAt'] = submission.get('submittedAt', '')
-                status['status'] = submission.get('status', 'pending')
-                status['approved'] = submission.get('status') == 'approved'
-                
-                # Check if submitted on time (for time-bound tasks)
-                if task.get('hasDeadline') and task.get('deadlineTime'):
-                    try:
-                        submitted_time = submission.get('submittedAt', '')
-                        if isinstance(submitted_time, str):
-                            # Parse the datetime string
-                            if 'T' in submitted_time:
-                                submitted_dt = datetime.fromisoformat(submitted_time.replace('Z', '+00:00'))
-                            else:
-                                submitted_dt = datetime.strptime(submitted_time, '%Y-%m-%d %H:%M:%S')
-                        else:
-                            submitted_dt = submitted_time
-                        
-                        # Get deadline time (HH:MM format)
-                        deadline_time = task.get('deadlineTime', '23:59')
-                        deadline_hour, deadline_min = map(int, deadline_time.split(':'))
-                        
-                        # Compare times
-                        submitted_hour = submitted_dt.hour
-                        submitted_min = submitted_dt.minute
-                        
-                        if (submitted_hour < deadline_hour) or \
-                           (submitted_hour == deadline_hour and submitted_min <= deadline_min):
-                            status['onTime'] = True
-                    except Exception as e:
-                        # If we can't parse, assume on time
-                        status['onTime'] = True
-                
-                # Green tick logic
-                if task.get('hasDeadline'):
-                    # Time-bound: must be on time AND approved
-                    status['isGreen'] = status['approved'] and status['onTime']
-                else:
-                    # Non time-bound: just needs to be approved
-                    status['isGreen'] = status['approved']
-            
-            task_statuses.append(status)
-        
-        # Mobile audit status
-        mobile_audit_status = {
-            'hasAudit': store_audit is not None,
-            'totalRequired': 3,
-            'verified': 0,
-            'manuallyApproved': 0,
-            'isGreen': False
-        }
-        
-        if store_audit:
-            submitted_images = store_audit.get('submittedImages', [])
-            verified_count = 0
-            
-            for img in submitted_images:
-                verification = img.get('verification', {})
-                verification_status = verification.get('status', '')
-                
-                # Count as verified if AI verified OR manually approved
-                if verification_status == 'verified' or verification.get('manuallyApproved'):
-                    verified_count += 1
-            
-            mobile_audit_status['verified'] = verified_count
-            mobile_audit_status['totalSubmitted'] = len(submitted_images)
-            
-            # Green tick: All 3 must be verified (by AI or retail head)
-            mobile_audit_status['isGreen'] = verified_count >= 3
-        
+                'greenDays': green_days,
+                'submittedDays': submitted_days,
+                'totalDays': total_days,
+                'isGreen': green_days == total_days and total_days > 0,
+            })
+
+        audit_green_days = 0
+        audit_has_days = 0
+        for d in date_list:
+            day_audit = next((a for a in store_audits if a.get('date') == d), None)
+            if day_audit:
+                audit_has_days += 1
+                if _audit_verified_count(day_audit) >= 3:
+                    audit_green_days += 1
+
         store_summaries.append({
-            'storeId': store_id,
+            'storeId': sid,
             'storeName': store.get('name', 'Unknown'),
             'retailHeadId': store.get('retailHeadId', ''),
             'retailHeadName': store.get('retailHeadName', 'Unknown'),
             'retailHeadEmail': store.get('retailHeadEmail', ''),
             'tasks': task_statuses,
-            'mobileAudit': mobile_audit_status
+            'mobileAudit': {
+                'greenDays': audit_green_days,
+                'totalDays': total_days,
+                'auditDays': audit_has_days,
+                'isGreen': audit_green_days == total_days and total_days > 0,
+            },
         })
-    
-    # Calculate overall stats
-    total_green_tasks = sum(
-        sum(1 for t in s['tasks'] if t['isGreen']) 
-        for s in store_summaries
-    )
-    total_possible = len(stores) * len(tasks)
-    mobile_audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
-    
+
+    total_green = sum(sum(t['greenDays'] for t in s['tasks']) for s in store_summaries)
+    total_possible = len(stores) * len(tasks) * total_days
+    audit_green = sum(s['mobileAudit']['greenDays'] for s in store_summaries)
+    audit_possible = len(stores) * total_days
+
     return {
-        'date': yesterday,
+        'startDate': query_start,
+        'endDate': query_end,
+        'totalDays': total_days,
+        'dateRange': True,
         'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
         'stores': store_summaries,
         'stats': {
             'totalStores': len(stores),
             'totalTasks': len(tasks),
-            'completedTasks': total_green_tasks,
+            'totalDays': total_days,
+            'completedTasks': total_green,
             'totalPossible': total_possible,
-            'completionRate': round((total_green_tasks / total_possible * 100) if total_possible > 0 else 0, 1),
-            'mobileAuditCompleted': mobile_audit_green,
-            'mobileAuditRate': round((mobile_audit_green / len(stores) * 100) if stores else 0, 1)
-        }
+            'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
+            'mobileAuditCompleted': audit_green,
+            'mobileAuditTotal': audit_possible,
+            'mobileAuditRate': round((audit_green / audit_possible * 100) if audit_possible > 0 else 0, 1),
+        },
     }
 
 
