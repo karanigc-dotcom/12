@@ -180,6 +180,28 @@ const TasksManagement = () => {
                   />
                 </div>
               )}
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label>Has Start Time</Label>
+                  <p className="text-xs text-muted-foreground">Task cannot be submitted before this time</p>
+                </div>
+                <Switch
+                  checked={formData.hasStartTime}
+                  onCheckedChange={(checked) => setFormData({ ...formData, hasStartTime: checked, startTime: checked ? formData.startTime : '' })}
+                  data-testid="task-has-start-time-switch"
+                />
+              </div>
+              {formData.hasStartTime && (
+                <div>
+                  <Label>Start Time</Label>
+                  <Input
+                    type="time"
+                    value={formData.startTime}
+                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+                    data-testid="task-start-time-input"
+                  />
+                </div>
+              )}
               <Button onClick={handleCreate} className="w-full btn-primary" data-testid="submit-task-button">
                 {editMode ? 'Update Task' : 'Create Task'}
               </Button>
