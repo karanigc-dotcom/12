@@ -331,6 +331,23 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/manager/PendingResolutions.js` - Updated axios call to send JSON body
 - **Status**: FIXED and tested (100% pass rate - 14/14 backend tests passed)
 
+## Updates (Feb 16, 2026)
+
+### Date Picker & Date Range Filter for Task Summary Report (P0 - IMPLEMENTED)
+- **User Request**: Add a date picker to the Admin "Task Summary Report" so admins can view any date and also select a date range. Default remains yesterday.
+- **Implementation**:
+  - Modified `GET /api/admin/yesterday-summary` to accept optional `date`, `start_date`, `end_date` query params
+  - Single-date mode: Same detailed grid as before for any selected date
+  - Date-range mode: Aggregated view showing `X/Y` (green days / total days) per cell
+  - Frontend: Shadcn Calendar + Popover date pickers with mode toggle (Single Date / Date Range)
+  - Future dates disabled in calendar
+  - Retail Head filter works across both modes
+  - Legend dynamically updates for range-specific labels
+- **Files Modified**:
+  - `/app/backend/routes/admin.py` - Enhanced `get_yesterday_summary` endpoint
+  - `/app/frontend/src/components/admin/AdminAnalytics.js` - Added date pickers and range cell renderers
+- **Status**: IMPLEMENTED and tested (100% pass rate - 12/12 backend tests, all frontend features verified)
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
