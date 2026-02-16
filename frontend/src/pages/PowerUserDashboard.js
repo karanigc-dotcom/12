@@ -4,11 +4,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, BarChart3, TrendingUp, Image, Smartphone } from 'lucide-react';
+import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin } from 'lucide-react';
 import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
 import PowerMobileAudit from '@/components/power/PowerMobileAudit';
+import AttendanceReport from '@/components/admin/AttendanceReport';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -34,6 +35,7 @@ const PowerUserDashboard = () => {
     { path: '/power/analytics', label: 'Analytics', icon: TrendingUp },
     { path: '/power/submissions', label: 'Submissions', icon: Image },
     { path: '/power/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
+    { path: '/power/attendance', label: 'Attendance', icon: MapPin },
   ];
 
   return (
@@ -74,6 +76,7 @@ const PowerUserDashboard = () => {
           <Route path="/analytics" element={<PowerDetailedAnalytics />} />
           <Route path="/submissions" element={<PowerSubmissions />} />
           <Route path="/mobile-audit" element={<PowerMobileAudit />} />
+          <Route path="/attendance" element={<AttendanceReport apiPrefix="/api/power" />} />
         </Routes>
       </main>
     </div>
