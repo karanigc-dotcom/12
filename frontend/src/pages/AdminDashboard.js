@@ -59,7 +59,7 @@ const AdminDashboard = () => {
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center space-x-4 min-w-0 flex-1">
               <h1 className="text-xl font-bold text-primary whitespace-nowrap">VALUE PLUS</h1>
-              <div className="hidden md:flex space-x-1 overflow-x-auto scrollbar-hide">
+              <div className="hidden md:flex space-x-0.5 overflow-x-auto flex-1" style={{scrollbarWidth: 'none', msOverflowStyle: 'none'}}>
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
@@ -68,10 +68,10 @@ const AdminDashboard = () => {
                       <Button
                         variant={isActive ? 'secondary' : 'ghost'}
                         size="sm"
-                        className="flex items-center space-x-1 whitespace-nowrap"
+                        className="flex items-center gap-1 whitespace-nowrap px-2.5"
                         data-testid={`nav-${item.label.toLowerCase().replace(' ', '-')}`}
                       >
-                        <Icon className="w-4 h-4" />
+                        <Icon className="w-3.5 h-3.5" />
                         <span className="text-xs">{item.label}</span>
                       </Button>
                     </Link>
