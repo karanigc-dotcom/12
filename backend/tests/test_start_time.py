@@ -20,7 +20,7 @@ def admin_token():
     response = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS)
     if response.status_code != 200:
         pytest.skip("Admin login failed - skipping tests")
-    return response.json().get("access_token")
+    return response.json().get("token")
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +29,7 @@ def manager_token():
     response = requests.post(f"{BASE_URL}/api/auth/login", json=MANAGER_CREDS)
     if response.status_code != 200:
         pytest.skip("Manager login failed - skipping tests")
-    return response.json().get("access_token")
+    return response.json().get("token")
 
 
 @pytest.fixture(scope="module")
