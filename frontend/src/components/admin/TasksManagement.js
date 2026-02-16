@@ -244,6 +244,9 @@ const TasksManagement = () => {
                 {task.requiresImages && (
                   <p>• Requires {task.maxImages} images</p>
                 )}
+                {task.hasStartTime && task.startTime && (
+                  <p>• Starts at: {task.startTime}</p>
+                )}
                 {task.hasDeadline && (
                   <p>• Deadline: {task.deadlineTime}</p>
                 )}
