@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, UserPlus, Edit } from 'lucide-react';
+import { Plus, Trash2, UserPlus, Edit, Shield } from 'lucide-react';
 import BulkUploadUsers from '@/components/admin/BulkUploadUsers';
 import Pagination from '@/components/ui/pagination-custom';
 
@@ -30,6 +30,7 @@ const UsersManagement = () => {
     storeId: '',
     storeName: '',
     assignedStores: [],
+    assignedRetailHeads: [],
   });
 
   useEffect(() => {
@@ -81,6 +82,7 @@ const UsersManagement = () => {
       storeId: user.storeId || '',
       storeName: user.storeName || '',
       assignedStores: user.assignedStores || [],
+      assignedRetailHeads: user.assignedRetailHeads || [],
     });
     setEditMode(true);
     setOpen(true);
@@ -94,6 +96,7 @@ const UsersManagement = () => {
       storeId: '',
       storeName: '',
       assignedStores: [],
+      assignedRetailHeads: [],
     });
     setEditMode(false);
     setCurrentUser(null);
