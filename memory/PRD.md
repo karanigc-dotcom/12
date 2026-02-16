@@ -343,6 +343,7 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
     - Green checkmark = Present (within 700m), Red X with distance = Absent, Grey = No data
   - Date picker + Retail Head filter + Stats cards (Present/Absent/No Data counts)
   - **Note**: Background tracking when browser is closed is a web platform limitation. Pings work when app tab is open.
+  - **Push Notification Reminders**: Background job runs every 60s; 5 min after each slot, sends push notification to managers who missed that slot's ping ("Location Check Required - Your HH:MM IST location check was missed. Please open the app now.")
 - **Endpoints**:
   - `POST /api/manager/location-ping` - Manager sends GPS coordinates
   - `GET /api/manager/tracking-status` - Manager sees today's pings
