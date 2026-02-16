@@ -14,7 +14,8 @@ import { Image as ImageIcon, Filter, ZoomIn } from 'lucide-react';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const AdminSubmissions = () => {
+const AdminSubmissions = ({ apiPrefix }) => {
+  const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [submissions, setSubmissions] = useState([]);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
@@ -33,7 +34,7 @@ const AdminSubmissions = () => {
 
   const fetchStores = async () => {
     try {
-      const response = await axios.get(`${API}/admin/stores`);
+      const response = await axios.get(`${base}/stores`);
       setStores(response.data);
     } catch (error) {
       console.error('Failed to fetch stores:', error);
@@ -42,7 +43,7 @@ const AdminSubmissions = () => {
 
   const fetchSubmissions = async () => {
     try {
-      const response = await axios.get(`${API}/admin/all-submissions`);
+      const response = await axios.get(`${base}/all-submissions`);
       setSubmissions(response.data);
     } catch (error) {
       console.error('Failed to fetch submissions:', error);
