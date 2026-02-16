@@ -818,3 +818,73 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition': f'attachment; filename={filename}'}
     )
+
+
+@router.post('/failed-audits/review')
+async def admin_review_failed_audit(
+    resolution_id: str,
+    action: str,
+    note: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Admin reviews a failed audit resolution - can approve or reject directly."""
+    require_admin(current_user)
+
+    resolution = await db.failed_audit_resolutions.find_one({'id': resolution_id}, {'_id': 0})
+    if not resolution:
+        raise HTTPException(status_code=404, detail='Resolution not found')
+
+    if action not in ('approve', 'reject', 'request_resubmit'):
+        raise HTTPException(status_code=400, detail='Invalid action. Must be: approve, reject, or request_resubmit')
+
+    update_data = {
+        'reviewedBy': current_user.id,
+        'reviewedByEmail': current_user.email,
+        'reviewedAt': datetime.now(timezone.utc).isoformat(),
+        'reviewNote': note,
+        'updatedAt': datetime.now(timezone.utc).isoformat(),
+    }
+
+    current_status = resolution.get('status', '')
+
+    if action == 'approve':
+        update_data['status'] = 'approved'
+        if current_status == 'pending' and not resolution.get('resolutionImageUrl'):
+            update_data['directApprovalByAdmin'] = True
+            update_data['approvalType'] = 'direct_admin_verification'
+            logger.info(f"Admin direct approval for resolution {resolution_id}")
+        else:
+            update_data['approvalType'] = 'admin_resolution_reviewed'
+
+        # Also update the original audit task submission status
+        await db.mobile_audit_tasks.update_one(
+            {
+                'storeId': resolution.get('storeId'),
+                'date': resolution.get('auditDate'),
+                'submittedImages.mobileId': resolution.get('mobileId'),
+            },
+            {
+                '$set': {
+                    'submittedImages.$.verification.status': 'verified',
+                    'submittedImages.$.verification.manuallyApproved': True,
+                    'submittedImages.$.verification.approvedBy': current_user.id,
+                    'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat(),
+                    'submittedImages.$.verification.approvalType': update_data.get('approvalType', 'admin_manual'),
+                }
+            },
+        )
+    elif action == 'reject':
+        update_data['status'] = 'rejected'
+    else:
+        update_data['status'] = 'pending'
+        update_data['resolutionImageUrl'] = None
+        update_data['resolutionSubmittedAt'] = None
+
+    await db.failed_audit_resolutions.update_one({'id': resolution_id}, {'$set': update_data})
+
+    return {
+        'success': True,
+        'message': f'Resolution {action}d successfully by admin',
+        'newStatus': update_data.get('status', 'updated'),
+        'approvalType': update_data.get('approvalType') if action == 'approve' else None,
+    }
