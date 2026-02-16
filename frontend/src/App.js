@@ -5,6 +5,7 @@ import Login from '@/pages/Login';
 import AdminDashboard from '@/pages/AdminDashboard';
 import ManagerDashboard from '@/pages/ManagerDashboard';
 import HeadDashboard from '@/pages/HeadDashboard';
+import PowerUserDashboard from '@/pages/PowerUserDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
@@ -61,6 +62,14 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/power/*"
+        element={
+          <ProtectedRoute allowedRoles={['power_user']}>
+            <PowerUserDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/"
         element={
           user ? (
@@ -68,6 +77,8 @@ const AppRoutes = () => {
               <Navigate to="/admin" replace />
             ) : user.role === 'manager' ? (
               <Navigate to="/manager" replace />
+            ) : user.role === 'power_user' ? (
+              <Navigate to="/power" replace />
             ) : (
               <Navigate to="/head" replace />
             )
