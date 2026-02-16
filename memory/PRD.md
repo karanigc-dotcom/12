@@ -331,6 +331,29 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/manager/PendingResolutions.js` - Updated axios call to send JSON body
 - **Status**: FIXED and tested (100% pass rate - 14/14 backend tests passed)
 
+### Hourly Location Attendance Tracking (P0 - IMPLEMENTED)
+- **User Request**: Track if store managers are present at their store every hour from 10:30 AM to 9:30 PM IST, within 700m radius
+- **Implementation**:
+  - 12 hourly slots: 10:30, 11:30, 12:30, 13:30, 14:30, 15:30, 16:30, 17:30, 18:30, 19:30, 20:30, 21:30 IST
+  - Manager's app auto-pings GPS every 60 seconds; server records presence within ±10 min of each slot
+  - `location_pings` collection: one doc per manager per day with slot-level data
+  - New "Attendance" tab for Admin and Power User showing daily grid:
+    - Rows: Store managers with store name
+    - Columns: 12 hourly time slots
+    - Green checkmark = Present (within 700m), Red X with distance = Absent, Grey = No data
+  - Date picker + Retail Head filter + Stats cards (Present/Absent/No Data counts)
+  - **Note**: Background tracking when browser is closed is a web platform limitation. Pings work when app tab is open.
+- **Endpoints**:
+  - `POST /api/manager/location-ping` - Manager sends GPS coordinates
+  - `GET /api/manager/tracking-status` - Manager sees today's pings
+  - `GET /api/admin/location-report?date=` - Admin attendance grid
+  - `GET /api/power/location-report?date=` - Power user filtered grid
+- **Files Created**:
+  - `/app/backend/routes/location.py` - All location tracking endpoints
+  - `/app/frontend/src/components/admin/AttendanceReport.js` - Attendance report grid
+  - `/app/frontend/src/components/manager/LocationTracker.js` - Auto-ping component
+- **Status**: IMPLEMENTED and tested (100% pass rate - 25/25 backend, all frontend verified)
+
 ### Power User Role (P0 - IMPLEMENTED)
 - **User Request**: New role "Power User" with admin-like visibility but restricted access. No Users/Tasks/Stores tabs, no bulk audit upload. Admin assigns retail heads to power user; power user sees data from stores under those heads. One retail head can be assigned to multiple power users.
 - **Implementation**:
