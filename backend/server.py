@@ -12,7 +12,7 @@ from core.database import close_db_connection, create_indexes, check_db_health
 from services.background import start_background_tasks
 
 # Import all route modules
-from routes import auth, admin, admin_bulk, manager, head, audit, push, power
+from routes import auth, admin, admin_bulk, manager, head, audit, push, power, location
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -65,6 +65,7 @@ app.include_router(head.router, prefix="/api")
 app.include_router(audit.router, prefix="/api")
 app.include_router(push.router, prefix="/api")
 app.include_router(power.router, prefix="/api")
+app.include_router(location.router, prefix="/api")
 
 
 @app.get("/")
