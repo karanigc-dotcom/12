@@ -209,6 +209,12 @@ const AdminAnalytics = ({ stats }) => {
               <Calendar className="w-12 h-12 mx-auto mb-3 opacity-50" />
               <p>No data available for yesterday</p>
             </div>
+          ) : filteredStores.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <Filter className="w-12 h-12 mx-auto mb-3 opacity-50" />
+              <p>No stores found for the selected retail head</p>
+              <p className="text-sm mt-2">Try selecting a different retail head or "All Retail Heads"</p>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -234,7 +240,7 @@ const AdminAnalytics = ({ stats }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {yesterdaySummary.stores?.map((store) => (
+                  {filteredStores.map((store) => (
                     <tr key={store.storeId} className="border-b hover:bg-muted/30">
                       <td className="py-3 px-4 sticky left-0 bg-white z-10">
                         <div className="font-medium">{store.storeName}</div>
