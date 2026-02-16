@@ -68,6 +68,8 @@ const TasksManagement = () => {
       maxImages: task.maxImages,
       hasDeadline: task.hasDeadline,
       deadlineTime: task.deadlineTime || '',
+      hasStartTime: task.hasStartTime || false,
+      startTime: task.startTime || '',
     });
     setEditMode(true);
     setOpen(true);
