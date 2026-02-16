@@ -149,7 +149,7 @@ const AdminAnalytics = ({ stats }) => {
       {/* Yesterday's Summary */}
       <Card data-testid="yesterday-summary-card">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-primary" />
@@ -157,25 +157,48 @@ const AdminAnalytics = ({ stats }) => {
               </CardTitle>
               <CardDescription>
                 {yesterdaySummary ? formatDate(yesterdaySummary.date) : 'Loading...'}
-                {yesterdaySummary?.stats && (
+                {filteredStats && (
                   <span className="ml-3 text-green-600 font-medium">
-                    {yesterdaySummary.stats.completionRate}% overall completion
+                    {filteredStats.completionRate}% completion
+                    {selectedRetailHead !== 'all' && ' (filtered)'}
                   </span>
                 )}
               </CardDescription>
             </div>
-            {yesterdaySummary?.stats && (
-              <div className="flex gap-4 text-sm">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-green-600">{yesterdaySummary.stats.completedTasks}</div>
-                  <div className="text-xs text-muted-foreground">Tasks Completed</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-blue-600">{yesterdaySummary.stats.mobileAuditCompleted}</div>
-                  <div className="text-xs text-muted-foreground">Audits Verified</div>
-                </div>
+            
+            <div className="flex items-center gap-4">
+              {/* Retail Head Filter Dropdown */}
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-muted-foreground" />
+                <Select value={selectedRetailHead} onValueChange={setSelectedRetailHead}>
+                  <SelectTrigger className="w-[200px]" data-testid="retail-head-filter">
+                    <SelectValue placeholder="Filter by Retail Head" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Retail Heads</SelectItem>
+                    {retailHeads.map((head) => (
+                      <SelectItem key={head.id} value={head.id}>
+                        {head.name || head.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
+              
+              {/* Stats */}
+              {filteredStats && (
+                <div className="flex gap-4 text-sm">
+                  <div className="text-center">
+                    <div className="text-2xl font-bold text-green-600">{filteredStats.completedTasks}</div>
+                    <div className="text-xs text-muted-foreground">Tasks Completed</div>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-2xl font-bold text-blue-600">{filteredStats.mobileAuditCompleted}</div>
+                    <div className="text-xs text-muted-foreground">Audits Verified</div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
