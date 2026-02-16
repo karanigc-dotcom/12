@@ -14,6 +14,8 @@ class TaskTemplate(BaseModel):
     maxImages: int = 3
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
+    hasStartTime: bool = False
+    startTime: Optional[str] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -24,3 +26,5 @@ class TaskTemplateCreate(BaseModel):
     maxImages: int = 3
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
+    hasStartTime: bool = False
+    startTime: Optional[str] = None
