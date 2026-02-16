@@ -608,7 +608,9 @@ async def get_yesterday_summary(current_user: User = Depends(get_current_user)):
         store_summaries.append({
             'storeId': store_id,
             'storeName': store.get('name', 'Unknown'),
+            'retailHeadId': store.get('retailHeadId', ''),
             'retailHeadName': store.get('retailHeadName', 'Unknown'),
+            'retailHeadEmail': store.get('retailHeadEmail', ''),
             'tasks': task_statuses,
             'mobileAudit': mobile_audit_status
         })
