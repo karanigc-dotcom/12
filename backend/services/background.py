@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 
 from core.database import db
-from .notifications import check_deadline_notifications
+from .notifications import check_deadline_notifications, check_location_ping_reminders
 
 logger = logging.getLogger(__name__)
 
@@ -96,4 +96,5 @@ async def start_background_tasks():
     """Start all background tasks."""
     asyncio.create_task(cleanup_old_photos())
     asyncio.create_task(check_deadline_notifications())
-    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications")
+    asyncio.create_task(check_location_ping_reminders())
+    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, location ping reminders")
