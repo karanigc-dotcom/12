@@ -333,6 +333,22 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
 
 ## Updates (Feb 16, 2026)
 
+### Admin Review for Unresolved Failed Audits (P0 - IMPLEMENTED)
+- **User Request**: Admin should be able to see the uploaded photo in the "Unresolved Failed Audits" tab and manually approve/reject if the serial number is visible
+- **Implementation**:
+  - New API endpoint: `POST /api/admin/failed-audits/review` (accepts resolution_id, action, note)
+  - Actions: approve (updates mobile_audit_tasks verification), reject, request_resubmit
+  - Updated `MobileInventoryManagement.js` with a review dialog showing:
+    - Original submission photo, resolution photo (if resubmitted)
+    - Serial number mismatch details (expected vs found, AI confidence)
+    - Review Note textarea (optional)
+    - Approve / Reject / Request Resubmit buttons
+  - Each audit row now has a clickable "Review" button in the Action column
+- **Files Modified**:
+  - `/app/backend/routes/admin.py` - Added `admin_review_failed_audit` endpoint
+  - `/app/frontend/src/components/admin/MobileInventoryManagement.js` - Added review dialog with images and actions
+- **Status**: IMPLEMENTED and tested (100% pass rate - 6/6 backend, all frontend verified)
+
 ### Date Picker & Date Range Filter for Task Summary Report (P0 - IMPLEMENTED)
 - **User Request**: Add a date picker to the Admin "Task Summary Report" so admins can view any date and also select a date range. Default remains yesterday.
 - **Implementation**:
