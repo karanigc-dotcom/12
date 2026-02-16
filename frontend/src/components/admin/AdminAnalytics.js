@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const AdminAnalytics = ({ stats }) => {
+const AdminAnalytics = ({ stats, apiPrefix }) => {
+  const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [yesterdaySummary, setYesterdaySummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [retailHeads, setRetailHeads] = useState([]);
@@ -30,7 +31,7 @@ const AdminAnalytics = ({ stats }) => {
   const fetchSummary = useCallback(async () => {
     try {
       setLoadingSummary(true);
-      let url = `${API}/admin/yesterday-summary`;
+      let url = `${base}/yesterday-summary`;
       if (dateMode === 'range') {
         url += `?start_date=${format(rangeFrom, 'yyyy-MM-dd')}&end_date=${format(rangeTo, 'yyyy-MM-dd')}`;
       } else {
@@ -43,11 +44,11 @@ const AdminAnalytics = ({ stats }) => {
     } finally {
       setLoadingSummary(false);
     }
-  }, [dateMode, selectedDate, rangeFrom, rangeTo]);
+  }, [base, dateMode, selectedDate, rangeFrom, rangeTo]);
 
   const fetchRetailHeads = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/admin/users`);
+      const response = await axios.get(`${base}/users`);
       const heads = response.data.filter(user => user.role === 'head');
       setRetailHeads(heads);
     } catch (error) {
