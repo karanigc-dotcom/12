@@ -180,14 +180,17 @@ const ManagerDashboard = () => {
               <h1 className="text-xl font-bold text-primary">VALUE PLUS</h1>
               <p className="text-xs text-muted-foreground">{user?.storeName || user?.email}</p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleLogout}
-              data-testid="logout-button"
-            >
-              <LogOut className="w-4 h-4" />
-            </Button>
+            <div className="flex items-center gap-3">
+              <LocationTracker />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleLogout}
+                data-testid="logout-button"
+              >
+                <LogOut className="w-4 h-4" />
+              </Button>
+            </div>
           </div>
         </div>
       </nav>
