@@ -333,6 +333,20 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
 
 ## Updates (Feb 16, 2026)
 
+### Task Start Time Option (P0 - IMPLEMENTED)
+- **User Request**: Add a start time option for tasks so that certain tasks cannot be submitted before a specific time
+- **Implementation**:
+  - Added `hasStartTime` (bool) and `startTime` (string HH:MM) fields to TaskTemplate model
+  - Backend enforcement: `POST /api/manager/submit` rejects submissions if current UTC time < task startTime
+  - Admin UI: "Has Start Time" toggle with time picker in task create/edit dialog, task cards show "Starts at: HH:MM"
+  - Manager UI: Tasks before start time show "Opens: HH:MM" in orange, disabled "Available at HH:MM" button
+- **Files Modified**:
+  - `/app/backend/models/task.py` - Added hasStartTime, startTime fields
+  - `/app/backend/routes/manager.py` - Added start time enforcement in submit_task
+  - `/app/frontend/src/components/admin/TasksManagement.js` - Added start time toggle and input
+  - `/app/frontend/src/pages/ManagerDashboard.js` - Added start time display and button disabling
+- **Status**: IMPLEMENTED and tested (100% pass rate - 8/8 backend, all frontend verified)
+
 ### Admin Review for Unresolved Failed Audits (P0 - IMPLEMENTED)
 - **User Request**: Admin should be able to see the uploaded photo in the "Unresolved Failed Audits" tab and manually approve/reject if the serial number is visible
 - **Implementation**:
