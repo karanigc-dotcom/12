@@ -118,43 +118,78 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
 
 
 async def generate_mobile_audit_tasks(date: str):
-    """Generate random mobile audit tasks for all stores with inventory."""
+    """Generate random mobile audit tasks for all stores with inventory.
+    Prioritises serial numbers that haven't been audited yet so that
+    over a period of days every phone gets checked before repeats happen."""
     stores_with_inventory = await db.mobile_inventory.distinct('storeId', {'uploadDate': date})
-    
+
     for store_id in stores_with_inventory:
-        inventory = await db.mobile_inventory.find(
-            {'storeId': store_id, 'uploadDate': date},
-            {'_id': 0}
-        ).to_list(1000)
-        
-        if len(inventory) >= 3:
-            selected_mobiles = random.sample(inventory, 3)
-        else:
-            selected_mobiles = inventory
-        
+        # Skip if task already exists for today
         existing_task = await db.mobile_audit_tasks.find_one({
             'storeId': store_id,
             'date': date
         })
-        
-        if not existing_task:
-            audit_task = {
-                'id': str(uuid.uuid4()),
-                'storeId': store_id,
-                'date': date,
-                'assignedMobiles': [
-                    {
-                        'id': m['id'],
-                        'modelName': m['modelName'],
-                        'serialNumber': m['serialNumber']
-                    }
-                    for m in selected_mobiles
-                ],
-                'submittedImages': [],
-                'status': 'pending',
-                'createdAt': datetime.now(timezone.utc).isoformat()
-            }
-            await db.mobile_audit_tasks.insert_one(audit_task)
+        if existing_task:
+            continue
+
+        # Today's inventory for this store
+        inventory = await db.mobile_inventory.find(
+            {'storeId': store_id, 'uploadDate': date},
+            {'_id': 0}
+        ).to_list(1000)
+
+        if not inventory:
+            continue
+
+        # Collect all serial numbers previously assigned for this store
+        past_audits = await db.mobile_audit_tasks.find(
+            {'storeId': store_id, 'date': {'$ne': date}},
+            {'_id': 0, 'assignedMobiles.serialNumber': 1}
+        ).to_list(5000)
+
+        previously_audited = set()
+        for audit in past_audits:
+            for m in audit.get('assignedMobiles', []):
+                sn = m.get('serialNumber')
+                if sn:
+                    previously_audited.add(sn)
+
+        # Split today's stock into unaudited vs already-audited
+        unaudited = [m for m in inventory if m['serialNumber'] not in previously_audited]
+        audited_in_stock = [m for m in inventory if m['serialNumber'] in previously_audited]
+
+        # If every phone in today's stock has been audited before, reset
+        if not unaudited:
+            unaudited = inventory
+            audited_in_stock = []
+
+        # Pick up to 3: prefer unaudited, fill remainder from audited
+        if len(unaudited) >= 3:
+            selected_mobiles = random.sample(unaudited, 3)
+        else:
+            selected_mobiles = list(unaudited)
+            remaining = 3 - len(selected_mobiles)
+            if remaining > 0 and audited_in_stock:
+                fill = random.sample(audited_in_stock, min(remaining, len(audited_in_stock)))
+                selected_mobiles.extend(fill)
+
+        audit_task = {
+            'id': str(uuid.uuid4()),
+            'storeId': store_id,
+            'date': date,
+            'assignedMobiles': [
+                {
+                    'id': m['id'],
+                    'modelName': m['modelName'],
+                    'serialNumber': m['serialNumber']
+                }
+                for m in selected_mobiles
+            ],
+            'submittedImages': [],
+            'status': 'pending',
+            'createdAt': datetime.now(timezone.utc).isoformat()
+        }
+        await db.mobile_audit_tasks.insert_one(audit_task)
 
 
 @router.get('/admin/mobile-inventory')
