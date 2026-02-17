@@ -406,7 +406,7 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         }
         
         if not store_image:
-            logger.info(f"AI verification successful - image deleted from storage, keeping metadata only")
+            logger.info("AI verification successful - image deleted from storage, keeping metadata only")
         
         await db.mobile_audit_tasks.update_one(
             {'storeId': current_user.storeId, 'date': today},
