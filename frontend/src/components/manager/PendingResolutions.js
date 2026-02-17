@@ -158,39 +158,52 @@ const PendingResolutions = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {resolutions.map((resolution) => (
-            <div
-              key={resolution.id}
-              className="p-3 bg-white rounded-lg border border-red-200 cursor-pointer hover:shadow-md transition-shadow"
-              onClick={() => setSelectedResolution(resolution)}
-              data-testid={`resolution-${resolution.id}`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Smartphone className="w-4 h-4 text-muted-foreground" />
-                    <span className="font-semibold">{resolution.modelName}</span>
-                    {getStatusBadge(resolution.status)}
+          {resolutions.map((resolution) => {
+            const awaitingReview = resolution.status === 'resolution_submitted';
+            return (
+              <div
+                key={resolution.id}
+                className={`p-3 rounded-lg border cursor-pointer hover:shadow-md transition-shadow ${
+                  awaitingReview ? 'bg-blue-50 border-blue-200' : 'bg-white border-red-200'
+                }`}
+                onClick={() => !awaitingReview && setSelectedResolution(resolution)}
+                data-testid={`resolution-${resolution.id}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Smartphone className="w-4 h-4 text-muted-foreground" />
+                      <span className="font-semibold">{resolution.modelName}</span>
+                      {getStatusBadge(resolution.status)}
+                    </div>
+                    
+                    <div className="text-sm">
+                      <span className="text-muted-foreground">Expected Serial: </span>
+                      <span className="font-mono font-bold text-red-600">{resolution.expectedSerial}</span>
+                    </div>
+                    
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Calendar className="w-3 h-3" />
+                      <span>Audit Date: {format(new Date(resolution.auditDate), 'MMM d, yyyy')}</span>
+                    </div>
+
+                    {awaitingReview && (
+                      <p className="text-xs text-blue-600 mt-1">
+                        Your photo has been submitted and is waiting for Retail Head review.
+                      </p>
+                    )}
                   </div>
                   
-                  <div className="text-sm">
-                    <span className="text-muted-foreground">Expected Serial: </span>
-                    <span className="font-mono font-bold text-red-600">{resolution.expectedSerial}</span>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Calendar className="w-3 h-3" />
-                    <span>Audit Date: {format(new Date(resolution.auditDate), 'MMM d, yyyy')}</span>
-                  </div>
+                  {!awaitingReview && (
+                    <Button size="sm" variant="destructive" data-testid={`fix-btn-${resolution.id}`}>
+                      <Camera className="w-4 h-4 mr-1" />
+                      Fix
+                    </Button>
+                  )}
                 </div>
-                
-                <Button size="sm" variant="destructive">
-                  <Camera className="w-4 h-4 mr-1" />
-                  Fix
-                </Button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
 
