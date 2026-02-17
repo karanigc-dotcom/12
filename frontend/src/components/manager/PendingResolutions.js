@@ -124,6 +124,8 @@ const PendingResolutions = () => {
         return <Badge variant="outline" className="bg-red-100 text-red-800 border-red-300">Action Required</Badge>;
       case 'rejected':
         return <Badge variant="outline" className="bg-orange-100 text-orange-800 border-orange-300">Resubmit Required</Badge>;
+      case 'resolution_submitted':
+        return <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300">Pending Review</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
