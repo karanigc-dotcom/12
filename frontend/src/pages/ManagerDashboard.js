@@ -29,6 +29,13 @@ const ManagerDashboard = () => {
   const [uploadedImages, setUploadedImages] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [currentMinute, setCurrentMinute] = useState(Date.now());
+
+  // Re-render every 60s so start-time checks stay fresh
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentMinute(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     fetchTasks();
