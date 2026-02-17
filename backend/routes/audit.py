@@ -730,7 +730,20 @@ async def submit_resolution(
     # Verify status allows submission
     if resolution.get('status') not in ['pending', 'rejected']:
         raise HTTPException(status_code=400, detail='Resolution is not in a state that allows submission')
-    
+
+    # Geo-fencing check
+    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+    if store and store.get('latitude') and store.get('longitude') and submission.latitude and submission.longitude:
+        distance = calculate_distance_meters(
+            submission.latitude, submission.longitude,
+            store['latitude'], store['longitude']
+        )
+        if distance > GEOFENCE_RADIUS_METERS:
+            raise HTTPException(
+                status_code=400,
+                detail=f'You must be within {GEOFENCE_RADIUS_METERS} meters of the store to submit. Current distance: {round(distance)} meters'
+            )
+
     # Run AI verification on the new image
     expected_serial = resolution.get('expectedSerial', '')
     logger.info(f"Running AI verification for resolution {submission.resolution_id}, expected serial: {expected_serial}")
