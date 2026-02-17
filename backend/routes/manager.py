@@ -1,7 +1,7 @@
 """Store Manager routes - task submission and status."""
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from typing import List
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import base64
 import logging
 import traceback
