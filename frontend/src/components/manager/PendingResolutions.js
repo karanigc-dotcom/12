@@ -154,7 +154,9 @@ const PendingResolutions = () => {
             </CardTitle>
           </div>
           <CardDescription className="text-red-700">
-            These audits failed verification. Please submit corrected photos.
+            {resolutions.some(r => r.status === 'resolution_submitted')
+              ? 'Some resolutions are awaiting review. Others need corrected photos.'
+              : 'These audits failed verification. Please submit corrected photos.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
