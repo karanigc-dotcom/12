@@ -425,6 +425,20 @@ Refactored monolithic `server.py` (2249 lines) into modular structure:
   - `/app/frontend/src/components/admin/AdminAnalytics.js` - Added date pickers and range cell renderers
 - **Status**: IMPLEMENTED and tested (100% pass rate - 12/12 backend tests, all frontend features verified)
 
+### P2 Fixes (Feb 16, 2026)
+
+#### "Pending Review" Status for Store Managers (FIXED)
+- **Issue**: When a store manager submitted a resolution photo, the item disappeared from their list (status changed to `resolution_submitted` which wasn't shown). This caused confusion about the "Fix" button disappearing.
+- **Fix**: Backend now returns `resolution_submitted` resolutions to managers. Frontend shows:
+  - Blue "Pending Review" badge + info text ("Your photo is waiting for Retail Head review") — no Fix button
+  - Red "Action Required" badge + Fix button — for items needing action
+- **Files**: `/app/backend/routes/audit.py`, `/app/frontend/src/components/manager/PendingResolutions.js`
+
+#### Geo-fencing for Resolution Submissions (FIXED)
+- **Issue**: Geo-fencing was enforced for regular task submissions and mobile audits, but NOT for resolution photo submissions.
+- **Fix**: Added haversine distance check (700m radius) to `POST /api/manager/submit-resolution`
+- **File**: `/app/backend/routes/audit.py`
+
 ## Future Enhancements
 - Native mobile app
 - Multi-language support
