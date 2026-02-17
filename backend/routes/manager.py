@@ -71,15 +71,15 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             raise HTTPException(status_code=404, detail='Task not found')
         logger.info(f"Found task: {task.get('title')}")
 
-        # Start time enforcement
+        # Start time enforcement (start times are in IST)
         if task.get('hasStartTime') and task.get('startTime'):
-            now = datetime.now(timezone.utc)
+            ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
             try:
                 sh, sm = map(int, task['startTime'].split(':'))
-                if (now.hour < sh) or (now.hour == sh and now.minute < sm):
+                if (ist_now.hour < sh) or (ist_now.hour == sh and ist_now.minute < sm):
                     raise HTTPException(
                         status_code=400,
-                        detail=f"This task cannot be submitted before {task['startTime']}. Please try again later."
+                        detail=f"This task cannot be submitted before {task['startTime']} IST. Please try again later."
                     )
             except ValueError:
                 pass  # If time format is invalid, skip check
