@@ -199,8 +199,8 @@ class TestP2GeoFencingEnforcement:
         if not pending_resolution:
             pytest.skip("No pending/rejected resolution available for testing")
         
-        # Location approximately 900m away
-        far_lat = self.store_lat + 0.008  # ~890m north
+        # Location approximately 1000m away
+        far_lat = self.store_lat + 0.01  # ~1.1km north
         far_lon = self.store_lon
         
         response = requests.post(
@@ -218,14 +218,17 @@ class TestP2GeoFencingEnforcement:
         assert response.status_code == 400, f"Should reject: got {response.status_code}"
         
         detail = response.json().get('detail', '')
-        # Should show actual distance (approximately 890m)
+        # Error message format: "You must be within 700 meters of the store to submit. Current distance: XXXX meters"
+        # Extract "Current distance: XXXX meters" part
         import re
-        distance_match = re.search(r'(\d+)\s*meters', detail)
-        if distance_match:
-            distance = int(distance_match.group(1))
-            assert distance > 700, f"Reported distance ({distance}m) should be > 700m"
-            print(f"✓ Error shows calculated distance: {distance}m")
+        current_distance_match = re.search(r'Current distance:\s*(\d+)\s*meters', detail)
+        if current_distance_match:
+            distance = int(current_distance_match.group(1))
+            assert distance > 700, f"Reported current distance ({distance}m) should be > 700m"
+            print(f"✓ Error shows calculated current distance: {distance}m")
         else:
+            # Just verify the error mentions distance/meters
+            assert 'meters' in detail.lower(), f"Error should mention distance. Got: {detail}"
             print(f"✓ Geo-fence rejection: {detail}")
 
 
