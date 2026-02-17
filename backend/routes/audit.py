@@ -682,11 +682,11 @@ async def get_manager_pending_resolutions(current_user: User = Depends(get_curre
     """Get pending failed audit resolutions for the manager's store."""
     require_manager(current_user)
     
-    # Get pending resolutions for this manager's store
+    # Get resolutions for this manager's store (including those awaiting review)
     resolutions = await db.failed_audit_resolutions.find(
         {
             'storeId': current_user.storeId,
-            'status': {'$in': ['pending', 'rejected']}  # Pending or rejected (needs resubmit)
+            'status': {'$in': ['pending', 'rejected', 'resolution_submitted']}
         },
         {'_id': 0}
     ).sort('createdAt', -1).to_list(100)
