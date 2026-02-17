@@ -248,13 +248,16 @@ const ManagerDashboard = () => {
           <TabsContent value="today" className="space-y-4 mt-6">
             {(todayStatus?.tasks || tasks).map((task) => {
               const isCompleted = task.isCompleted || false;
-              const now = new Date();
+              // IST = UTC + 5:30 — start times are in IST
+              const nowUtc = new Date(currentMinute);
+              const istMs = nowUtc.getTime() + (5 * 60 + 30) * 60 * 1000;
+              const istDate = new Date(istMs);
               let beforeStartTime = false;
               if (task.hasStartTime && task.startTime) {
                 const [sh, sm] = task.startTime.split(':').map(Number);
-                const nowH = now.getUTCHours();
-                const nowM = now.getUTCMinutes();
-                beforeStartTime = (nowH < sh) || (nowH === sh && nowM < sm);
+                const istH = istDate.getUTCHours();
+                const istM = istDate.getUTCMinutes();
+                beforeStartTime = (istH < sh) || (istH === sh && istM < sm);
               }
               return (
                 <Card
