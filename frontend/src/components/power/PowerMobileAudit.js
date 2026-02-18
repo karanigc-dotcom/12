@@ -166,7 +166,7 @@ const PowerMobileAudit = () => {
                               {s.verification?.status === 'verified' ? <CheckCircle className="w-4 h-4 text-green-600" /> :
                                s.verification?.status === 'failed' ? <XCircle className="w-4 h-4 text-red-600" /> :
                                <AlertCircle className="w-4 h-4 text-yellow-600" />}
-                              <span className="text-xs">{s.verification?.confidence || 0}%</span>
+                              <span className="text-xs">{Math.round((s.verification?.confidence || 0) * 100)}%</span>
                             </div>
                           )) || <span className="text-xs text-muted-foreground">No submissions</span>}
                         </td>
