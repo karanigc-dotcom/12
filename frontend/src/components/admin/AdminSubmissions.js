@@ -71,26 +71,15 @@ const AdminSubmissions = ({ apiPrefix }) => {
     }
   };
 
-  const applyFilters = () => {
-    toast.success('Filters applied');
-  };
-
   const resetFilters = () => {
     setFilters({ status: 'all', storeId: 'all', dateFrom: '', dateTo: '' });
     toast.success('Filters reset');
   };
 
-  const filteredSubmissions = submissions.filter(sub => {
-    if (filters.status !== 'all' && sub.status !== filters.status) return false;
-    if (filters.storeId !== 'all' && sub.storeId !== filters.storeId) return false;
-    if (filters.dateFrom && sub.date < filters.dateFrom) return false;
-    if (filters.dateTo && sub.date > filters.dateTo) return false;
-    return true;
-  });
-
-  const pendingSubmissions = filteredSubmissions.filter(s => s.status === 'pending');
-  const reviewedSubmissions = filteredSubmissions.filter(s => s.status !== 'pending');
-  const submissionsWithPhotos = filteredSubmissions.filter(s => s.images && s.images.length > 0);
+  const filteredSubmissions = submissions;
+  const pendingSubmissions = submissions.filter(s => s.status === 'pending');
+  const reviewedSubmissions = submissions.filter(s => s.status !== 'pending');
+  const submissionsWithPhotos = submissions.filter(s => s.images && s.images.length > 0);
 
   return (
     <div className="space-y-6">
