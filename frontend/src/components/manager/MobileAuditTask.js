@@ -290,7 +290,7 @@ const MobileAuditTask = () => {
 
       {/* Photo Upload Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Submit Audit Photo</DialogTitle>
             <DialogDescription>
