@@ -105,7 +105,7 @@ const MobileAuditTask = () => {
       // Show verification result
       const verification = response.data.verification;
       if (verification?.status === 'verified') {
-        toast.success(`Verified! Serial number confirmed (${verification.confidence}% confidence)`);
+        toast.success(`Verified! Serial number confirmed (${Math.round(verification.confidence * 100)}% confidence)`);
       } else if (verification?.status === 'review_needed') {
         toast.warning('Photo submitted for review - serial number partially matched');
       } else if (verification?.status === 'failed') {
@@ -137,7 +137,7 @@ const MobileAuditTask = () => {
     if (!submission?.verification) return null;
     switch (submission.verification.status) {
       case 'verified':
-        return <span className="text-xs text-green-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {submission.verification.confidence}%</span>;
+        return <span className="text-xs text-green-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {Math.round(submission.verification.confidence * 100)}%</span>;
       case 'review_needed':
         return <span className="text-xs text-yellow-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Review</span>;
       case 'failed':
@@ -256,7 +256,7 @@ const MobileAuditTask = () => {
                       </div>
                       {submission?.verification?.confidence > 0 && (
                         <span className="text-xs text-muted-foreground">
-                          {submission.verification.confidence}% confidence
+                          {Math.round(submission.verification.confidence * 100)}% confidence
                         </span>
                       )}
                     </div>
