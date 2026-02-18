@@ -151,9 +151,6 @@ const AdminSubmissions = ({ apiPrefix }) => {
               />
             </div>
             <div className="flex items-end space-x-2">
-              <Button onClick={applyFilters} className="btn-primary" data-testid="apply-filters">
-                Apply
-              </Button>
               <Button variant="outline" onClick={resetFilters} data-testid="reset-filters">
                 Reset
               </Button>
