@@ -330,16 +330,34 @@ async def power_detailed_analytics(period: str = 'monthly', current_user: User =
 @router.get('/all-submissions')
 async def power_all_submissions(
     page: int = 1, page_size: int = DEFAULT_PAGE_SIZE,
+    date_from: str = None, date_to: str = None,
+    status: str = None, store_id: str = None,
     current_user: User = Depends(get_current_user),
 ):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    visible_ids = await get_visible_store_ids(current_user)
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
-    subs = await db.submissions.find(
-        {'storeId': {'$in': store_ids}}, {'_id': 0}
-    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    return subs
+
+    query = {'storeId': {'$in': visible_ids}}
+    if date_from or date_to:
+        dq = {}
+        if date_from:
+            dq['$gte'] = date_from
+        if date_to:
+            dq['$lte'] = date_to
+        query['date'] = dq
+    else:
+        query['date'] = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+    if status and status != 'all':
+        query['status'] = status
+    if store_id and store_id != 'all' and store_id in visible_ids:
+        query['storeId'] = store_id
+
+    subs = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    total = await db.submissions.count_documents(query)
+    return {'submissions': subs, 'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/export-report')
