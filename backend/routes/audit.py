@@ -407,7 +407,14 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         
         if not store_image:
             logger.info("AI verification successful - image deleted from storage, keeping metadata only")
-        
+
+        # Remove any existing submission for the same mobileId (prevents duplicates on retry)
+        await db.mobile_audit_tasks.update_one(
+            {'storeId': current_user.storeId, 'date': today},
+            {'$pull': {'submittedImages': {'mobileId': mobile_id}}}
+        )
+
+        # Now push the new/updated submission
         await db.mobile_audit_tasks.update_one(
             {'storeId': current_user.storeId, 'date': today},
             {
