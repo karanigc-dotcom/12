@@ -430,7 +430,8 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
         )
         
         total_mobiles = len(updated_task.get('assignedMobiles', []))
-        submitted_count = len(updated_task.get('submittedImages', []))
+        submitted_mobile_ids = {img.get('mobileId') for img in updated_task.get('submittedImages', [])}
+        submitted_count = len(submitted_mobile_ids)
         
         if submitted_count >= total_mobiles:
             new_status = 'completed'
