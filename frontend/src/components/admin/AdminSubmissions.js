@@ -17,6 +17,7 @@ const API = `${BACKEND_URL}/api`;
 const AdminSubmissions = ({ apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [submissions, setSubmissions] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [filters, setFilters] = useState({
@@ -29,8 +30,12 @@ const AdminSubmissions = ({ apiPrefix }) => {
 
   useEffect(() => {
     fetchStores();
-    fetchSubmissions();
   }, []);
+
+  // Fetch submissions whenever filters change
+  useEffect(() => {
+    fetchSubmissions();
+  }, [filters.status, filters.storeId, filters.dateFrom, filters.dateTo]);
 
   const fetchStores = async () => {
     try {
@@ -43,8 +48,23 @@ const AdminSubmissions = ({ apiPrefix }) => {
 
   const fetchSubmissions = async () => {
     try {
-      const response = await axios.get(`${base}/all-submissions`);
-      setSubmissions(response.data);
+      const params = new URLSearchParams();
+      params.append('page_size', '500');
+      if (filters.dateFrom) params.append('date_from', filters.dateFrom);
+      if (filters.dateTo) params.append('date_to', filters.dateTo);
+      if (filters.status !== 'all') params.append('status', filters.status);
+      if (filters.storeId !== 'all') params.append('store_id', filters.storeId);
+
+      const response = await axios.get(`${base}/all-submissions?${params.toString()}`);
+      const data = response.data;
+      // Handle both old (array) and new (object) response formats
+      if (Array.isArray(data)) {
+        setSubmissions(data);
+        setTotalCount(data.length);
+      } else {
+        setSubmissions(data.submissions || []);
+        setTotalCount(data.total || 0);
+      }
     } catch (error) {
       console.error('Failed to fetch submissions:', error);
       toast.error('Failed to load submissions');
