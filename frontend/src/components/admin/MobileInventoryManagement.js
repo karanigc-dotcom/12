@@ -135,7 +135,7 @@ const MobileInventoryManagement = () => {
     if (!verification) return null;
     switch (verification.status) {
       case 'verified':
-        return <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">{verification.confidence}% match</span>;
+        return <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">{Math.round((verification.confidence || 0) * 100)}% match</span>;
       case 'review_needed':
         return <span className="px-1.5 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">Review</span>;
       case 'failed':
@@ -370,7 +370,7 @@ const MobileInventoryManagement = () => {
                                 ) : (
                                   <AlertCircle className="w-4 h-4 text-yellow-600" />
                                 )}
-                                <span className="text-xs">{sub.verification?.confidence || 0}%</span>
+                                <span className="text-xs">{Math.round((sub.verification?.confidence || 0) * 100)}%</span>
                               </div>
                             )) || <span className="text-xs text-muted-foreground">No submissions</span>}
                           </div>
