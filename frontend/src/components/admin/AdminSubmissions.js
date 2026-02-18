@@ -85,8 +85,10 @@ const AdminSubmissions = ({ apiPrefix }) => {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold">All Submissions</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          View all task submissions with photos from all stores
+      <p className="text-sm text-muted-foreground mt-1">
+          {filters.dateFrom || filters.dateTo
+            ? `Showing ${submissions.length} of ${totalCount} submissions for selected dates`
+            : `Showing today's submissions (${totalCount} total). Use date filters for older data.`}
         </p>
       </div>
 
