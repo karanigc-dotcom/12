@@ -259,20 +259,42 @@ async def get_admin_analytics(current_user: User = Depends(get_current_user)):
     }
 
 
-@router.get('/all-submissions', response_model=List[DailySubmission])
+@router.get('/all-submissions')
 async def get_all_submissions(
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    date_from: str = None,
+    date_to: str = None,
+    status: str = None,
+    store_id: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    """Get all submissions with pagination."""
+    """Get submissions with server-side filters. Defaults to today if no dates given."""
     require_admin(current_user)
-    
+
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
-    
-    submissions = await db.submissions.find({}, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    return [DailySubmission(**s) for s in submissions]
+
+    query = {}
+    if date_from or date_to:
+        date_q = {}
+        if date_from:
+            date_q['$gte'] = date_from
+        if date_to:
+            date_q['$lte'] = date_to
+        query['date'] = date_q
+    else:
+        query['date'] = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+    if status and status != 'all':
+        query['status'] = status
+    if store_id and store_id != 'all':
+        query['storeId'] = store_id
+
+    submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    total = await db.submissions.count_documents(query)
+
+    return {'submissions': [s | {'_id': None} if '_id' in s else s for s in submissions], 'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.get('/detailed-analytics')
