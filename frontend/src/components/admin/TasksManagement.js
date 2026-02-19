@@ -23,6 +23,8 @@ const TasksManagement = () => {
     description: '',
     requiresImages: true,
     maxImages: 3,
+    requiresText: false,
+    textPrompt: '',
     hasDeadline: false,
     deadlineTime: '',
     hasStartTime: false,
