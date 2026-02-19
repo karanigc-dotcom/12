@@ -17,6 +17,8 @@ class DailySubmission(BaseModel):
     taskDescription: str
     date: str
     images: List[str] = []
+    textResponse: Optional[str] = None
+    textPrompt: Optional[str] = None
     status: str = 'pending'
     rating: Optional[int] = None
     comments: Optional[str] = None
@@ -28,6 +30,7 @@ class DailySubmission(BaseModel):
 class SubmissionCreate(BaseModel):
     taskTemplateId: str
     images: List[str] = []
+    textResponse: Optional[str] = None
     latitude: float
     longitude: float
 
