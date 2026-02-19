@@ -1,16 +1,56 @@
 /**
  * Image compression utility for reducing upload size
  * Compresses images before upload to reduce bandwidth and storage
+ * Adds a timestamp watermark (date + time IST) at the bottom of every photo
  */
 
 /**
- * Compress an image file to a smaller size
+ * Get current IST date+time string
+ */
+const getISTTimestamp = () => {
+  const now = new Date();
+  // IST = UTC + 5:30
+  const istMs = now.getTime() + (5 * 60 + 30) * 60 * 1000;
+  const ist = new Date(istMs);
+  const dd = String(ist.getUTCDate()).padStart(2, '0');
+  const mm = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = ist.getUTCFullYear();
+  let hh = ist.getUTCHours();
+  const min = String(ist.getUTCMinutes()).padStart(2, '0');
+  const sec = String(ist.getUTCSeconds()).padStart(2, '0');
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  hh = hh % 12 || 12;
+  return `${dd}/${mm}/${yyyy}  ${hh}:${min}:${sec} ${ampm} IST`;
+};
+
+/**
+ * Draw timestamp watermark at the bottom of a canvas
+ */
+const drawTimestamp = (ctx, width, height) => {
+  const text = getISTTimestamp();
+  const barHeight = Math.max(28, Math.round(height * 0.04));
+  const fontSize = Math.max(14, Math.round(barHeight * 0.55));
+
+  // Semi-transparent black bar at bottom
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+  ctx.fillRect(0, height - barHeight, width, barHeight);
+
+  // White text
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold ${fontSize}px monospace`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, width / 2, height - barHeight / 2);
+};
+
+/**
+ * Compress an image file to a smaller size and add timestamp watermark
  * @param {File} file - The image file to compress
  * @param {Object} options - Compression options
  * @param {number} options.maxWidth - Maximum width (default: 1200)
  * @param {number} options.maxHeight - Maximum height (default: 1200)
  * @param {number} options.quality - JPEG quality 0-1 (default: 0.7)
- * @returns {Promise<string>} - Base64 data URL of compressed image
+ * @returns {Promise<string>} - Base64 data URL of compressed image with timestamp
  */
 export const compressImage = (file, options = {}) => {
   const {
