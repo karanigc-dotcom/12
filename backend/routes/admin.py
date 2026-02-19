@@ -944,14 +944,19 @@ async def trigger_sap_sync(current_user: User = Depends(get_current_user)):
 
 
 @router.post('/sap/push-inventory')
-async def sap_push_inventory(request: dict):
+async def sap_push_inventory(
+    request: dict,
+    x_api_key: str = Header(alias='X-API-Key'),
+):
     """Receive daily inventory push from SAP.
-    No JWT auth — uses X-API-Key header for SAP system authentication.
+    Uses X-API-Key header for authentication (no JWT needed).
     Expects: {"items": [{"WhsCode": "S1", "ItemName": "Phone", "MnfSerial": "IMEI123"}, ...]}
     """
-    from fastapi import Request as FastAPIRequest
     from core.config import SAP_PUSH_API_KEY
     from routes.audit import generate_mobile_audit_tasks
+
+    if not SAP_PUSH_API_KEY or x_api_key != SAP_PUSH_API_KEY:
+        raise HTTPException(status_code=401, detail='Invalid API key')
 
     # Note: API key validation is handled below since we can't use Depends for external calls
 
