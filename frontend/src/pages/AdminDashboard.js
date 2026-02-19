@@ -3,9 +3,11 @@ import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { Users, ClipboardList, Store, LogOut, BarChart3, Plus, TrendingUp, Image, Smartphone, MapPin, ClipboardCheck } from 'lucide-react';
+import {
+  Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
+  MapPin, ClipboardCheck, Menu, X
+} from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
 import StoresManagement from '@/components/admin/StoresManagement';
@@ -20,14 +22,46 @@ import VisitReports from '@/components/admin/VisitReports';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const navGroups = [
+  {
+    label: 'Dashboard',
+    items: [
+      { path: '/admin', label: 'Overview', icon: BarChart3 },
+      { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
+      { path: '/admin/submissions', label: 'Submissions', icon: Image },
+    ],
+  },
+  {
+    label: 'Management',
+    items: [
+      { path: '/admin/users', label: 'Users', icon: Users },
+      { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
+      { path: '/admin/stores', label: 'Stores', icon: Store },
+    ],
+  },
+  {
+    label: 'Audit & Tracking',
+    items: [
+      { path: '/admin/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
+      { path: '/admin/attendance', label: 'Attendance', icon: MapPin },
+    ],
+  },
+  {
+    label: 'Store Visits',
+    items: [
+      { path: '/admin/visit-checklist', label: 'Visit Checklist', icon: ClipboardCheck },
+      { path: '/admin/visit-reports', label: 'Visit Reports', icon: Store },
+    ],
+  },
+];
+
 const AdminDashboard = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [stats, setStats] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
+  useEffect(() => { fetchStats(); }, []);
 
   const fetchStats = async () => {
     try {
@@ -38,81 +72,87 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    toast.success('Logged out successfully');
-  };
-
-  const navItems = [
-    { path: '/admin', label: 'Overview', icon: BarChart3 },
-    { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
-    { path: '/admin/submissions', label: 'Submissions', icon: Image },
-    { path: '/admin/users', label: 'Users', icon: Users },
-    { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
-    { path: '/admin/stores', label: 'Stores', icon: Store },
-    { path: '/admin/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
-    { path: '/admin/attendance', label: 'Attendance', icon: MapPin },
-    { path: '/admin/visit-checklist', label: 'Visit Checklist', icon: ClipboardCheck },
-    { path: '/admin/visit-reports', label: 'Visit Reports', icon: Store },
-  ];
-
   return (
-    <div className="min-h-screen bg-surface">
-      <nav className="bg-white border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-4 min-w-0 flex-1">
-              <h1 className="text-xl font-bold text-primary whitespace-nowrap">VALUE PLUS</h1>
-              <div className="hidden md:flex space-x-0.5 overflow-x-auto flex-1" style={{scrollbarWidth: 'none', msOverflowStyle: 'none'}}>
-                {navItems.map((item) => {
+    <div className="min-h-screen bg-surface flex">
+      {/* Sidebar - desktop always visible, mobile toggle */}
+      <aside className={`fixed inset-y-0 left-0 z-40 w-56 bg-white border-r border-border transform transition-transform duration-200 
+        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static md:z-auto`}>
+        <div className="flex flex-col h-full">
+          {/* Logo */}
+          <div className="px-4 py-4 border-b border-border flex items-center justify-between">
+            <h1 className="text-lg font-bold text-primary">VALUE PLUS</h1>
+            <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setSidebarOpen(false)}>
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+
+          {/* Nav groups */}
+          <nav className="flex-1 overflow-y-auto py-3 px-2">
+            {navGroups.map((group) => (
+              <div key={group.label} className="mb-4">
+                <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</p>
+                {group.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
                   return (
-                    <Link key={item.path} to={item.path}>
-                      <Button
-                        variant={isActive ? 'secondary' : 'ghost'}
-                        size="sm"
-                        className="flex items-center gap-1 whitespace-nowrap px-2.5"
+                    <Link key={item.path} to={item.path} onClick={() => setSidebarOpen(false)}>
+                      <div
+                        className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors mb-0.5
+                          ${isActive ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                         data-testid={`nav-${item.label.toLowerCase().replace(' ', '-')}`}
                       >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span className="text-xs">{item.label}</span>
-                      </Button>
+                        <Icon className="w-4 h-4 flex-shrink-0" />
+                        <span>{item.label}</span>
+                      </div>
                     </Link>
                   );
                 })}
               </div>
-            </div>
-            <div className="flex items-center space-x-4">
-              <span className="text-sm text-muted-foreground">{user?.email}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                data-testid="logout-button"
-              >
-                <LogOut className="w-4 h-4 mr-2" />
-                Logout
-              </Button>
-            </div>
+            ))}
+          </nav>
+
+          {/* User info + logout */}
+          <div className="border-t border-border p-3">
+            <p className="text-xs text-muted-foreground truncate mb-2">{user?.email}</p>
+            <Button variant="outline" size="sm" className="w-full" onClick={() => { logout(); toast.success('Logged out'); }}
+              data-testid="logout-button">
+              <LogOut className="w-4 h-4 mr-2" />Logout
+            </Button>
           </div>
         </div>
-      </nav>
+      </aside>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Routes>
-          <Route path="/" element={<AdminAnalytics stats={stats} />} />
-          <Route path="/analytics" element={<AdminDetailedAnalytics />} />
-          <Route path="/submissions" element={<AdminSubmissions />} />
-          <Route path="/users" element={<UsersManagement />} />
-          <Route path="/tasks" element={<TasksManagement />} />
-          <Route path="/stores" element={<StoresManagement />} />
-          <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
-          <Route path="/attendance" element={<AttendanceReport />} />
-          <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
-          <Route path="/visit-reports" element={<VisitReports />} />
-        </Routes>
-      </main>
+      {/* Overlay for mobile sidebar */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
+
+      {/* Main content */}
+      <div className="flex-1 min-w-0">
+        {/* Top bar (mobile only — hamburger) */}
+        <header className="md:hidden bg-white border-b border-border px-4 py-3 flex items-center justify-between">
+          <Button variant="ghost" size="sm" onClick={() => setSidebarOpen(true)} data-testid="sidebar-toggle">
+            <Menu className="w-5 h-5" />
+          </Button>
+          <h1 className="text-lg font-bold text-primary">VALUE PLUS</h1>
+          <div className="w-8" /> {/* spacer */}
+        </header>
+
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <Routes>
+            <Route path="/" element={<AdminAnalytics stats={stats} />} />
+            <Route path="/analytics" element={<AdminDetailedAnalytics />} />
+            <Route path="/submissions" element={<AdminSubmissions />} />
+            <Route path="/users" element={<UsersManagement />} />
+            <Route path="/tasks" element={<TasksManagement />} />
+            <Route path="/stores" element={<StoresManagement />} />
+            <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
+            <Route path="/attendance" element={<AttendanceReport />} />
+            <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
+            <Route path="/visit-reports" element={<VisitReports />} />
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 };
