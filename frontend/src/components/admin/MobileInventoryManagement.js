@@ -55,6 +55,35 @@ const MobileInventoryManagement = () => {
     }
   };
 
+  const handleSapTest = async () => {
+    setSapTesting(true);
+    try {
+      const res = await axios.post(`${API}/admin/sap/test-connection`);
+      if (res.data.connected) {
+        toast.success(`SAP connected: ${res.data.message}`);
+      } else {
+        toast.error(`SAP connection failed: ${res.data.error}`);
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'SAP test failed');
+    } finally { setSapTesting(false); }
+  };
+
+  const handleSapSync = async () => {
+    setSapSyncing(true);
+    try {
+      const res = await axios.post(`${API}/admin/sap/sync`);
+      if (res.data.success) {
+        toast.success(`${res.data.message}`);
+        fetchData();
+      } else {
+        toast.error(res.data.message || 'SAP sync failed');
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'SAP sync failed');
+    } finally { setSapSyncing(false); }
+  };
+
   const handleDownloadTemplate = async () => {
     try {
       const response = await axios.get(`${API}/admin/download-inventory-template`, { responseType: 'blob' });
