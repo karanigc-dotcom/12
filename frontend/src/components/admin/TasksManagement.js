@@ -68,6 +68,8 @@ const TasksManagement = () => {
       description: task.description,
       requiresImages: task.requiresImages,
       maxImages: task.maxImages,
+      requiresText: task.requiresText || false,
+      textPrompt: task.textPrompt || '',
       hasDeadline: task.hasDeadline,
       deadlineTime: task.deadlineTime || '',
       hasStartTime: task.hasStartTime || false,
