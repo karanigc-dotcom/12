@@ -52,6 +52,8 @@ const AdminDashboard = () => {
     { path: '/admin/stores', label: 'Stores', icon: Store },
     { path: '/admin/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
     { path: '/admin/attendance', label: 'Attendance', icon: MapPin },
+    { path: '/admin/visit-checklist', label: 'Visit Checklist', icon: ClipboardCheck },
+    { path: '/admin/visit-reports', label: 'Visit Reports', icon: Store },
   ];
 
   return (
@@ -107,6 +109,8 @@ const AdminDashboard = () => {
           <Route path="/stores" element={<StoresManagement />} />
           <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
           <Route path="/attendance" element={<AttendanceReport />} />
+          <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
+          <Route path="/visit-reports" element={<VisitReports />} />
         </Routes>
       </main>
     </div>
