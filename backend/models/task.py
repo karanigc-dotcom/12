@@ -12,6 +12,8 @@ class TaskTemplate(BaseModel):
     description: str
     requiresImages: bool
     maxImages: int = 3
+    requiresText: bool = False
+    textPrompt: Optional[str] = None
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
@@ -24,6 +26,8 @@ class TaskTemplateCreate(BaseModel):
     description: str
     requiresImages: bool
     maxImages: int = 3
+    requiresText: bool = False
+    textPrompt: Optional[str] = None
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
