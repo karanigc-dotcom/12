@@ -337,6 +337,7 @@ const ManagerDashboard = () => {
                         onClick={() => {
                           setSelectedTask(task);
                           setUploadedImages([]);
+                          setTextResponse('');
                         }}
                         className="w-full btn-primary"
                         data-testid={`submit-task-button-${task.id}`}
