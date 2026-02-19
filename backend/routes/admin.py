@@ -267,6 +267,7 @@ async def get_all_submissions(
     date_to: str = None,
     status: str = None,
     store_id: str = None,
+    retail_head_id: str = None,
     current_user: User = Depends(get_current_user)
 ):
     """Get submissions with server-side filters. Defaults to today if no dates given."""
@@ -288,7 +289,19 @@ async def get_all_submissions(
 
     if status and status != 'all':
         query['status'] = status
-    if store_id and store_id != 'all':
+
+    # Retail head filter: find all stores for that head, then filter submissions
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find(
+            {'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}
+        ).to_list(MAX_PAGE_SIZE)
+        head_store_ids = [s['storeId'] for s in head_stores]
+        if store_id and store_id != 'all':
+            # Both filters: intersect
+            query['storeId'] = store_id if store_id in head_store_ids else '__none__'
+        else:
+            query['storeId'] = {'$in': head_store_ids} if head_store_ids else '__none__'
+    elif store_id and store_id != 'all':
         query['storeId'] = store_id
 
     submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
