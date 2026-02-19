@@ -436,6 +436,19 @@ const ManagerDashboard = () => {
               </div>
             )}
             
+            {selectedTask?.requiresText && (
+              <div className="space-y-2">
+                <Label className="font-medium">{selectedTask.textPrompt || 'Your Response'}</Label>
+                <Textarea
+                  value={textResponse}
+                  onChange={(e) => setTextResponse(e.target.value)}
+                  placeholder="Type your answer here..."
+                  rows={3}
+                  data-testid="text-response-input"
+                />
+              </div>
+            )}
+            
             {/* Location Notice */}
             <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
               <MapPin className="w-4 h-4 flex-shrink-0" />
