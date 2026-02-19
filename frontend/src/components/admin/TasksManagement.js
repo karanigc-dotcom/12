@@ -271,6 +271,9 @@ const TasksManagement = () => {
                 {task.requiresImages && (
                   <p>• Requires {task.maxImages} images</p>
                 )}
+                {task.requiresText && (
+                  <p>• Text input: {task.textPrompt ? task.textPrompt.substring(0, 50) + (task.textPrompt.length > 50 ? '...' : '') : 'Yes'}</p>
+                )}
                 {task.hasStartTime && task.startTime && (
                   <p>• Starts at: {task.startTime}</p>
                 )}
