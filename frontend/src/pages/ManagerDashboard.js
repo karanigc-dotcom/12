@@ -146,6 +146,10 @@ const ManagerDashboard = () => {
       toast.error('Please upload at least one image');
       return;
     }
+    if (selectedTask.requiresText && !textResponse.trim()) {
+      toast.error('Please enter your response');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -156,12 +160,14 @@ const ManagerDashboard = () => {
       await axios.post(`${API}/manager/submit`, {
         taskTemplateId: selectedTask.id,
         images: uploadedImages,
+        textResponse: textResponse.trim() || null,
         latitude: location.latitude,
         longitude: location.longitude,
       });
       toast.success('Task submitted successfully!');
       setSelectedTask(null);
       setUploadedImages([]);
+      setTextResponse('');
       fetchTodayStatus();
       fetchSubmissions();
     } catch (error) {
