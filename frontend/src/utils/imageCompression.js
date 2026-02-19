@@ -87,6 +87,9 @@ export const compressImage = (file, options = {}) => {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
         
+        // Add timestamp watermark at bottom
+        drawTimestamp(ctx, width, height);
+        
         // Convert to compressed JPEG
         const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
         
