@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import {
   Smartphone, Upload, Download, FileSpreadsheet, CheckCircle, XCircle, Package,
-  RefreshCw, AlertCircle, AlertTriangle, FileDown, Eye, Clock, Image as ImageIcon
+  RefreshCw, AlertCircle, AlertTriangle, FileDown, Eye, Clock, Image as ImageIcon, CloudDownload, Plug
 } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
