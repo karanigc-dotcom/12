@@ -30,6 +30,7 @@ const ManagerDashboard = () => {
   const [uploadedImages, setUploadedImages] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [textResponse, setTextResponse] = useState('');
   const [currentMinute, setCurrentMinute] = useState(Date.now());
 
   // Re-render every 60s so start-time checks stay fresh
