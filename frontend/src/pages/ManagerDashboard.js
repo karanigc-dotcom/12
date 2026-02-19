@@ -285,11 +285,17 @@ const ManagerDashboard = () => {
                         </CardDescription>
                       </div>
                     </div>
-                    <div className="flex items-center space-x-4 mt-3 text-xs text-muted-foreground">
+                    <div className="flex items-center space-x-4 mt-3 text-xs text-muted-foreground flex-wrap">
                       {task.requiresImages && (
                         <div className="flex items-center space-x-1">
                           <ImageIcon className="w-4 h-4" />
                           <span>Max {task.maxImages} photos</span>
+                        </div>
+                      )}
+                      {task.requiresText && (
+                        <div className="flex items-center space-x-1">
+                          <MessageSquare className="w-4 h-4" />
+                          <span>Text input</span>
                         </div>
                       )}
                       {task.hasStartTime && task.startTime && (
