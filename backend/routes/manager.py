@@ -131,6 +131,8 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             taskDescription=task['description'],
             date=today,
             images=submission_data.images,
+            textResponse=submission_data.textResponse,
+            textPrompt=task.get('textPrompt'),
             status='pending'
         )
         
