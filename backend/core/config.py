@@ -35,3 +35,9 @@ MAX_PAGE_SIZE = 500
 
 # Emergent LLM Key for AI verification
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+
+# SAP Business One Service Layer
+SAP_SERVICE_LAYER_URL = os.environ.get('SAP_SERVICE_LAYER_URL', '')
+SAP_COMPANY_DB = os.environ.get('SAP_COMPANY_DB', '')
+SAP_USER = os.environ.get('SAP_USER', '')
+SAP_PASSWORD = os.environ.get('SAP_PASSWORD', '')
