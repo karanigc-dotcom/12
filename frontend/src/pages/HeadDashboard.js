@@ -436,6 +436,11 @@ const HeadDashboard = () => {
         </div>
       </nav>
 
+      {storeVisitMode ? (
+        <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <StoreVisitFlow onClose={() => setStoreVisitMode(false)} />
+        </main>
+      ) : (
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Routes>
           <Route path="/" element={<SubmissionsView />} />
@@ -445,6 +450,7 @@ const HeadDashboard = () => {
           <Route path="/analytics" element={<DetailedAnalytics />} />
         </Routes>
       </main>
+      )}
 
       <Dialog open={!!selectedSubmission} onOpenChange={() => setSelectedSubmission(null)}>
         <DialogContent className="max-w-2xl" data-testid="review-dialog">
