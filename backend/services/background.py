@@ -92,9 +92,33 @@ async def cleanup_old_photos():
         await asyncio.sleep(86400)
 
 
+async def daily_sap_sync():
+    """Auto-sync SAP inventory daily at 6:00 AM IST (00:30 UTC)."""
+    from datetime import timedelta as td
+    while True:
+        try:
+            now_utc = datetime.now(timezone.utc)
+            ist_now = now_utc + td(hours=5, minutes=30)
+            # Target: 6:00 AM IST
+            if ist_now.hour == 6 and ist_now.minute < 2:
+                logger.info("Running scheduled SAP inventory sync (6:00 AM IST)")
+                try:
+                    from services.sap_integration import sync_sap_inventory
+                    result = await sync_sap_inventory()
+                    logger.info(f"SAP sync result: {result.get('message', 'done')}")
+                except Exception as e:
+                    logger.error(f"SAP sync failed: {e}")
+                # Sleep 5 min to avoid re-trigger
+                await asyncio.sleep(300)
+        except Exception as e:
+            logger.error(f"SAP sync scheduler error: {e}")
+        await asyncio.sleep(60)
+
+
 async def start_background_tasks():
     """Start all background tasks."""
     asyncio.create_task(cleanup_old_photos())
     asyncio.create_task(check_deadline_notifications())
     asyncio.create_task(check_location_ping_reminders())
-    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, location ping reminders")
+    asyncio.create_task(daily_sap_sync())
+    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, location ping reminders, SAP daily sync")
