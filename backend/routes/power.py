@@ -332,6 +332,7 @@ async def power_all_submissions(
     page: int = 1, page_size: int = DEFAULT_PAGE_SIZE,
     date_from: str = None, date_to: str = None,
     status: str = None, store_id: str = None,
+    retail_head_id: str = None,
     current_user: User = Depends(get_current_user),
 ):
     require_power_user(current_user)
@@ -352,7 +353,17 @@ async def power_all_submissions(
 
     if status and status != 'all':
         query['status'] = status
-    if store_id and store_id != 'all' and store_id in visible_ids:
+
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find(
+            {'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}
+        ).to_list(MAX_PAGE_SIZE)
+        head_sids = [s['storeId'] for s in head_stores if s['storeId'] in visible_ids]
+        if store_id and store_id != 'all':
+            query['storeId'] = store_id if store_id in head_sids else '__none__'
+        else:
+            query['storeId'] = {'$in': head_sids} if head_sids else '__none__'
+    elif store_id and store_id != 'all' and store_id in visible_ids:
         query['storeId'] = store_id
 
     subs = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
