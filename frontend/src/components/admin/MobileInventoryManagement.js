@@ -213,9 +213,15 @@ const MobileInventoryManagement = () => {
           <h2 className="text-2xl font-semibold">Mobile Inventory Audit</h2>
           <p className="text-sm text-muted-foreground">Upload daily stock sheet and track audit compliance</p>
         </div>
-        <div className="flex space-x-2">
-          <Button variant="outline" onClick={fetchData}>
-            <RefreshCw className="w-4 h-4 mr-2" />Refresh
+        <div className="flex space-x-2 flex-wrap">
+          <Button variant="outline" size="sm" onClick={handleSapTest} disabled={sapTesting} data-testid="sap-test-btn">
+            <Plug className="w-4 h-4 mr-1" />{sapTesting ? 'Testing...' : 'Test SAP'}
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleSapSync} disabled={sapSyncing} data-testid="sap-sync-btn">
+            <CloudDownload className="w-4 h-4 mr-1" />{sapSyncing ? 'Syncing...' : 'Sync from SAP'}
+          </Button>
+          <Button variant="outline" size="sm" onClick={fetchData}>
+            <RefreshCw className="w-4 h-4 mr-1" />Refresh
           </Button>
           <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
             <DialogTrigger asChild>
