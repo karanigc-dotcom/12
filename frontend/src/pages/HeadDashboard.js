@@ -397,15 +397,16 @@ const HeadDashboard = () => {
                 })}
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleLogout}
-              data-testid="logout-button"
-            >
-              <LogOut className="w-4 h-4 sm:mr-2" />
-              <span className="hidden sm:inline">Logout</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setStoreVisitMode(true)} className="btn-primary" size="sm" data-testid="store-visit-btn">
+                <MapPin className="w-4 h-4 sm:mr-2" />
+                <span className="hidden sm:inline">Store Visit</span>
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleLogout} data-testid="logout-button">
+                <LogOut className="w-4 h-4 sm:mr-2" />
+                <span className="hidden sm:inline">Logout</span>
+              </Button>
+            </div>
           </div>
         </div>
         
