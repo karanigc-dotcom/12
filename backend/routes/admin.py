@@ -967,7 +967,7 @@ async def sap_push_inventory(
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
     # Clear today's SAP inventory for fresh push
-    deleted = await db.mobile_inventory.delete_many({'uploadDate': today, 'source': 'sap_push'})
+    await db.mobile_inventory.delete_many({'uploadDate': today, 'source': 'sap_push'})
 
     inserted = 0
     errors = []
