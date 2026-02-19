@@ -923,3 +923,22 @@ async def admin_review_failed_audit(
         'newStatus': update_data.get('status', 'updated'),
         'approvalType': update_data.get('approvalType') if action == 'approve' else None,
     }
+
+
+# ==================== SAP INTEGRATION ====================
+
+@router.post('/sap/test-connection')
+async def test_sap_connection_endpoint(current_user: User = Depends(get_current_user)):
+    """Test SAP B1 Service Layer connectivity."""
+    require_admin(current_user)
+    from services.sap_integration import test_sap_connection
+    return await test_sap_connection()
+
+
+@router.post('/sap/sync')
+async def trigger_sap_sync(current_user: User = Depends(get_current_user)):
+    """Manually trigger SAP inventory sync."""
+    require_admin(current_user)
+    from services.sap_integration import sync_sap_inventory
+    return await sync_sap_inventory()
+
