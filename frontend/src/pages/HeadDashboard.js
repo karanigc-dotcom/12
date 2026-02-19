@@ -39,6 +39,7 @@ const HeadDashboard = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [quickReviewOpen, setQuickReviewOpen] = useState(false);
+  const [storeVisitMode, setStoreVisitMode] = useState(false);
 
   useEffect(() => {
     if (location.pathname === '/head' || location.pathname === '/head/submissions') {
