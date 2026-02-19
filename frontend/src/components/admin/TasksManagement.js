@@ -166,6 +166,29 @@ const TasksManagement = () => {
                 </div>
               )}
               <div className="flex items-center justify-between">
+                <div>
+                  <Label>Requires Text Input</Label>
+                  <p className="text-xs text-muted-foreground">Manager answers a question by typing</p>
+                </div>
+                <Switch
+                  checked={formData.requiresText}
+                  onCheckedChange={(checked) => setFormData({ ...formData, requiresText: checked, textPrompt: checked ? formData.textPrompt : '' })}
+                  data-testid="task-requires-text-switch"
+                />
+              </div>
+              {formData.requiresText && (
+                <div>
+                  <Label>Question / Prompt</Label>
+                  <Textarea
+                    value={formData.textPrompt}
+                    onChange={(e) => setFormData({ ...formData, textPrompt: e.target.value })}
+                    placeholder="e.g., What is today's footfall count?"
+                    rows={2}
+                    data-testid="task-text-prompt-input"
+                  />
+                </div>
+              )}
+              <div className="flex items-center justify-between">
                 <Label>Has Deadline</Label>
                 <Switch
                   checked={formData.hasDeadline}
