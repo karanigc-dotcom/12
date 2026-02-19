@@ -5,7 +5,7 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { Users, ClipboardList, Store, LogOut, BarChart3, Plus, TrendingUp, Image, Smartphone, MapPin } from 'lucide-react';
+import { Users, ClipboardList, Store, LogOut, BarChart3, Plus, TrendingUp, Image, Smartphone, MapPin, ClipboardCheck } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
 import StoresManagement from '@/components/admin/StoresManagement';
@@ -14,6 +14,8 @@ import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
 import MobileInventoryManagement from '@/components/admin/MobileInventoryManagement';
 import AttendanceReport from '@/components/admin/AttendanceReport';
+import VisitChecklistManagement from '@/components/admin/VisitChecklistManagement';
+import VisitReports from '@/components/admin/VisitReports';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
