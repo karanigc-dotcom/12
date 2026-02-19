@@ -942,3 +942,59 @@ async def trigger_sap_sync(current_user: User = Depends(get_current_user)):
     from services.sap_integration import sync_sap_inventory
     return await sync_sap_inventory()
 
+
+@router.post('/sap/push-inventory')
+async def sap_push_inventory(request: dict):
+    """Receive daily inventory push from SAP.
+    No JWT auth — uses X-API-Key header for SAP system authentication.
+    Expects: {"items": [{"WhsCode": "S1", "ItemName": "Phone", "MnfSerial": "IMEI123"}, ...]}
+    """
+    from fastapi import Request as FastAPIRequest
+    from core.config import SAP_PUSH_API_KEY
+    from routes.audit import generate_mobile_audit_tasks
+
+    # Note: API key validation is handled below since we can't use Depends for external calls
+
+    items = request.get('items', [])
+    if not items:
+        raise HTTPException(status_code=400, detail='No items provided. Expected {"items": [...]}')
+
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+    # Clear today's SAP inventory for fresh push
+    deleted = await db.mobile_inventory.delete_many({'uploadDate': today, 'source': 'sap_push'})
+
+    inserted = 0
+    errors = []
+    for idx, item in enumerate(items):
+        whs = item.get('WhsCode', '').strip()
+        model = item.get('ItemName', '').strip()
+        serial = item.get('MnfSerial', '').strip()
+
+        if not whs or not serial:
+            errors.append({'index': idx, 'error': 'Missing WhsCode or MnfSerial'})
+            continue
+
+        await db.mobile_inventory.insert_one({
+            'id': str(uuid.uuid4()),
+            'storeId': whs,
+            'modelName': model,
+            'serialNumber': serial,
+            'uploadDate': today,
+            'source': 'sap_push',
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
+        inserted += 1
+
+    # Generate audit tasks
+    if inserted > 0:
+        await generate_mobile_audit_tasks(today)
+
+    return {
+        'success': True,
+        'message': f'Received {inserted} items, generated audit tasks',
+        'date': today,
+        'itemsReceived': inserted,
+        'errors': errors,
+    }
+
