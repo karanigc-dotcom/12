@@ -31,6 +31,10 @@ const MobileInventoryManagement = () => {
   const [reviewNote, setReviewNote] = useState('');
   const [reviewing, setReviewing] = useState(false);
 
+  // SAP sync state
+  const [sapSyncing, setSapSyncing] = useState(false);
+  const [sapTesting, setSapTesting] = useState(false);
+
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
