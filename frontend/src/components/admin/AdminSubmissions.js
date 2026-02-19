@@ -242,6 +242,20 @@ const AdminSubmissions = ({ apiPrefix }) => {
               )}
             </div>
             <div><Label className="text-xs text-muted-foreground">Task Description</Label><p className="mt-1 text-sm">{selectedSubmission?.taskDescription}</p></div>
+            {selectedSubmission?.textPrompt && (
+              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                <Label className="text-xs text-blue-600 font-medium">Question</Label>
+                <p className="text-sm mt-1 font-medium">{selectedSubmission.textPrompt}</p>
+                <Label className="text-xs text-muted-foreground mt-2 block">Answer</Label>
+                <p className="text-sm mt-1 bg-white p-2 rounded border">{selectedSubmission.textResponse || 'No response'}</p>
+              </div>
+            )}
+            {!selectedSubmission?.textPrompt && selectedSubmission?.textResponse && (
+              <div>
+                <Label className="text-xs text-muted-foreground">Text Response</Label>
+                <p className="mt-1 text-sm bg-gray-50 p-2 rounded">{selectedSubmission.textResponse}</p>
+              </div>
+            )}
             {selectedSubmission?.comments && (
               <div><Label className="text-xs text-muted-foreground">Review Comments</Label><p className="mt-1 text-sm">{selectedSubmission.comments}</p></div>
             )}
