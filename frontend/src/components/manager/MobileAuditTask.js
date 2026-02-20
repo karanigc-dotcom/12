@@ -137,7 +137,7 @@ const MobileAuditTask = () => {
     if (!submission?.verification) return null;
     switch (submission.verification.status) {
       case 'verified':
-        return <span className="text-xs text-green-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {Math.round(submission.verification.confidence * 100)}%</span>;
+        return <span className="text-xs text-green-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {submission.verification.manuallyApproved ? 'Manual' : `${Math.round(submission.verification.confidence * 100)}%`}</span>;
       case 'review_needed':
         return <span className="text-xs text-yellow-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Review</span>;
       case 'failed':
@@ -254,9 +254,9 @@ const MobileAuditTask = () => {
                            'Submitted'}
                         </span>
                       </div>
-                      {submission?.verification?.confidence > 0 && (
+                      {submission?.verification && (
                         <span className="text-xs text-muted-foreground">
-                          {Math.round(submission.verification.confidence * 100)}% confidence
+                          {submission.verification.manuallyApproved ? 'Approved manually' : submission.verification.confidence > 0 ? `${Math.round(submission.verification.confidence * 100)}% confidence` : ''}
                         </span>
                       )}
                     </div>
