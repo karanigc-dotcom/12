@@ -168,6 +168,9 @@ const MobileInventoryManagement = () => {
     if (!verification) return null;
     switch (verification.status) {
       case 'verified':
+        if (verification.manuallyApproved) {
+          return <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">Manual</span>;
+        }
         return <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">{Math.round((verification.confidence || 0) * 100)}% match</span>;
       case 'review_needed':
         return <span className="px-1.5 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">Review</span>;
