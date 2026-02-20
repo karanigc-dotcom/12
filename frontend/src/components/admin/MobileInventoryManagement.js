@@ -418,7 +418,9 @@ const MobileInventoryManagement = () => {
                                 ) : (
                                   <AlertCircle className="w-4 h-4 text-yellow-600" />
                                 )}
-                                <span className="text-xs">{Math.round((sub.verification?.confidence || 0) * 100)}%</span>
+                                <span className="text-xs">
+                                  {sub.verification?.manuallyApproved ? 'Manual' : `${Math.round((sub.verification?.confidence || 0) * 100)}%`}
+                                </span>
                               </div>
                             )) || <span className="text-xs text-muted-foreground">No submissions</span>}
                           </div>
