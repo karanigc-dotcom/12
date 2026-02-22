@@ -446,3 +446,150 @@ async def download_template(template_type: str, current_user: User = Depends(get
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition': f'attachment; filename={filename}'}
     )
+
+
+@router.get('/export-stores-full')
+async def export_stores_full(current_user: User = Depends(get_current_user)):
+    """Export all stores with current assignments (emails) for bulk update."""
+    require_admin(current_user)
+
+    stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Stores'
+
+    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True)
+    note_fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+
+    headers = ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email',
+               'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal='center')
+
+    for store in stores:
+        ws.append([
+            store.get('storeId', ''),
+            store.get('name', ''),
+            store.get('retailHeadName', ''),
+            store.get('retailHeadMobileName', '') or '',
+            store.get('marketingHeadName', '') or '',
+            store.get('accountsHeadName', '') or '',
+            store.get('storeManagerMobileName', '') or '',
+            store.get('storeAccountsName', '') or '',
+            store.get('latitude', ''),
+            store.get('longitude', ''),
+        ])
+
+    # Highlight empty cells that can be filled
+    for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=4, max_col=8):
+        for cell in row:
+            if not cell.value:
+                cell.fill = note_fill  # Light green = fill me
+
+    for col_letter in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
+        ws.column_dimensions[col_letter].width = 25
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    return StreamingResponse(
+        buf,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename=stores_current_data_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'}
+    )
+
+
+@router.post('/bulk-update-stores')
+async def bulk_update_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk update existing stores — fill in missing head/manager assignments."""
+    require_admin(current_user)
+
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+
+        results = {'success': [], 'errors': [], 'total': 0}
+
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            results['total'] += 1
+
+            try:
+                store_id = str(row[0]).strip() if row[0] else None
+                if not store_id:
+                    results['errors'].append({'row': row_idx, 'storeId': 'N/A', 'error': 'StoreId is required'})
+                    continue
+
+                existing = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+                if not existing:
+                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store not found'})
+                    continue
+
+                update = {}
+                name = str(row[1]).strip() if row[1] else None
+                if name:
+                    update['name'] = name
+
+                # Resolve each role column by email
+                role_cols = [
+                    (2, 'retailHeadId', 'retailHeadName', 'head'),
+                    (3, 'retailHeadMobileId', 'retailHeadMobileName', 'head_mobile'),
+                    (4, 'marketingHeadId', 'marketingHeadName', 'head_marketing'),
+                    (5, 'accountsHeadId', 'accountsHeadName', 'head_accounts'),
+                    (6, 'storeManagerMobileId', 'storeManagerMobileName', 'manager_mobile'),
+                    (7, 'storeAccountsId', 'storeAccountsName', 'manager_accounts'),
+                ]
+
+                for col_idx, id_field, name_field, role in role_cols:
+                    email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
+                    if not email:
+                        continue
+                    u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+                    if u:
+                        old_id = existing.get(id_field)
+                        update[id_field] = u['id']
+                        update[name_field] = u['email']
+                        # Update assignedStores for head types
+                        if role.startswith('head'):
+                            if old_id and old_id != u['id']:
+                                await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': store_id}})
+                            await db.users.update_one({'id': u['id']}, {'$addToSet': {'assignedStores': store_id}})
+                        # Set storeId for manager types
+                        if role.startswith('manager'):
+                            await db.users.update_one({'id': u['id']}, {'$set': {'storeId': store_id}})
+                    else:
+                        results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'{role} with email {email} not found'})
+
+                # Latitude/Longitude
+                lat = float(row[8]) if len(row) > 8 and row[8] else None
+                lon = float(row[9]) if len(row) > 9 and row[9] else None
+                if lat is not None:
+                    update['latitude'] = lat
+                if lon is not None:
+                    update['longitude'] = lon
+
+                if update:
+                    await db.stores.update_one({'storeId': store_id}, {'$set': update})
+                    results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': list(update.keys())})
+                else:
+                    results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': []})
+
+            except Exception as e:
+                results['errors'].append({'row': row_idx, 'storeId': str(row[0]) if row[0] else 'N/A', 'error': str(e)})
+
+        return results
+
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
+
