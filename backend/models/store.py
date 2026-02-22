@@ -18,6 +18,10 @@ class Store(BaseModel):
     marketingHeadName: Optional[str] = None
     accountsHeadId: Optional[str] = None
     accountsHeadName: Optional[str] = None
+    storeManagerMobileId: Optional[str] = None
+    storeManagerMobileName: Optional[str] = None
+    storeAccountsId: Optional[str] = None
+    storeAccountsName: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -30,5 +34,7 @@ class StoreCreate(BaseModel):
     retailHeadMobileId: Optional[str] = None
     marketingHeadId: Optional[str] = None
     accountsHeadId: Optional[str] = None
+    storeManagerMobileId: Optional[str] = None
+    storeAccountsId: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
