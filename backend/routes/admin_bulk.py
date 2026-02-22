@@ -367,11 +367,16 @@ async def download_template(template_type: str, current_user: User = Depends(get
         
     elif template_type == 'stores':
         ws.title = 'Stores Template'
-        headers = ['StoreId', 'Name', 'RetailHeadEmail', 'Latitude', 'Longitude']
+        headers = ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email', 'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude']
         ws.append(headers)
-        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', 26.8467, 80.9462])
-        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 26.8500, 80.9500])
-        ws.append(['STR003', 'Mall Store', 'head@retailflow.com', 26.8550, 80.9550])
+        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', '', '', '', '', '', 26.8467, 80.9462])
+        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 'rhmobile@store.com', 'marketing@store.com', 'accounts@store.com', 'smmobile@store.com', 'smaccounts@store.com', 26.85, 80.95])
+        # Add a note row
+        note_fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+        note_row = ws.max_row + 2
+        ws.cell(row=note_row, column=1, value='NOTE: Only StoreId, Name, and RetailHeadEmail are required. All other columns are optional. Use email addresses of already-created users.')
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
+        ws.cell(row=note_row, column=1).fill = note_fill
     
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
