@@ -53,9 +53,12 @@ def _require_admin(u: User):
 
 
 @router.get('/admin/visit-checklist')
-async def get_checklist_items(current_user: User = Depends(get_current_user)):
+async def get_checklist_items(head_type: str = None, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
-    items = await db.visit_checklist_items.find({}, {'_id': 0}).sort('order', 1).to_list(200)
+    query = {}
+    if head_type:
+        query['headType'] = head_type
+    items = await db.visit_checklist_items.find(query, {'_id': 0}).sort('order', 1).to_list(200)
     return items
 
 
@@ -67,6 +70,7 @@ async def create_checklist_item(item: ChecklistItemCreate, current_user: User = 
         'title': item.title,
         'description': item.description,
         'order': item.order,
+        'headType': item.headType,
         'active': True,
         'createdAt': datetime.now(timezone.utc).isoformat(),
     }
