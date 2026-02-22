@@ -161,16 +161,50 @@ const StoresManagement = () => {
                 />
               </div>
               <div>
-                <Label>Assign Retail Head</Label>
+                <Label>Assign Retail Head *</Label>
                 <Select value={formData.retailHeadId} onValueChange={(value) => setFormData({ ...formData, retailHeadId: value })}>
                   <SelectTrigger data-testid="store-retail-head-select">
                     <SelectValue placeholder="Select retail head" />
                   </SelectTrigger>
                   <SelectContent>
-                    {retailHeads.map((head) => (
-                      <SelectItem key={head.id} value={head.id}>
-                        {head.email}
-                      </SelectItem>
+                    {allHeads.filter(h => h.role === 'head').map((head) => (
+                      <SelectItem key={head.id} value={head.id}>{head.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Retail Head Mobile <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                <Select value={formData.retailHeadMobileId || 'none'} onValueChange={(v) => setFormData({ ...formData, retailHeadMobileId: v === 'none' ? '' : v })}>
+                  <SelectTrigger data-testid="store-head-mobile-select"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {allHeads.filter(h => h.role === 'head_mobile').map(h => (
+                      <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Marketing Head <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                <Select value={formData.marketingHeadId || 'none'} onValueChange={(v) => setFormData({ ...formData, marketingHeadId: v === 'none' ? '' : v })}>
+                  <SelectTrigger data-testid="store-marketing-head-select"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {allHeads.filter(h => h.role === 'head_marketing').map(h => (
+                      <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Accounts Head <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                <Select value={formData.accountsHeadId || 'none'} onValueChange={(v) => setFormData({ ...formData, accountsHeadId: v === 'none' ? '' : v })}>
+                  <SelectTrigger data-testid="store-accounts-head-select"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {allHeads.filter(h => h.role === 'head_accounts').map(h => (
+                      <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
