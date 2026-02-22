@@ -213,6 +213,33 @@ const StoresManagement = () => {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="border-t pt-3 mt-3">
+                <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Store Manager Roles</p>
+              </div>
+              <div>
+                <Label>SM Mobile <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                <Select value={formData.storeManagerMobileId || 'none'} onValueChange={(v) => setFormData({ ...formData, storeManagerMobileId: v === 'none' ? '' : v })}>
+                  <SelectTrigger data-testid="store-sm-mobile-select"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {allHeads.filter(h => h.role === 'manager_mobile').map(h => (
+                      <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>SM Accounts <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                <Select value={formData.storeAccountsId || 'none'} onValueChange={(v) => setFormData({ ...formData, storeAccountsId: v === 'none' ? '' : v })}>
+                  <SelectTrigger data-testid="store-sm-accounts-select"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {allHeads.filter(h => h.role === 'manager_accounts').map(h => (
+                      <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="border-t pt-4 mt-4">
                 <div className="flex items-center gap-2 mb-3">
                   <MapPin className="w-4 h-4 text-muted-foreground" />
