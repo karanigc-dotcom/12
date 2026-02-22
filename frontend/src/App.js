@@ -102,6 +102,11 @@ function App() {
           <Toaster position="top-right" richColors />
         </AuthProvider>
       </BrowserRouter>
+      <div style={{position:'fixed',bottom:12,left:'50%',transform:'translateX(-50%)',zIndex:9998,
+        background:'rgba(0,0,0,0.7)',color:'#fff',padding:'4px 14px',borderRadius:20,
+        fontSize:11,fontWeight:500,letterSpacing:0.3,pointerEvents:'none',whiteSpace:'nowrap'}}>
+        Powered by AnimalAI
+      </div>
     </div>
   );
 }
