@@ -205,11 +205,23 @@ async def get_manager_submissions(
 
 @router.get('/today-status')
 async def get_today_status(current_user: User = Depends(get_current_user)):
-    """Get today's task completion status."""
+    """Get today's task completion status, filtered by manager type."""
     require_manager(current_user)
-    
+
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+
+    # Get tasks relevant to this manager type (same logic as /tasks)
+    head_types = list(MANAGER_ROLE_TO_HEAD_TYPES.get(current_user.role, ['head']))
+    if current_user.role == 'manager' and current_user.storeId:
+        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if store:
+            if not store.get('storeManagerMobileId'):
+                head_types.append('head_mobile')
+            if not store.get('storeAccountsId'):
+                head_types.append('head_accounts')
+
+    task_query = {'$or': [{'reviewerHeadType': {'$in': head_types}}, {'reviewerHeadType': {'$exists': False}}]} if current_user.role == 'manager' else {'reviewerHeadType': {'$in': head_types}}
+    tasks = await db.task_templates.find(task_query, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id, 'date': today},
         {'_id': 0}
