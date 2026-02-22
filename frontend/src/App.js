@@ -48,7 +48,7 @@ const AppRoutes = () => {
       <Route
         path="/manager/*"
         element={
-          <ProtectedRoute allowedRoles={['manager']}>
+          <ProtectedRoute allowedRoles={['manager', 'manager_mobile', 'manager_accounts']}>
             <ManagerDashboard />
           </ProtectedRoute>
         }
