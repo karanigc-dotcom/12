@@ -4,6 +4,24 @@ from typing import Optional
 from datetime import datetime, timezone
 import uuid
 
+# All head role types
+HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
+
+# Map head role to store field name
+HEAD_ROLE_TO_STORE_FIELD = {
+    'head': 'retailHeadId',
+    'head_mobile': 'retailHeadMobileId',
+    'head_marketing': 'marketingHeadId',
+    'head_accounts': 'accountsHeadId',
+}
+
+HEAD_ROLE_LABELS = {
+    'head': 'Retail Head',
+    'head_mobile': 'Retail Head Mobile',
+    'head_marketing': 'Marketing Head',
+    'head_accounts': 'Accounts Head',
+}
+
 
 class TaskTemplate(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -14,6 +32,7 @@ class TaskTemplate(BaseModel):
     maxImages: int = 3
     requiresText: bool = False
     textPrompt: Optional[str] = None
+    reviewerHeadType: str = 'head'  # head | head_mobile | head_marketing | head_accounts
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
@@ -28,6 +47,7 @@ class TaskTemplateCreate(BaseModel):
     maxImages: int = 3
     requiresText: bool = False
     textPrompt: Optional[str] = None
+    reviewerHeadType: str = 'head'
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
