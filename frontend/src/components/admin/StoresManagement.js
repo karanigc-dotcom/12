@@ -19,6 +19,7 @@ const ITEMS_PER_PAGE = 10;
 const StoresManagement = () => {
   const [stores, setStores] = useState([]);
   const [retailHeads, setRetailHeads] = useState([]);
+  const [allHeads, setAllHeads] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentStore, setCurrentStore] = useState(null);
@@ -28,6 +29,9 @@ const StoresManagement = () => {
     storeId: '',
     name: '',
     retailHeadId: '',
+    retailHeadMobileId: '',
+    marketingHeadId: '',
+    accountsHeadId: '',
     latitude: '',
     longitude: '',
   });
