@@ -75,7 +75,7 @@ const AppRoutes = () => {
           user ? (
             user.role === 'admin' ? (
               <Navigate to="/admin" replace />
-            ) : user.role === 'manager' ? (
+            ) : ['manager', 'manager_mobile', 'manager_accounts'].includes(user.role) ? (
               <Navigate to="/manager" replace />
             ) : user.role === 'power_user' ? (
               <Navigate to="/power" replace />
