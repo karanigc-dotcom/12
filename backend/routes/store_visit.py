@@ -23,6 +23,7 @@ class ChecklistItemCreate(BaseModel):
     title: str
     description: Optional[str] = None
     order: int = 0
+    headType: str = 'head'  # head | head_mobile | head_marketing | head_accounts
 
 
 class VisitChecklistRating(BaseModel):
