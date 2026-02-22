@@ -176,6 +176,9 @@ const UsersManagement = () => {
                     <SelectItem value="power_user">Power User</SelectItem>
                     <SelectItem value="manager">Store Manager</SelectItem>
                     <SelectItem value="head">Retail Head</SelectItem>
+                    <SelectItem value="head_mobile">Retail Head Mobile</SelectItem>
+                    <SelectItem value="head_marketing">Marketing Head</SelectItem>
+                    <SelectItem value="head_accounts">Accounts Head</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
