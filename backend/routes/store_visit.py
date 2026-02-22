@@ -115,9 +115,18 @@ async def get_visit_stores(current_user: User = Depends(get_current_user)):
 
 @router.get('/head/visit-checklist')
 async def get_head_checklist(current_user: User = Depends(get_current_user)):
-    """Get active checklist items for the visit."""
+    """Get active checklist items for this head type's visit."""
     _require_head(current_user)
-    items = await db.visit_checklist_items.find({'active': True}, {'_id': 0}).sort('order', 1).to_list(200)
+    items = await db.visit_checklist_items.find(
+        {'active': True, 'headType': current_user.role},
+        {'_id': 0}
+    ).sort('order', 1).to_list(200)
+    # Fallback to 'head' checklist if no items for this specific role
+    if not items:
+        items = await db.visit_checklist_items.find(
+            {'active': True, 'headType': 'head'},
+            {'_id': 0}
+        ).sort('order', 1).to_list(200)
     return items
 
 
