@@ -53,10 +53,11 @@ const StoresManagement = () => {
   const fetchRetailHeads = async () => {
     try {
       const response = await axios.get(`${API}/admin/users`);
-      const heads = response.data.filter((u) => u.role === 'head');
-      setRetailHeads(heads);
+      const users = response.data;
+      setRetailHeads(users.filter((u) => u.role === 'head'));
+      setAllHeads(users.filter((u) => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)));
     } catch (error) {
-      console.error('Failed to fetch retail heads:', error);
+      console.error('Failed to fetch heads:', error);
     }
   };
 
