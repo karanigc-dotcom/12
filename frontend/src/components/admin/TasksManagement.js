@@ -294,6 +294,7 @@ const TasksManagement = () => {
                 {task.requiresText && (
                   <p>• Text input: {task.textPrompt ? task.textPrompt.substring(0, 50) + (task.textPrompt.length > 50 ? '...' : '') : 'Yes'}</p>
                 )}
+                <p>• Reviewer: {{ head: 'Retail Head', head_mobile: 'RH Mobile', head_marketing: 'Marketing Head', head_accounts: 'Accounts Head' }[task.reviewerHeadType] || 'Retail Head'}</p>
                 {task.hasStartTime && task.startTime && (
                   <p>• Starts at: {task.startTime}</p>
                 )}
