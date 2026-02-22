@@ -133,8 +133,13 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                 store_id = str(row[0]).strip() if row[0] else None
                 name = str(row[1]).strip() if row[1] else None
                 retail_head_email = str(row[2]).strip() if row[2] else None
-                latitude = float(row[3]) if len(row) > 3 and row[3] else None
-                longitude = float(row[4]) if len(row) > 4 and row[4] else None
+                rh_mobile_email = str(row[3]).strip() if len(row) > 3 and row[3] else None
+                marketing_head_email = str(row[4]).strip() if len(row) > 4 and row[4] else None
+                accounts_head_email = str(row[5]).strip() if len(row) > 5 and row[5] else None
+                sm_mobile_email = str(row[6]).strip() if len(row) > 6 and row[6] else None
+                sm_accounts_email = str(row[7]).strip() if len(row) > 7 and row[7] else None
+                latitude = float(row[8]) if len(row) > 8 and row[8] else None
+                longitude = float(row[9]) if len(row) > 9 and row[9] else None
                 
                 if not store_id or not name or not retail_head_email:
                     results['errors'].append({
@@ -161,13 +166,45 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                         'error': 'Store already exists'
                     })
                     continue
-                
+
+                # Resolve optional heads/managers by email
+                optional_roles = {
+                    'retailHeadMobile': (rh_mobile_email, 'head_mobile'),
+                    'marketingHead': (marketing_head_email, 'head_marketing'),
+                    'accountsHead': (accounts_head_email, 'head_accounts'),
+                    'storeManagerMobile': (sm_mobile_email, 'manager_mobile'),
+                    'storeAccounts': (sm_accounts_email, 'manager_accounts'),
+                }
+                resolved = {}
+                for field, (email, role) in optional_roles.items():
+                    if email:
+                        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+                        if u:
+                            resolved[f'{field}Id'] = u['id']
+                            resolved[f'{field}Name'] = u['email']
+                        else:
+                            results['errors'].append({
+                                'row': row_idx,
+                                'storeId': store_id,
+                                'error': f'{field} with email {email} (role={role}) not found — skipping this field'
+                            })
+
                 store_dict = {
                     'id': str(uuid.uuid4()),
                     'storeId': store_id,
                     'name': name,
                     'retailHeadId': retail_head['id'],
                     'retailHeadName': retail_head['email'],
+                    'retailHeadMobileId': resolved.get('retailHeadMobileId'),
+                    'retailHeadMobileName': resolved.get('retailHeadMobileName'),
+                    'marketingHeadId': resolved.get('marketingHeadId'),
+                    'marketingHeadName': resolved.get('marketingHeadName'),
+                    'accountsHeadId': resolved.get('accountsHeadId'),
+                    'accountsHeadName': resolved.get('accountsHeadName'),
+                    'storeManagerMobileId': resolved.get('storeManagerMobileId'),
+                    'storeManagerMobileName': resolved.get('storeManagerMobileName'),
+                    'storeAccountsId': resolved.get('storeAccountsId'),
+                    'storeAccountsName': resolved.get('storeAccountsName'),
                     'latitude': latitude,
                     'longitude': longitude,
                     'createdAt': datetime.now(timezone.utc).isoformat()
@@ -175,10 +212,14 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                 
                 await db.stores.insert_one(store_dict)
                 
-                await db.users.update_one(
-                    {'id': retail_head['id']},
-                    {'$addToSet': {'assignedStores': store_id}}
-                )
+                # Add store to all assigned heads
+                for uid in [retail_head['id'], resolved.get('retailHeadMobileId'), resolved.get('marketingHeadId'), resolved.get('accountsHeadId')]:
+                    if uid:
+                        await db.users.update_one({'id': uid}, {'$addToSet': {'assignedStores': store_id}})
+                # Set storeId for manager types
+                for uid in [resolved.get('storeManagerMobileId'), resolved.get('storeAccountsId')]:
+                    if uid:
+                        await db.users.update_one({'id': uid}, {'$set': {'storeId': store_id}})
                 
                 results['success'].append({
                     'row': row_idx,
