@@ -12,6 +12,12 @@ class Store(BaseModel):
     name: str
     retailHeadId: str
     retailHeadName: str
+    retailHeadMobileId: Optional[str] = None
+    retailHeadMobileName: Optional[str] = None
+    marketingHeadId: Optional[str] = None
+    marketingHeadName: Optional[str] = None
+    accountsHeadId: Optional[str] = None
+    accountsHeadName: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -21,5 +27,8 @@ class StoreCreate(BaseModel):
     storeId: str
     name: str
     retailHeadId: str
+    retailHeadMobileId: Optional[str] = None
+    marketingHeadId: Optional[str] = None
+    accountsHeadId: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
