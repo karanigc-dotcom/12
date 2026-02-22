@@ -30,8 +30,8 @@ def require_admin(current_user: User):
 
 
 def require_manager(current_user: User):
-    """Verify user is manager."""
-    if current_user.role != 'manager':
+    """Verify user is any manager type."""
+    if current_user.role not in ('manager', 'manager_mobile', 'manager_accounts'):
         raise HTTPException(status_code=403, detail='Manager access required')
 
 
