@@ -152,30 +152,44 @@ async def delete_task(task_id: str, current_user: User = Depends(get_current_use
 async def create_store(store_data: StoreCreate, current_user: User = Depends(get_current_user)):
     """Create a new store."""
     require_admin(current_user)
-    
+
     retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
     if not retail_head:
         raise HTTPException(status_code=404, detail='Retail head not found')
-    
+
+    # Resolve optional head names
+    head_names = {}
+    for field, head_id in [('retailHeadMobile', store_data.retailHeadMobileId),
+                           ('marketingHead', store_data.marketingHeadId),
+                           ('accountsHead', store_data.accountsHeadId)]:
+        if head_id:
+            u = await db.users.find_one({'id': head_id}, {'_id': 0, 'email': 1})
+            head_names[f'{field}Name'] = u['email'] if u else ''
+
     store_obj = Store(
         storeId=store_data.storeId,
         name=store_data.name,
         retailHeadId=store_data.retailHeadId,
         retailHeadName=retail_head['email'],
+        retailHeadMobileId=store_data.retailHeadMobileId,
+        retailHeadMobileName=head_names.get('retailHeadMobileName'),
+        marketingHeadId=store_data.marketingHeadId,
+        marketingHeadName=head_names.get('marketingHeadName'),
+        accountsHeadId=store_data.accountsHeadId,
+        accountsHeadName=head_names.get('accountsHeadName'),
         latitude=store_data.latitude,
-        longitude=store_data.longitude
+        longitude=store_data.longitude,
     )
-    
+
     doc = store_obj.model_dump()
     doc['createdAt'] = doc['createdAt'].isoformat()
-    
     await db.stores.insert_one(doc)
-    
-    await db.users.update_one(
-        {'id': store_data.retailHeadId},
-        {'$addToSet': {'assignedStores': store_data.storeId}}
-    )
-    
+
+    # Add store to all assigned heads
+    for head_id in [store_data.retailHeadId, store_data.retailHeadMobileId, store_data.marketingHeadId, store_data.accountsHeadId]:
+        if head_id:
+            await db.users.update_one({'id': head_id}, {'$addToSet': {'assignedStores': store_data.storeId}})
+
     return store_obj
 
 
@@ -183,22 +197,39 @@ async def create_store(store_data: StoreCreate, current_user: User = Depends(get
 async def update_store(store_id: str, store_data: StoreCreate, current_user: User = Depends(get_current_user)):
     """Update a store."""
     require_admin(current_user)
-    
+
     retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
     if not retail_head:
         raise HTTPException(status_code=404, detail='Retail head not found')
-    
+
     old_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
-    if old_store and old_store.get('retailHeadId') != store_data.retailHeadId:
-        await db.users.update_one(
-            {'id': old_store['retailHeadId']},
-            {'$pull': {'assignedStores': old_store['storeId']}}
-        )
-        await db.users.update_one(
-            {'id': store_data.retailHeadId},
-            {'$addToSet': {'assignedStores': store_data.storeId}}
-        )
-    
+
+    # Update assignedStores for all head types
+    head_fields = [
+        ('retailHeadId', store_data.retailHeadId),
+        ('retailHeadMobileId', store_data.retailHeadMobileId),
+        ('marketingHeadId', store_data.marketingHeadId),
+        ('accountsHeadId', store_data.accountsHeadId),
+    ]
+    if old_store:
+        sid = old_store.get('storeId', '')
+        for field_name, new_id in head_fields:
+            old_id = old_store.get(field_name)
+            if old_id and old_id != new_id:
+                await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': sid}})
+            if new_id:
+                await db.users.update_one({'id': new_id}, {'$addToSet': {'assignedStores': store_data.storeId}})
+
+    head_names = {}
+    for field, head_id in [('retailHeadMobile', store_data.retailHeadMobileId),
+                           ('marketingHead', store_data.marketingHeadId),
+                           ('accountsHead', store_data.accountsHeadId)]:
+        if head_id:
+            u = await db.users.find_one({'id': head_id}, {'_id': 0, 'email': 1})
+            head_names[f'{field}Name'] = u['email'] if u else ''
+        else:
+            head_names[f'{field}Name'] = None
+
     await db.stores.update_one(
         {'id': store_id},
         {'$set': {
@@ -206,11 +237,17 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
             'name': store_data.name,
             'retailHeadId': store_data.retailHeadId,
             'retailHeadName': retail_head['email'],
+            'retailHeadMobileId': store_data.retailHeadMobileId,
+            'retailHeadMobileName': head_names.get('retailHeadMobileName'),
+            'marketingHeadId': store_data.marketingHeadId,
+            'marketingHeadName': head_names.get('marketingHeadName'),
+            'accountsHeadId': store_data.accountsHeadId,
+            'accountsHeadName': head_names.get('accountsHeadName'),
             'latitude': store_data.latitude,
-            'longitude': store_data.longitude
+            'longitude': store_data.longitude,
         }}
     )
-    
+
     updated_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
     return Store(**updated_store)
 
