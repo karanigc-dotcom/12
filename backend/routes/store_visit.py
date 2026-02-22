@@ -99,9 +99,12 @@ async def delete_checklist_item(item_id: str, current_user: User = Depends(get_c
 
 # ==================== RETAIL HEAD - STORE VISIT FLOW ====================
 
+HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
+
+
 def _require_head(u: User):
-    if u.role != 'head':
-        raise HTTPException(status_code=403, detail='Retail head access required')
+    if u.role not in HEAD_ROLES:
+        raise HTTPException(status_code=403, detail='Head access required')
 
 
 @router.get('/head/visit-stores')
