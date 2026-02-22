@@ -231,14 +231,21 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
                 await db.users.update_one({'id': new_id}, {'$addToSet': {'assignedStores': store_data.storeId}})
 
     head_names = {}
-    for field, head_id in [('retailHeadMobile', store_data.retailHeadMobileId),
-                           ('marketingHead', store_data.marketingHeadId),
-                           ('accountsHead', store_data.accountsHeadId)]:
-        if head_id:
-            u = await db.users.find_one({'id': head_id}, {'_id': 0, 'email': 1})
+    for field, uid in [('retailHeadMobile', store_data.retailHeadMobileId),
+                       ('marketingHead', store_data.marketingHeadId),
+                       ('accountsHead', store_data.accountsHeadId),
+                       ('storeManagerMobile', store_data.storeManagerMobileId),
+                       ('storeAccounts', store_data.storeAccountsId)]:
+        if uid:
+            u = await db.users.find_one({'id': uid}, {'_id': 0, 'email': 1})
             head_names[f'{field}Name'] = u['email'] if u else ''
         else:
             head_names[f'{field}Name'] = None
+
+    # Set storeId for new manager types
+    for uid in [store_data.storeManagerMobileId, store_data.storeAccountsId]:
+        if uid:
+            await db.users.update_one({'id': uid}, {'$set': {'storeId': store_data.storeId}})
 
     await db.stores.update_one(
         {'id': store_id},
@@ -253,6 +260,10 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
             'marketingHeadName': head_names.get('marketingHeadName'),
             'accountsHeadId': store_data.accountsHeadId,
             'accountsHeadName': head_names.get('accountsHeadName'),
+            'storeManagerMobileId': store_data.storeManagerMobileId,
+            'storeManagerMobileName': head_names.get('storeManagerMobileName'),
+            'storeAccountsId': store_data.storeAccountsId,
+            'storeAccountsName': head_names.get('storeAccountsName'),
             'latitude': store_data.latitude,
             'longitude': store_data.longitude,
         }}
