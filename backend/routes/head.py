@@ -14,11 +14,14 @@ from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
 router = APIRouter(prefix="/head", tags=["Retail Head"])
 
+# All head role types
+HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
+
 
 def require_head(current_user: User):
-    """Verify user is a retail head."""
-    if current_user.role != 'head':
-        raise HTTPException(status_code=403, detail='Retail head access required')
+    """Verify user is any head type."""
+    if current_user.role not in HEAD_ROLES:
+        raise HTTPException(status_code=403, detail='Head access required')
 
 
 @router.get('/submissions', response_model=List[DailySubmission])
@@ -27,17 +30,33 @@ async def get_head_submissions(
     page_size: int = DEFAULT_PAGE_SIZE,
     current_user: User = Depends(get_current_user)
 ):
-    """Get submissions from assigned stores with pagination."""
+    """Get submissions from assigned stores, filtered to tasks assigned to this head type."""
     require_head(current_user)
-    
+
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
-    
-    submissions = await db.submissions.find(
-        {'storeId': {'$in': current_user.assignedStores or []}},
-        {'_id': 0}
-    ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    
+
+    assigned = current_user.assignedStores or []
+
+    # Get task IDs that this head type reviews
+    task_query = {'reviewerHeadType': current_user.role}
+    tasks = await db.task_templates.find(task_query, {'_id': 0, 'id': 1}).to_list(500)
+    task_ids = [t['id'] for t in tasks]
+
+    # Also include tasks with no reviewerHeadType set (legacy — default to retail head)
+    if current_user.role == 'head':
+        legacy_tasks = await db.task_templates.find(
+            {'reviewerHeadType': {'$exists': False}}, {'_id': 0, 'id': 1}
+        ).to_list(500)
+        task_ids.extend([t['id'] for t in legacy_tasks])
+
+    query = {'storeId': {'$in': assigned}}
+    if task_ids:
+        query['taskTemplateId'] = {'$in': task_ids}
+    else:
+        query['taskTemplateId'] = '__none__'  # No matching tasks
+
+    submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     return [DailySubmission(**s) for s in submissions]
 
 
