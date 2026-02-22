@@ -36,9 +36,9 @@ def require_manager(current_user: User):
 
 
 def require_head(current_user: User):
-    """Verify user is retail head."""
-    if current_user.role != 'head':
-        raise HTTPException(status_code=403, detail='Retail head access required')
+    """Verify user is any head type."""
+    if current_user.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
+        raise HTTPException(status_code=403, detail='Head access required')
 
 
 # ==================== ADMIN - INVENTORY MANAGEMENT ====================
