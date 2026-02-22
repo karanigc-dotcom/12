@@ -17,18 +17,49 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/manager", tags=["Store Manager"])
 
 
+MANAGER_ROLES = ['manager', 'manager_mobile', 'manager_accounts']
+
+# Maps manager role to the head reviewer types they handle
+MANAGER_ROLE_TO_HEAD_TYPES = {
+    'manager': ['head', 'head_marketing'],  # SM handles retail head + marketing tasks
+    'manager_mobile': ['head_mobile'],       # SM Mobile handles mobile head tasks
+    'manager_accounts': ['head_accounts'],   # SM Accounts handles accounts head tasks
+}
+
+
 def require_manager(current_user: User):
-    """Verify user is a store manager."""
-    if current_user.role != 'manager':
+    """Verify user is any manager type."""
+    if current_user.role not in MANAGER_ROLES:
         raise HTTPException(status_code=403, detail='Manager access required')
 
 
 @router.get('/tasks', response_model=List[TaskTemplate])
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
-    """Get all available tasks for the manager."""
+    """Get tasks for this manager type based on reviewerHeadType mapping."""
     require_manager(current_user)
-    
-    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+
+    # Determine which head types this manager handles
+    head_types = MANAGER_ROLE_TO_HEAD_TYPES.get(current_user.role, ['head'])
+
+    # Check if the store has the specialized manager assigned
+    # If not, regular manager gets those tasks too (fallback)
+    if current_user.role == 'manager' and current_user.storeId:
+        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if store:
+            if not store.get('storeManagerMobileId'):
+                head_types.append('head_mobile')
+            if not store.get('storeAccountsId'):
+                head_types.append('head_accounts')
+
+    query = {'reviewerHeadType': {'$in': head_types}}
+    tasks = await db.task_templates.find(query, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+
+    # Also include legacy tasks (no reviewerHeadType) for regular manager
+    if current_user.role == 'manager':
+        legacy = await db.task_templates.find({'reviewerHeadType': {'$exists': False}}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+        seen = {t['id'] for t in tasks}
+        tasks.extend([t for t in legacy if t['id'] not in seen])
+
     return [TaskTemplate(**t) for t in tasks]
 
 
