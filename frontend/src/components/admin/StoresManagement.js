@@ -32,6 +32,8 @@ const StoresManagement = () => {
     retailHeadMobileId: '',
     marketingHeadId: '',
     accountsHeadId: '',
+    storeManagerMobileId: '',
+    storeAccountsId: '',
     latitude: '',
     longitude: '',
   });
@@ -92,6 +94,8 @@ const StoresManagement = () => {
       retailHeadMobileId: store.retailHeadMobileId || '',
       marketingHeadId: store.marketingHeadId || '',
       accountsHeadId: store.accountsHeadId || '',
+      storeManagerMobileId: store.storeManagerMobileId || '',
+      storeAccountsId: store.storeAccountsId || '',
       latitude: store.latitude || '',
       longitude: store.longitude || '',
     });
@@ -100,7 +104,7 @@ const StoresManagement = () => {
   };
 
   const resetForm = () => {
-    setFormData({ storeId: '', name: '', retailHeadId: '', retailHeadMobileId: '', marketingHeadId: '', accountsHeadId: '', latitude: '', longitude: '' });
+    setFormData({ storeId: '', name: '', retailHeadId: '', retailHeadMobileId: '', marketingHeadId: '', accountsHeadId: '', storeManagerMobileId: '', storeAccountsId: '', latitude: '', longitude: '' });
     setEditMode(false);
     setCurrentStore(null);
   };
