@@ -194,6 +194,20 @@ const TasksManagement = () => {
                   />
                 </div>
               )}
+              <div>
+                <Label>Reviewed By</Label>
+                <Select value={formData.reviewerHeadType} onValueChange={(v) => setFormData({ ...formData, reviewerHeadType: v })}>
+                  <SelectTrigger className="mt-1" data-testid="task-reviewer-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="head">Retail Head</SelectItem>
+                    <SelectItem value="head_mobile">Retail Head Mobile</SelectItem>
+                    <SelectItem value="head_marketing">Marketing Head</SelectItem>
+                    <SelectItem value="head_accounts">Accounts Head</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="flex items-center justify-between">
                 <Label>Has Deadline</Label>
                 <Switch
