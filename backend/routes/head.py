@@ -64,25 +64,28 @@ async def get_head_submissions(
 async def review_submission(review_data: ReviewSubmission, current_user: User = Depends(get_current_user)):
     """Review and approve/reject a submission."""
     require_head(current_user)
-    
+
     submission = await db.submissions.find_one({'id': review_data.submissionId}, {'_id': 0})
     if not submission:
         raise HTTPException(status_code=404, detail='Submission not found')
-    
+
     if submission.get('storeId') not in (current_user.assignedStores or []):
-        raise HTTPException(status_code=403, detail='You can only review submissions from assigned stores')
-    
-    await db.submissions.update_one(
-        {'id': review_data.submissionId},
-        {'$set': {
-            'status': review_data.status,
-            'rating': review_data.rating,
-            'comments': review_data.comments,
-            'reviewedBy': current_user.email,
-            'reviewedAt': datetime.now(timezone.utc).isoformat()
-        }}
-    )
-    
+        raise HTTPException(status_code=403, detail=f'Store {submission.get("storeId")} not in your assigned stores')
+
+    try:
+        await db.submissions.update_one(
+            {'id': review_data.submissionId},
+            {'$set': {
+                'status': review_data.status,
+                'rating': review_data.rating,
+                'comments': review_data.comments or None,
+                'reviewedBy': current_user.email,
+                'reviewedAt': datetime.now(timezone.utc).isoformat()
+            }}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f'Database error: {str(e)}')
+
     return {'success': True}
 
 
