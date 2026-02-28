@@ -40,7 +40,14 @@ async def create_indexes():
     try:
         logger.info("Creating database indexes...")
         
-        # Submissions indexes - most queried collection
+        # ID indexes — critical for lookups by UUID
+        await db.submissions.create_index("id", unique=True)
+        await db.users.create_index("id", unique=True)
+        await db.mobile_audit_tasks.create_index("id", unique=True)
+        await db.failed_audit_resolutions.create_index("id", unique=True)
+        await db.store_visits.create_index("id", unique=True)
+        
+        # Submissions indexes
         await db.submissions.create_index([("storeManagerId", ASCENDING), ("date", DESCENDING)])
         await db.submissions.create_index([("storeId", ASCENDING), ("date", DESCENDING)])
         await db.submissions.create_index([("taskTemplateId", ASCENDING), ("date", DESCENDING)])
