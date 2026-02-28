@@ -23,6 +23,7 @@ const StoreVisitFlow = ({ onClose }) => {
   const [visitStartTime, setVisitStartTime] = useState(null);
   const [checklist, setChecklist] = useState([]);
   const [ratings, setRatings] = useState({});
+  const [showRemoteOption, setShowRemoteOption] = useState(false);
   const fileRef = useRef(null);
 
   useEffect(() => {
