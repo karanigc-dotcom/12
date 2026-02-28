@@ -50,6 +50,7 @@ class StoreVisitCheckout(BaseModel):
     visitId: str
     latitude: float
     longitude: float
+    forceRemote: bool = False
 
 
 # ==================== ADMIN - CHECKLIST MANAGEMENT ====================
