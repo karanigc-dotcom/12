@@ -11,22 +11,25 @@ logger = logging.getLogger(__name__)
 client = AsyncIOMotorClient(
     MONGO_URL,
     # Connection pool settings
-    maxPoolSize=50,           # Maximum connections in the pool
-    minPoolSize=10,           # Minimum connections to maintain
-    maxIdleTimeMS=30000,      # Close idle connections after 30 seconds
+    maxPoolSize=50,
+    minPoolSize=10,
+    maxIdleTimeMS=30000,
     
-    # Timeout settings - fail fast instead of hanging
-    connectTimeoutMS=10000,   # 10 seconds to establish connection
-    serverSelectionTimeoutMS=10000,  # 10 seconds to select a server
-    socketTimeoutMS=30000,    # 30 seconds for socket operations
+    # Timeout settings - generous for Atlas under load
+    connectTimeoutMS=20000,
+    serverSelectionTimeoutMS=20000,
+    socketTimeoutMS=60000,
     
     # Retry settings
-    retryWrites=True,         # Automatically retry failed writes
-    retryReads=True,          # Automatically retry failed reads
+    retryWrites=True,
+    retryReads=True,
     
     # Performance settings
-    w='majority',             # Write concern for durability
-    journal=True,             # Wait for journal commit
+    w='majority',
+    journal=True,
+    
+    # Read from secondaries to reduce primary load
+    readPreference='secondaryPreferred',
 )
 
 db = client[DB_NAME]
