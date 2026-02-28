@@ -4,6 +4,7 @@ from fastapi.responses import StreamingResponse
 from typing import List
 from datetime import datetime, timezone, timedelta
 import io
+import logging
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
@@ -11,6 +12,8 @@ from core.security import User, get_current_user
 from models.submission import DailySubmission, ReviewSubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/head", tags=["Retail Head"])
 
