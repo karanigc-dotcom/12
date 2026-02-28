@@ -217,11 +217,16 @@ async def checkout_store_visit(data: StoreVisitCheckout, current_user: User = De
         raise HTTPException(status_code=400, detail='Visit already checked out')
 
     # Geo-fencing check at checkout
+    remote_checkout = False
+    checkout_distance = None
     store = await db.stores.find_one({'storeId': visit['storeId']}, {'_id': 0})
     if store and store.get('latitude') and store.get('longitude'):
         distance = calculate_distance_meters(data.latitude, data.longitude, store['latitude'], store['longitude'])
+        checkout_distance = round(distance)
         if distance > GEOFENCE_RADIUS_METERS:
-            raise HTTPException(status_code=400, detail=f'You must be within {GEOFENCE_RADIUS_METERS}m of the store to checkout. Distance: {round(distance)}m')
+            if not data.forceRemote:
+                raise HTTPException(status_code=400, detail=f'You are {round(distance)}m from store. Use "Remote Checkout" if you already left.')
+            remote_checkout = True
 
     now = datetime.now(timezone.utc)
     started = datetime.fromisoformat(visit['startedAt'].replace('Z', '+00:00')) if visit.get('startedAt') else now
@@ -234,11 +239,14 @@ async def checkout_store_visit(data: StoreVisitCheckout, current_user: User = De
             'checkoutAt': now.isoformat(),
             'checkoutLatitude': data.latitude,
             'checkoutLongitude': data.longitude,
+            'checkoutDistance': checkout_distance,
+            'remoteCheckout': remote_checkout,
             'timeSpentMinutes': time_spent,
             'completedAt': now.isoformat(),
         }}
     )
-    return {'success': True, 'timeSpentMinutes': time_spent, 'message': f'Checkout complete. Time spent: {time_spent} minutes.'}
+    msg = f'Remote checkout complete. Time: {time_spent} min. Distance: {checkout_distance}m' if remote_checkout else f'Checkout complete. Time: {time_spent} min.'
+    return {'success': True, 'timeSpentMinutes': time_spent, 'remoteCheckout': remote_checkout, 'message': msg}
 
 
 @router.get('/head/active-visit')
