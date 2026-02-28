@@ -262,14 +262,31 @@ const StoreVisitFlow = ({ onClose }) => {
         <CheckCircle className="w-16 h-16 text-green-500 mx-auto" />
         <h2 className="text-xl font-semibold">Checklist Completed!</h2>
         <p className="text-muted-foreground">Time at store: <strong>{getElapsedTime()}</strong></p>
-        <p className="text-sm text-muted-foreground">When you are ready to leave, checkout below. You must be within the store range.</p>
-        <div className="flex items-center justify-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700 max-w-sm mx-auto">
-          <MapPin className="w-4 h-4 flex-shrink-0" /><span>Location will be verified at checkout</span>
-        </div>
-        <Button onClick={handleCheckout} disabled={submitting} className="btn-primary px-8" data-testid="checkout-btn">
-          {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Checking out...</> :
-            <><CheckoutIcon className="w-4 h-4 mr-2" />Checkout from Store</>}
-        </Button>
+
+        {!showRemoteOption ? (
+          <>
+            <p className="text-sm text-muted-foreground">Checkout when you are ready to leave.</p>
+            <Button onClick={() => handleCheckout(false)} disabled={submitting} className="btn-primary px-8" data-testid="checkout-btn">
+              {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Checking out...</> :
+                <><CheckoutIcon className="w-4 h-4 mr-2" />Checkout from Store</>}
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200 max-w-sm mx-auto text-left">
+              <p className="text-sm text-yellow-800 font-medium">You are outside the store range.</p>
+              <p className="text-xs text-yellow-700 mt-1">If you already left the store, use Remote Checkout. This will be flagged in the report.</p>
+            </div>
+            <div className="flex gap-3 justify-center">
+              <Button onClick={() => { setShowRemoteOption(false); handleCheckout(false); }} disabled={submitting} variant="outline" data-testid="retry-checkout-btn">
+                <MapPin className="w-4 h-4 mr-2" />Retry at Store
+              </Button>
+              <Button onClick={() => handleCheckout(true)} disabled={submitting} variant="destructive" data-testid="remote-checkout-btn">
+                <CheckoutIcon className="w-4 h-4 mr-2" />{submitting ? 'Processing...' : 'Remote Checkout'}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     );
   }
