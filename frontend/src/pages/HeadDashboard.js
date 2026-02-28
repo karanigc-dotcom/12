@@ -91,7 +91,7 @@ const HeadDashboard = () => {
       fetchSubmissions();
       fetchAnalytics(period);
     } catch (error) {
-      toast.error('Failed to submit review');
+      toast.error(error.response?.data?.detail || 'Failed to submit review');
     } finally {
       setReviewing(false);
     }
