@@ -68,11 +68,16 @@ async def review_submission(review_data: ReviewSubmission, current_user: User = 
     """Review and approve/reject a submission."""
     require_head(current_user)
 
+    logger.info(f"Review attempt by {current_user.email} (role={current_user.role}) for submission {review_data.submissionId}")
+
     submission = await db.submissions.find_one({'id': review_data.submissionId}, {'_id': 0})
     if not submission:
+        logger.warning(f"Submission {review_data.submissionId} not found")
         raise HTTPException(status_code=404, detail='Submission not found')
 
-    if submission.get('storeId') not in (current_user.assignedStores or []):
+    assigned = current_user.assignedStores or []
+    if submission.get('storeId') not in assigned:
+        logger.warning(f"Store {submission.get('storeId')} not in assignedStores {assigned} for {current_user.email}")
         raise HTTPException(status_code=403, detail=f'Store {submission.get("storeId")} not in your assigned stores')
 
     try:
@@ -86,7 +91,9 @@ async def review_submission(review_data: ReviewSubmission, current_user: User = 
                 'reviewedAt': datetime.now(timezone.utc).isoformat()
             }}
         )
+        logger.info(f"Review submitted: {review_data.submissionId} -> {review_data.status}")
     except Exception as e:
+        logger.error(f"Review DB error: {e}")
         raise HTTPException(status_code=500, detail=f'Database error: {str(e)}')
 
     return {'success': True}
