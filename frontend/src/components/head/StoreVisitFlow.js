@@ -115,17 +115,26 @@ const StoreVisitFlow = ({ onClose }) => {
     finally { setSubmitting(false); }
   };
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (forceRemote = false) => {
     setSubmitting(true);
     try {
-      toast.info('Verifying checkout location...');
+      toast.info(forceRemote ? 'Processing remote checkout...' : 'Verifying checkout location...');
       const loc = await getLocation();
       const res = await axios.post(`${API}/head/visit/checkout`, {
-        visitId, latitude: loc.latitude, longitude: loc.longitude,
+        visitId, latitude: loc.latitude, longitude: loc.longitude, forceRemote,
       });
-      toast.success(`${res.data.message}`);
+      toast.success(res.data.message);
       setStep('done');
-    } catch (e) { toast.error(e.response?.data?.detail || e.message || 'Failed'); }
+    } catch (e) {
+      const detail = e.response?.data?.detail || e.message || 'Failed';
+      // If geo-check failed, show option to force remote checkout
+      if (detail.includes('Remote Checkout') || detail.includes('from store')) {
+        toast.error(detail);
+        setShowRemoteOption(true);
+      } else {
+        toast.error(detail);
+      }
+    }
     finally { setSubmitting(false); }
   };
 
