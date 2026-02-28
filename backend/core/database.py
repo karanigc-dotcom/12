@@ -72,12 +72,26 @@ async def create_indexes():
         
         # Stores indexes
         await db.stores.create_index("storeId", unique=True)
-        await db.stores.create_index("code")
-        await db.stores.create_index("assignedHeadId")
+        await db.stores.create_index("retailHeadId")
+        await db.stores.create_index("retailHeadMobileId")
+        await db.stores.create_index("marketingHeadId")
+        await db.stores.create_index("accountsHeadId")
         
         # Task templates indexes
         await db.task_templates.create_index("id", unique=True)
-        await db.task_templates.create_index("isActive")
+        await db.task_templates.create_index("reviewerHeadType")
+        
+        # Failed audit resolutions indexes
+        await db.failed_audit_resolutions.create_index([("storeId", ASCENDING), ("status", ASCENDING)])
+        await db.failed_audit_resolutions.create_index("auditTaskId")
+        
+        # Location pings indexes
+        await db.location_pings.create_index([("managerId", ASCENDING), ("date", DESCENDING)])
+        
+        # Store visits indexes
+        await db.store_visits.create_index([("retailHeadId", ASCENDING), ("date", DESCENDING)])
+        await db.store_visits.create_index("storeId")
+        await db.store_visits.create_index("status")
         
         # Push subscriptions indexes
         await db.push_subscriptions.create_index("userId")
