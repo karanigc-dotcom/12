@@ -99,7 +99,7 @@ async def update_checklist_item(item_id: str, item: ChecklistItemCreate, current
     _require_admin(current_user)
     await db.visit_checklist_items.update_one(
         {'id': item_id},
-        {'$set': {'title': item.title, 'description': item.description, 'order': item.order, 'headType': item.headType}}
+        {'$set': {'title': item.title, 'description': item.description, 'order': item.order, 'headType': item.headType, 'photoRequired': item.photoRequired}}
     )
     updated = await db.visit_checklist_items.find_one({'id': item_id}, {'_id': 0})
     return updated
