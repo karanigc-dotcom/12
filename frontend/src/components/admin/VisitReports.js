@@ -81,7 +81,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
           <PopoverContent className="w-auto p-0" align="start">
             <Calendar mode="single" selected={dateTo} onSelect={d => d && setDateTo(d)} disabled={d => d < dateFrom || d > today} /></PopoverContent>
         </Popover>
-        <Select value={headTypeFilter} onValueChange={setHeadTypeFilter}>
+        <Select value={headTypeFilter} onValueChange={(v) => { setHeadTypeFilter(v); setHeadFilter('all'); }}>
           <SelectTrigger className="w-[160px]"><SelectValue placeholder="All Head Types" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Head Types</SelectItem>
@@ -92,7 +92,9 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
           <SelectTrigger className="w-[200px]"><SelectValue placeholder="All Heads" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Heads</SelectItem>
-            {heads.map(h => <SelectItem key={h.id} value={h.id}>{h.name || h.email}</SelectItem>)}
+            {heads.filter(h => headTypeFilter === 'all' || h.role === headTypeFilter).map(h => (
+              <SelectItem key={h.id} value={h.id}>{h.name || h.email} <span className="text-muted-foreground">({HEAD_LABELS[h.role] || h.role})</span></SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
