@@ -85,6 +85,7 @@ async def create_checklist_item(item: ChecklistItemCreate, current_user: User = 
         'description': item.description,
         'order': item.order,
         'headType': item.headType,
+        'photoRequired': item.photoRequired,
         'active': True,
         'createdAt': datetime.now(timezone.utc).isoformat(),
     }
