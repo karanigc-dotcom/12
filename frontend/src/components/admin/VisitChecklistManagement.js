@@ -107,6 +107,15 @@ const VisitChecklistManagement = () => {
                 <Textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   placeholder="Detailed instructions..." rows={2} data-testid="checklist-desc-input" />
               </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label>Photo Required</Label>
+                  <p className="text-xs text-muted-foreground">Head must upload a photo for this parameter</p>
+                </div>
+                <Switch checked={formData.photoRequired}
+                  onCheckedChange={(checked) => setFormData({ ...formData, photoRequired: checked })}
+                  data-testid="checklist-photo-required" />
+              </div>
               <div>
                 <Label>Display Order</Label>
                 <Input type="number" min="0" value={formData.order}
