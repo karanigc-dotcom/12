@@ -12,18 +12,26 @@ import { Plus, Trash2, Edit, ClipboardCheck, GripVertical } from 'lucide-react';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const HEAD_TYPES = [
+  { key: 'head', label: 'Retail Head' },
+  { key: 'head_mobile', label: 'RH Mobile' },
+  { key: 'head_marketing', label: 'Marketing Head' },
+  { key: 'head_accounts', label: 'Accounts Head' },
+];
+
 const VisitChecklistManagement = () => {
+  const [activeTab, setActiveTab] = useState('head');
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentItem, setCurrentItem] = useState(null);
   const [formData, setFormData] = useState({ title: '', description: '', order: 0 });
 
-  useEffect(() => { fetchItems(); }, []);
+  useEffect(() => { fetchItems(); }, [activeTab]);
 
   const fetchItems = async () => {
     try {
-      const res = await axios.get(`${API}/admin/visit-checklist`);
+      const res = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`);
       setItems(res.data);
     } catch (e) { console.error(e); }
   };
@@ -31,11 +39,12 @@ const VisitChecklistManagement = () => {
   const handleSave = async () => {
     if (!formData.title.trim()) { toast.error('Title is required'); return; }
     try {
+      const payload = { ...formData, headType: activeTab, order: editMode ? formData.order : items.length };
       if (editMode) {
-        await axios.put(`${API}/admin/visit-checklist/${currentItem.id}`, formData);
+        await axios.put(`${API}/admin/visit-checklist/${currentItem.id}`, payload);
         toast.success('Item updated');
       } else {
-        await axios.post(`${API}/admin/visit-checklist`, { ...formData, order: items.length });
+        await axios.post(`${API}/admin/visit-checklist`, payload);
         toast.success('Item created');
       }
       setOpen(false);
@@ -66,23 +75,25 @@ const VisitChecklistManagement = () => {
     setCurrentItem(null);
   };
 
+  const activeLabel = HEAD_TYPES.find(h => h.key === activeTab)?.label || 'Retail Head';
+
   return (
     <div>
       <div className="flex justify-between items-center mb-6">
         <div>
           <h2 className="text-2xl font-semibold">Visit Checklist</h2>
-          <p className="text-sm text-muted-foreground">Define parameters for retail head store visit ratings (1-10 scale)</p>
+          <p className="text-sm text-muted-foreground">Define checklist parameters per head type (1-10 rating scale)</p>
         </div>
         <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) resetForm(); }}>
           <DialogTrigger asChild>
             <Button className="btn-primary" data-testid="add-checklist-item-btn">
-              <Plus className="w-4 h-4 mr-2" />Add Parameter
+              <Plus className="w-4 h-4 mr-2" />Add to {activeLabel}
             </Button>
           </DialogTrigger>
           <DialogContent data-testid="checklist-item-dialog">
             <DialogHeader>
-              <DialogTitle>{editMode ? 'Edit Parameter' : 'Add Checklist Parameter'}</DialogTitle>
-              <DialogDescription>Retail heads will rate stores on this parameter (1-10)</DialogDescription>
+              <DialogTitle>{editMode ? 'Edit Parameter' : `Add Parameter — ${activeLabel}`}</DialogTitle>
+              <DialogDescription>This parameter will appear in the {activeLabel}'s visit checklist</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div>
@@ -93,13 +104,12 @@ const VisitChecklistManagement = () => {
               <div>
                 <Label>Description (Optional)</Label>
                 <Textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Detailed instructions for what to check..." rows={2} data-testid="checklist-desc-input" />
+                  placeholder="Detailed instructions..." rows={2} data-testid="checklist-desc-input" />
               </div>
               <div>
                 <Label>Display Order</Label>
                 <Input type="number" min="0" value={formData.order}
-                  onChange={(e) => setFormData({ ...formData, order: parseInt(e.target.value) || 0 })}
-                  data-testid="checklist-order-input" />
+                  onChange={(e) => setFormData({ ...formData, order: parseInt(e.target.value) || 0 })} />
               </div>
               <Button onClick={handleSave} className="w-full btn-primary" data-testid="save-checklist-btn">
                 {editMode ? 'Update' : 'Add Parameter'}
@@ -109,12 +119,31 @@ const VisitChecklistManagement = () => {
         </Dialog>
       </div>
 
+      {/* Head Type Tabs */}
+      <div className="flex space-x-1 border-b mb-6">
+        {HEAD_TYPES.map(ht => (
+          <button key={ht.key} onClick={() => setActiveTab(ht.key)}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === ht.key
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+            data-testid={`checklist-tab-${ht.key}`}>
+            {ht.label}
+            {items.length > 0 && activeTab === ht.key && (
+              <span className="ml-2 px-1.5 py-0.5 text-xs rounded-full bg-primary/10">{items.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Items List */}
       {items.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <ClipboardCheck className="w-12 h-12 mx-auto mb-3 opacity-50" />
-            <p>No checklist parameters defined yet</p>
-            <p className="text-sm">Add parameters that retail heads will use to rate stores during visits</p>
+            <p>No checklist items for <strong>{activeLabel}</strong></p>
+            <p className="text-sm mt-1">Add parameters that {activeLabel}s will rate during store visits</p>
           </CardContent>
         </Card>
       ) : (
@@ -123,9 +152,7 @@ const VisitChecklistManagement = () => {
             <Card key={item.id} className="card-hover" data-testid={`checklist-item-${item.id}`}>
               <CardContent className="py-4">
                 <div className="flex items-center gap-4">
-                  <div className="text-muted-foreground">
-                    <GripVertical className="w-4 h-4" />
-                  </div>
+                  <div className="text-muted-foreground"><GripVertical className="w-4 h-4" /></div>
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold px-2 py-0.5 rounded bg-primary/10 text-primary">#{idx + 1}</span>
@@ -134,18 +161,14 @@ const VisitChecklistManagement = () => {
                     {item.description && <p className="text-sm text-muted-foreground mt-1">{item.description}</p>}
                   </div>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => handleEdit(item)} data-testid={`edit-checklist-${item.id}`}>
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id)} data-testid={`delete-checklist-${item.id}`}>
-                      <Trash2 className="w-4 h-4 text-red-500" />
-                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => handleEdit(item)}><Edit className="w-4 h-4" /></Button>
+                    <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
                   </div>
                 </div>
               </CardContent>
             </Card>
           ))}
-          <p className="text-xs text-muted-foreground text-center">{items.length} parameter{items.length !== 1 ? 's' : ''} — Retail heads rate each on a 1-10 scale</p>
+          <p className="text-xs text-muted-foreground text-center">{items.length} parameter{items.length !== 1 ? 's' : ''} for {activeLabel}</p>
         </div>
       )}
     </div>
