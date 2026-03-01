@@ -103,6 +103,12 @@ const StoreVisitFlow = ({ onClose }) => {
   };
 
   const handleSubmitChecklist = async () => {
+    // Validate required photos
+    const missingPhotos = checklist.filter(item => item.photoRequired && !ratings[item.id]?.photo);
+    if (missingPhotos.length > 0) {
+      toast.error(`Photo required for: ${missingPhotos.map(i => i.title).join(', ')}`);
+      return;
+    }
     setSubmitting(true);
     try {
       const ratingsList = checklist.map(item => ({
