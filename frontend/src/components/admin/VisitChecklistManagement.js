@@ -26,7 +26,7 @@ const VisitChecklistManagement = () => {
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentItem, setCurrentItem] = useState(null);
-  const [formData, setFormData] = useState({ title: '', description: '', order: 0 });
+  const [formData, setFormData] = useState({ title: '', description: '', order: 0, photoRequired: false });
 
   useEffect(() => { fetchItems(); }, [activeTab]);
 
@@ -56,7 +56,7 @@ const VisitChecklistManagement = () => {
 
   const handleEdit = (item) => {
     setCurrentItem(item);
-    setFormData({ title: item.title, description: item.description || '', order: item.order || 0 });
+    setFormData({ title: item.title, description: item.description || '', order: item.order || 0, photoRequired: item.photoRequired || false });
     setEditMode(true);
     setOpen(true);
   };
@@ -71,7 +71,7 @@ const VisitChecklistManagement = () => {
   };
 
   const resetForm = () => {
-    setFormData({ title: '', description: '', order: 0 });
+    setFormData({ title: '', description: '', order: 0, photoRequired: false });
     setEditMode(false);
     setCurrentItem(null);
   };
