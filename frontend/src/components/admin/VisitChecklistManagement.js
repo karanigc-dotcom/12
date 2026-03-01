@@ -169,6 +169,7 @@ const VisitChecklistManagement = () => {
                       <span className="font-semibold">{item.title}</span>
                     </div>
                     {item.description && <p className="text-sm text-muted-foreground mt-1">{item.description}</p>}
+                    {item.photoRequired && <span className="inline-flex items-center gap-1 text-xs text-blue-600 mt-1"><Camera className="w-3 h-3" />Photo required</span>}
                   </div>
                   <div className="flex gap-1">
                     <Button variant="ghost" size="sm" onClick={() => handleEdit(item)}><Edit className="w-4 h-4" /></Button>
