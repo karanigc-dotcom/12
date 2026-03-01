@@ -25,6 +25,7 @@ class ChecklistItemCreate(BaseModel):
     description: Optional[str] = None
     order: int = 0
     headType: str = 'head'
+    photoRequired: bool = False
 
 
 class VisitChecklistRating(BaseModel):
