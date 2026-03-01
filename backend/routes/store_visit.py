@@ -360,11 +360,22 @@ async def _build_visit_report(date_from, date_to, retail_head_id, store_id, allo
         query, {'_id': 0, 'storefrontPhoto': 0, 'ratings.photo': 0}
     ).sort('startedAt', -1).limit(500).to_list(500)
 
-    # Get all stores for "not visited" analysis
+    # Get stores relevant to the filters for "not visited" analysis
     store_query = {}
-    if allowed_head_ids:
+    if retail_head_id and retail_head_id != 'all':
+        # Specific head selected — show only their assigned stores
+        head_user = await db.users.find_one({'id': retail_head_id}, {'_id': 0, 'assignedStores': 1})
+        assigned = head_user.get('assignedStores', []) if head_user else []
+        store_query['storeId'] = {'$in': assigned}
+    elif head_type and head_type != 'all':
+        # Head type selected — show stores that have this head type assigned
+        from models.task import HEAD_ROLE_TO_STORE_FIELD
+        field = HEAD_ROLE_TO_STORE_FIELD.get(head_type, 'retailHeadId')
+        store_query[field] = {'$exists': True, '$ne': None}
+    elif allowed_head_ids:
         all_head_fields = ['retailHeadId', 'retailHeadMobileId', 'marketingHeadId', 'accountsHeadId']
         store_query['$or'] = [{f: {'$in': allowed_head_ids}} for f in all_head_fields]
+
     all_stores = await db.stores.find(store_query, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(MAX_PAGE_SIZE)
     all_store_ids = {s['storeId'] for s in all_stores}
     store_name_map = {s['storeId']: s['name'] for s in all_stores}
