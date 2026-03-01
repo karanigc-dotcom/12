@@ -235,13 +235,16 @@ const StoreVisitFlow = ({ onClose }) => {
                 <div><Label className="text-xs">Comment (optional)</Label>
                   <Textarea rows={1} placeholder="Observations..." value={ratings[item.id]?.comment || ''}
                     onChange={(e) => setRatings(prev => ({ ...prev, [item.id]: { ...prev[item.id], comment: e.target.value } }))} /></div>
-                <div><Label className="text-xs">Photo (optional)</Label>
+                <div><Label className="text-xs">{item.photoRequired ? 'Photo (required)' : 'Photo (optional)'}</Label>
+                  {item.photoRequired && !ratings[item.id]?.photo && (
+                    <p className="text-xs text-red-500 mt-0.5">Photo is mandatory for this item</p>
+                  )}
                   {ratings[item.id]?.photo ? (
                     <img src={ratings[item.id].photo} alt="Rating" className="h-20 mt-1 rounded border object-contain" />
                   ) : (
                     <div className="mt-1"><label className="cursor-pointer"><input type="file" accept="image/*" capture="environment" className="hidden"
                       onChange={(e) => handleRatingPhotoCapture(item.id, e)} />
-                      <Button variant="outline" size="sm" asChild><span><Camera className="w-3 h-3 mr-1" />Add Photo</span></Button></label></div>
+                      <Button variant={item.photoRequired ? 'default' : 'outline'} size="sm" asChild><span><Camera className="w-3 h-3 mr-1" />{item.photoRequired ? 'Take Photo *' : 'Add Photo'}</span></Button></label></div>
                   )}
                 </div>
               </CardContent>
