@@ -129,6 +129,9 @@ const PromoterDashboardPage = () => {
             </CardContent>
           </Card>
         )}
+
+        {/* My Incentives */}
+        <MyIncentives />
       </main>
     </div>
   );
