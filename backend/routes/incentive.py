@@ -187,6 +187,7 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
     _require_admin(current_user)
     doc = {
         'id': str(uuid.uuid4()), 'name': data.name, 'incentiveType': data.incentiveType,
+        'rateType': data.rateType,
         'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
         'rate': data.rate,
         'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
