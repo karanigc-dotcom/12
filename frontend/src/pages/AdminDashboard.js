@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X
+  MapPin, ClipboardCheck, Menu, X, UserCheck
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -18,6 +18,8 @@ import MobileInventoryManagement from '@/components/admin/MobileInventoryManagem
 import AttendanceReport from '@/components/admin/AttendanceReport';
 import VisitChecklistManagement from '@/components/admin/VisitChecklistManagement';
 import VisitReports from '@/components/admin/VisitReports';
+import PromoterMaster from '@/components/admin/PromoterMaster';
+import PromoterDashboard from '@/components/admin/PromoterDashboard';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
