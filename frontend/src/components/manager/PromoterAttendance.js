@@ -1,148 +1,142 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { compressImage } from '@/utils/imageCompression';
-import { UserCheck, Camera, Clock, Save, Loader2 } from 'lucide-react';
+import { UserCheck, UserPlus, UserMinus, CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const PromoterAttendance = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [addOpen, setAddOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeReason, setRemoveReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [records, setRecords] = useState({});
-  const fileRefs = useRef({});
+  const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => { fetch(); }, []);
 
-  const fetchData = async () => {
+  const fetch = async () => {
     setLoading(true);
-    try {
-      const r = await axios.get(`${API}/manager/promoters-today`);
-      setData(r.data);
-      // Init records from existing attendance
-      const init = {};
-      r.data.promoters.forEach(p => {
-        if (p.attendance) {
-          init[p.id] = { present: p.attendance.present, weekOff: p.attendance.weekOff || false,
-            timeIn: p.attendance.timeIn || '', photo: p.attendance.photo || null, reason: p.attendance.reason || '' };
-        } else {
-          init[p.id] = { present: true, weekOff: false, timeIn: '', photo: null, reason: '' };
-        }
-      });
-      setRecords(init);
-    } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/manager/store-promoters`); setData(r.data); }
+    catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
 
-  const handlePhoto = async (pid, e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressImage(file, { maxWidth: 800, maxHeight: 800, quality: 0.7 });
-      setRecords(prev => ({ ...prev, [pid]: { ...prev[pid], photo: compressed } }));
-    } catch { toast.error('Failed to process photo'); }
-  };
-
-  const handleSubmit = async () => {
-    const recs = data.promoters.map(p => ({
-      promoterId: p.id,
-      present: records[p.id]?.present ?? true,
-      weekOff: records[p.id]?.weekOff ?? false,
-      timeIn: records[p.id]?.timeIn || null,
-      photo: records[p.id]?.photo || null,
-      reason: records[p.id]?.reason || null,
-    }));
+  const handleAddRequest = async () => {
+    if (!addForm.name || !addForm.brand) { toast.error('Name and Brand required'); return; }
     setSubmitting(true);
     try {
-      const r = await axios.post(`${API}/manager/promoter-attendance`, { records: recs });
-      toast.success(`Attendance saved for ${r.data.saved} promoters`);
-      fetchData();
+      await axios.post(`${API}/manager/promoter-request`, { ...addForm, action: 'add' });
+      toast.success('Add request submitted for head approval');
+      setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); fetch();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
 
-  if (loading) return <Card><CardContent className="py-8 text-center text-muted-foreground">Loading promoters...</CardContent></Card>;
-  if (!data?.promoters?.length) return null;
+  const handleRemoveRequest = async () => {
+    if (!removeTarget) return;
+    setSubmitting(true);
+    try {
+      await axios.post(`${API}/manager/promoter-request`, { promoterId: removeTarget.id, action: 'remove', reason: removeReason, category: removeTarget.category });
+      toast.success('Remove request submitted for head approval');
+      setRemoveTarget(null); setRemoveReason(''); fetch();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+    finally { setSubmitting(false); }
+  };
 
-  const unmarked = data.promoters.filter(p => !p.marked).length;
+  if (loading) return <Card><CardContent className="py-6 text-center text-muted-foreground">Loading promoters...</CardContent></Card>;
+  if (!data?.promoters?.length && !data?.pendingRequests?.length) return null;
+
+  const present = data.promoters.filter(p => p.present === true);
+  const absent = data.promoters.filter(p => p.present === false);
+  const unmarked = data.promoters.filter(p => p.present === null);
 
   return (
-    <Card data-testid="promoter-attendance-card">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <UserCheck className="w-5 h-5 text-primary" />
-            <CardTitle className="text-lg">Promoter Attendance</CardTitle>
+    <>
+      <Card data-testid="promoter-attendance-card">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserCheck className="w-5 h-5 text-primary" />
+              <CardTitle className="text-lg">Store Promoters</CardTitle>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-green-600 font-medium">{present.length} present</span>
+              <span className="text-xs text-muted-foreground">/ {data.promoters.length} total</span>
+              <Dialog open={addOpen} onOpenChange={setAddOpen}>
+                <DialogTrigger asChild><Button size="sm" variant="outline"><UserPlus className="w-3 h-3 mr-1" />Add</Button></DialogTrigger>
+                <DialogContent>
+                  <DialogHeader><DialogTitle>Request New Promoter</DialogTitle>
+                    <DialogDescription>Submit for retail head approval</DialogDescription></DialogHeader>
+                  <div className="space-y-3">
+                    <div><Label>Name *</Label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} /></div>
+                    <div><Label>Mobile</Label><Input value={addForm.mobile} onChange={e => setAddForm({...addForm, mobile: e.target.value})} /></div>
+                    <div><Label>Brand *</Label><Input value={addForm.brand} onChange={e => setAddForm({...addForm, brand: e.target.value})} /></div>
+                    <div><Label>Category</Label>
+                      <Select value={addForm.category} onValueChange={v => setAddForm({...addForm, category: v})}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="Retail">Retail</SelectItem><SelectItem value="Mobile">Mobile</SelectItem><SelectItem value="Finance">Finance</SelectItem></SelectContent>
+                      </Select></div>
+                    <Button onClick={handleAddRequest} disabled={submitting} className="w-full btn-primary">{submitting ? 'Submitting...' : 'Submit Request'}</Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </div>
           </div>
-          <span className="text-sm text-muted-foreground">{data.marked}/{data.total} marked</span>
-        </div>
-        <CardDescription>Mark attendance for brand promoters at your store</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {data.promoters.map(p => {
-          const rec = records[p.id] || {};
-          const isAbsent = !rec.present && !rec.weekOff;
-          return (
-            <div key={p.id} className={`p-3 rounded-lg border ${rec.weekOff ? 'bg-gray-50 border-gray-200' : rec.present ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
-              <div className="flex items-center justify-between mb-2">
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {data.promoters.map(p => (
+            <div key={p.id} className={`flex items-center justify-between p-2 rounded-lg border text-sm ${p.present === true ? 'bg-green-50 border-green-200' : p.present === false ? 'bg-red-50 border-red-200' : 'bg-gray-50'}`}>
+              <div className="flex items-center gap-2 flex-1">
+                {p.present === true ? <CheckCircle className="w-4 h-4 text-green-600" /> :
+                 p.present === false ? <XCircle className="w-4 h-4 text-red-500" /> :
+                 <Clock className="w-4 h-4 text-gray-400" />}
                 <div>
-                  <span className="font-semibold">{p.name}</span>
+                  <span className="font-medium">{p.name}</span>
                   <span className="text-xs text-muted-foreground ml-2">{p.brand}</span>
-                  <span className={`ml-2 px-1.5 py-0.5 text-[10px] rounded-full ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
+                  <span className={`ml-1 px-1 py-0 text-[9px] rounded ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
                 </div>
-                <div className="text-xs text-muted-foreground">Off: {p.weeklyOffDay}</div>
               </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs">Present</Label>
-                  <Switch checked={rec.present && !rec.weekOff}
-                    onCheckedChange={v => setRecords(prev => ({...prev, [p.id]: {...prev[p.id], present: v, weekOff: false}}))} />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs">Week Off</Label>
-                  <Switch checked={rec.weekOff}
-                    onCheckedChange={v => setRecords(prev => ({...prev, [p.id]: {...prev[p.id], weekOff: v, present: false}}))} />
-                </div>
-                {rec.present && !rec.weekOff && (
-                  <>
-                    <div className="flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-muted-foreground" />
-                      <Input type="time" className="w-28 h-7 text-xs" value={rec.timeIn || ''}
-                        onChange={e => setRecords(prev => ({...prev, [p.id]: {...prev[p.id], timeIn: e.target.value}}))} />
-                    </div>
-                    <div>
-                      {rec.photo ? (
-                        <img src={rec.photo} alt="" className="h-8 rounded border" />
-                      ) : (
-                        <label className="cursor-pointer">
-                          <input type="file" accept="image/*" capture="environment" className="hidden"
-                            onChange={e => handlePhoto(p.id, e)} />
-                          <Button variant="outline" size="sm" asChild><span><Camera className="w-3 h-3 mr-1" />Photo</span></Button>
-                        </label>
-                      )}
-                    </div>
-                  </>
-                )}
-                {isAbsent && (
-                  <Input placeholder="Reason for absence" className="flex-1 h-7 text-xs" value={rec.reason || ''}
-                    onChange={e => setRecords(prev => ({...prev, [p.id]: {...prev[p.id], reason: e.target.value}}))} />
-                )}
+              <div className="flex items-center gap-2">
+                {p.attendance?.timeIn && <span className="text-xs text-muted-foreground">{p.attendance.timeIn}</span>}
+                <Button size="sm" variant="ghost" className="h-6 text-red-500" onClick={() => setRemoveTarget(p)}><UserMinus className="w-3 h-3" /></Button>
               </div>
             </div>
-          );
-        })}
-        <Button onClick={handleSubmit} disabled={submitting} className="w-full btn-primary" data-testid="save-attendance-btn">
-          {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving...</> : <><Save className="w-4 h-4 mr-2" />Save Attendance</>}
-        </Button>
-      </CardContent>
-    </Card>
+          ))}
+          {data.pendingRequests?.length > 0 && (
+            <div className="pt-2 border-t mt-2">
+              <p className="text-xs text-muted-foreground mb-1">Pending Requests:</p>
+              {data.pendingRequests.map(r => (
+                <div key={r.id} className="text-xs p-1.5 bg-yellow-50 rounded mb-1">
+                  <span className="font-medium">{r.action === 'add' ? '+ Add' : '- Remove'}: {r.name}</span>
+                  <span className="text-yellow-600 ml-2">Awaiting approval</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Remove Confirmation */}
+      <Dialog open={!!removeTarget} onOpenChange={() => setRemoveTarget(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Remove {removeTarget?.name}?</DialogTitle>
+            <DialogDescription>This request will go to the retail head for approval</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <div><Label>Reason</Label><Textarea value={removeReason} onChange={e => setRemoveReason(e.target.value)} placeholder="Reason for removal..." /></div>
+            <Button onClick={handleRemoveRequest} disabled={submitting} variant="destructive" className="w-full">{submitting ? 'Submitting...' : 'Submit Remove Request'}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 };
 
