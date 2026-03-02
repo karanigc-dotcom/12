@@ -64,7 +64,7 @@ const PromoterMaster = () => {
   };
 
   const resetForm = () => {
-    setForm({ name: '', mobile: '', brand: '', storeId: '', category: 'Retail', weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active' });
+    setForm({ name: '', mobile: '', email: '', password: '', brand: '', storeId: '', category: 'Retail', weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active' });
     setEditMode(false); setCurrent(null);
   };
 
