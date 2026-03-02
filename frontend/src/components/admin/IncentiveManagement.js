@@ -150,8 +150,13 @@ const IncentiveManagement = () => {
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{editMode ? 'Edit Rule' : 'Add Incentive Rule'}</DialogTitle></DialogHeader>
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-3">
                     <div><Label>Name</Label><Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} /></div>
+                    <div><Label>Applicable To</Label>
+                      <Select value={form.applicableTo} onValueChange={v => setForm({...form, applicableTo: v})}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="promoter">Promoter</SelectItem><SelectItem value="store_manager">Store Manager</SelectItem></SelectContent>
+                      </Select></div>
                     <div><Label>Type</Label>
                       <Select value={form.incentiveType} onValueChange={v => setForm({...form, incentiveType: v})}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
