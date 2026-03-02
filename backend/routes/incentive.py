@@ -358,8 +358,8 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
         category_breakdown = []
         total_incentive = 0
 
-        for key, b in promoter_buckets.items():
-            if b['promoterId'] != pid:
+        for key, b in buckets.items():
+            if b['personId'] != person_id:
                 continue
             rule = b['rule']
             calc_qty = b['qualifiedQty']
