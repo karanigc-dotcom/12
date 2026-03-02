@@ -433,7 +433,7 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
             upsert=True,
         )
 
-    logger.info(f"Incentives recalculated for {month}: {len(all_pids)} promoters")
+    logger.info(f"Incentives recalculated for {month}")
 
 
 @router.post('/admin/recalculate-incentives')
