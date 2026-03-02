@@ -126,8 +126,26 @@ const IncentiveManagement = () => {
         <CardHeader>
           <div className="flex justify-between items-center">
             <CardTitle className="text-base">Incentive Rules</CardTitle>
-            <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
-              <DialogTrigger asChild><Button size="sm"><Plus className="w-3 h-3 mr-1" />Add Rule</Button></DialogTrigger>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={async () => {
+                const r = await axios.get(`${API}/admin/export-incentive-rules`, {responseType:'blob'});
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+                a.download = 'incentive_rules.xlsx'; a.click(); toast.success('Exported');
+              }}><Download className="w-3 h-3 mr-1" />Export</Button>
+              <Button variant="outline" size="sm" onClick={async () => {
+                const r = await axios.get(`${API}/admin/download-template/incentive-rules`, {responseType:'blob'});
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+                a.download = 'incentive_rules_template.xlsx'; a.click(); toast.success('Template downloaded');
+              }}><Download className="w-3 h-3 mr-1" />Template</Button>
+              <label className="cursor-pointer"><input type="file" accept=".xlsx,.xls" className="hidden" onChange={async e => {
+                const file = e.target.files?.[0]; if (!file) return;
+                const fd = new FormData(); fd.append('file', file);
+                try { const r = await axios.post(`${API}/admin/bulk-upload-incentive-rules`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                  toast.success(`${r.data.success} rules created, ${r.data.errors.length} errors`); fetchRules();
+                } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
+              }} /><Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button></label>
+              <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
+                <DialogTrigger asChild><Button size="sm"><Plus className="w-3 h-3 mr-1" />Add Rule</Button></DialogTrigger>
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{editMode ? 'Edit Rule' : 'Add Incentive Rule'}</DialogTitle></DialogHeader>
                 <div className="space-y-3">
