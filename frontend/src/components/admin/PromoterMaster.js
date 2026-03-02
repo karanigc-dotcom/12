@@ -42,6 +42,7 @@ const PromoterMaster = () => {
 
   const handleSave = async () => {
     if (!form.name || !form.storeId || !form.brand) { toast.error('Name, Brand, and Store are required'); return; }
+    if (!editMode && (!form.email || !form.password)) { toast.error('Email and Password required for new promoter'); return; }
     try {
       if (editMode) { await axios.put(`${API}/admin/promoters/${current.id}`, form); toast.success('Updated'); }
       else { await axios.post(`${API}/admin/promoters`, form); toast.success('Promoter created'); }
