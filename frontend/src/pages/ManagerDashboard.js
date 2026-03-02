@@ -16,6 +16,7 @@ import NotificationSettings from '@/components/manager/NotificationSettings';
 import MobileAuditTask from '@/components/manager/MobileAuditTask';
 import PendingResolutions from '@/components/manager/PendingResolutions';
 import LocationTracker from '@/components/manager/LocationTracker';
+import PromoterAttendance from '@/components/manager/PromoterAttendance';
 import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
