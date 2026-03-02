@@ -104,7 +104,7 @@ const PromoterMaster = () => {
               </div>
               {!editMode && (
                 <div className="grid grid-cols-2 gap-3">
-                  <div><Label>Email (Login) *</Label><Input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="promoter@brand.com" /></div>
+                  <div><Label>Login ID *</Label><Input value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="email or username" /></div>
                   <div><Label>Password *</Label><Input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} /></div>
                 </div>
               )}
