@@ -614,3 +614,135 @@ async def bulk_update_stores(file: UploadFile = File(...), current_user: User = 
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
 
+
+
+@router.post('/bulk-upload-incentive-rules')
+async def bulk_upload_incentive_rules(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk upload incentive rules. Per-unit rules: one row each. Slab rules: one row per slab, grouped by Name."""
+    require_admin(current_user)
+    contents = await file.read()
+    wb_file = openpyxl.load_workbook(io.BytesIO(contents))
+    ws = wb_file.active
+    results = {'success': 0, 'errors': [], 'total': 0}
+
+    # First pass: group slab rows by name
+    slab_groups = {}  # name -> list of (minQty, amount)
+    per_unit_rows = []
+
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            name = str(row[0]).strip() if row[0] else None
+            rule_type = str(row[1]).strip().lower() if row[1] else 'per_unit'
+            rate_mode = str(row[2]).strip().lower() if len(row) > 2 and row[2] else 'flat'
+            category = str(row[3]).strip() if len(row) > 3 and row[3] else ''
+            brand = str(row[4]).strip() if len(row) > 4 and row[4] else ''
+            sku = str(row[5]).strip() if len(row) > 5 and row[5] else ''
+            rate_val = str(row[6]).strip() if len(row) > 6 and row[6] else ''
+            price_cond = str(row[7]).strip() if len(row) > 7 and row[7] else 'none'
+            price_pct = float(row[8]) if len(row) > 8 and row[8] else None
+            valid_from = str(row[9]).strip() if len(row) > 9 and row[9] else '2026-01-01'
+            valid_to = str(row[10]).strip() if len(row) > 10 and row[10] else '2027-12-31'
+            active = str(row[11]).strip().lower() if len(row) > 11 and row[11] else 'yes'
+
+            if not name:
+                results['errors'].append({'row': row_idx, 'error': 'Name required'})
+                continue
+
+            if rule_type == 'slab':
+                # Parse slab: rate_val can be "minQty:amount" or just a number
+                if ':' in rate_val:
+                    parts = rate_val.split(':')
+                    min_qty = int(float(parts[0]))
+                    amount = float(parts[1])
+                else:
+                    min_qty = int(float(rate_val))
+                    amount = 0
+                if name not in slab_groups:
+                    slab_groups[name] = {'category': category, 'brand': brand, 'sku': sku, 'rateType': rate_mode,
+                                         'priceCond': price_cond, 'pricePct': price_pct, 'validFrom': valid_from,
+                                         'validTo': valid_to, 'active': active, 'slabs': []}
+                slab_groups[name]['slabs'].append({'minQty': min_qty, 'amount': amount})
+            else:
+                per_unit_rows.append({
+                    'row': row_idx, 'name': name, 'rateType': rate_mode,
+                    'category': category, 'brand': brand, 'sku': sku,
+                    'rate': float(rate_val) if rate_val else 0,
+                    'priceCond': price_cond, 'pricePct': price_pct,
+                    'validFrom': valid_from, 'validTo': valid_to, 'active': active,
+                })
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'error': str(e)})
+
+    # Insert per-unit rules
+    for r in per_unit_rows:
+        try:
+            await db.incentive_rules.insert_one({
+                'id': str(uuid.uuid4()), 'name': r['name'], 'incentiveType': 'per_unit',
+                'rateType': r['rateType'], 'category': r['category'], 'brand': r['brand'], 'sku': r['sku'],
+                'rate': r['rate'], 'slabs': [],
+                'priceCondition': r['priceCond'], 'priceThresholdPercent': r['pricePct'],
+                'validFrom': r['validFrom'], 'validTo': r['validTo'],
+                'active': r['active'] in ('yes', 'true', '1'),
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            results['success'] += 1
+        except Exception as e:
+            results['errors'].append({'row': r['row'], 'error': str(e)})
+
+    # Insert slab rules (grouped)
+    for name, grp in slab_groups.items():
+        try:
+            await db.incentive_rules.insert_one({
+                'id': str(uuid.uuid4()), 'name': name, 'incentiveType': 'slab',
+                'rateType': grp['rateType'], 'category': grp['category'], 'brand': grp['brand'], 'sku': grp['sku'],
+                'rate': None, 'slabs': sorted(grp['slabs'], key=lambda s: s['minQty']),
+                'priceCondition': grp['priceCond'], 'priceThresholdPercent': grp['pricePct'],
+                'validFrom': grp['validFrom'], 'validTo': grp['validTo'],
+                'active': grp['active'] in ('yes', 'true', '1'),
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            results['success'] += 1
+        except Exception as e:
+            results['errors'].append({'name': name, 'error': str(e)})
+
+    return results
+
+
+@router.get('/export-incentive-rules')
+async def export_incentive_rules(current_user: User = Depends(get_current_user)):
+    """Export all current incentive rules to Excel."""
+    require_admin(current_user)
+    rules = await db.incentive_rules.find({}, {'_id': 0}).sort('category', 1).to_list(500)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Incentive Rules'
+    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hfont = Font(color='FFFFFF', bold=True)
+    headers = ['Name', 'Type', 'Rate Mode', 'Category', 'Brand', 'SKU', 'Rate/Slab (minQty:amount)', 'Price Condition', 'Price %', 'Valid From', 'Valid To', 'Active']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill, c.font = hf, hfont
+
+    for r in rules:
+        if r['incentiveType'] == 'slab':
+            for slab in r.get('slabs', []):
+                ws.append([r['name'], 'slab', r.get('rateType', 'flat'), r.get('category', ''), r.get('brand', ''), r.get('sku', ''),
+                           f"{slab['minQty']}:{slab['amount']}", r.get('priceCondition', 'none'), r.get('priceThresholdPercent', ''),
+                           r.get('validFrom', ''), r.get('validTo', ''), 'yes' if r.get('active') else 'no'])
+        else:
+            ws.append([r['name'], 'per_unit', r.get('rateType', 'flat'), r.get('category', ''), r.get('brand', ''), r.get('sku', ''),
+                       r.get('rate', 0), r.get('priceCondition', 'none'), r.get('priceThresholdPercent', ''),
+                       r.get('validFrom', ''), r.get('validTo', ''), 'yes' if r.get('active') else 'no'])
+
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 18
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': f'attachment; filename=incentive_rules_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'})
