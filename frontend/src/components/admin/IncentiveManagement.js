@@ -37,7 +37,8 @@ const IncentiveManagement = () => {
 
   const handleSave = async () => {
     if (!form.name || !form.category) { toast.error('Name and Category required'); return; }
-    const payload = { ...form, rate: form.rate ? parseFloat(form.rate) : null };
+    const payload = { ...form, rate: form.rate ? parseFloat(form.rate) : null,
+      priceThresholdPercent: form.priceThresholdPercent ? parseFloat(form.priceThresholdPercent) : null };
     try {
       if (editMode) { await axios.put(`${API}/admin/incentive-rules/${current.id}`, payload); }
       else { await axios.post(`${API}/admin/incentive-rules`, payload); }
