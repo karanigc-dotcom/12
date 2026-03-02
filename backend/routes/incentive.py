@@ -30,6 +30,8 @@ class IncentiveRuleCreate(BaseModel):
     category: str
     rate: Optional[float] = None  # for per_unit
     slabs: Optional[List[dict]] = None  # [{"minQty": 100, "amount": 15000}, ...]
+    priceCondition: Optional[str] = None  # 'none' | 'at_mop' | 'mop_less_percent'
+    priceThresholdPercent: Optional[float] = None  # e.g., 5 means MOP1 less 5%
     validFrom: str
     validTo: str
     active: bool = True
