@@ -55,6 +55,13 @@ const navGroups = [
       { path: '/admin/visit-reports', label: 'Visit Reports', icon: Store },
     ],
   },
+  {
+    label: 'Promoters',
+    items: [
+      { path: '/admin/promoters', label: 'Promoter Master', icon: UserCheck },
+      { path: '/admin/promoter-dashboard', label: 'Promoter Dashboard', icon: BarChart3 },
+    ],
+  },
 ];
 
 const AdminDashboard = () => {
