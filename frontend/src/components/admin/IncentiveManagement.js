@@ -47,7 +47,8 @@ const IncentiveManagement = () => {
 
   const handleEdit = (r) => {
     setCurrent(r); setForm({ name: r.name, incentiveType: r.incentiveType, category: r.category,
-      rate: r.rate || '', slabs: r.slabs || [], validFrom: r.validFrom, validTo: r.validTo, active: r.active });
+      rate: r.rate || '', slabs: r.slabs || [], priceCondition: r.priceCondition || 'none',
+      priceThresholdPercent: r.priceThresholdPercent || '', validFrom: r.validFrom, validTo: r.validTo, active: r.active });
     setEditMode(true); setOpen(true);
   };
 
