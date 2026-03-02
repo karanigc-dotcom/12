@@ -227,25 +227,41 @@ async def delete_incentive_rule(rule_id: str, current_user: User = Depends(get_c
 # ==================== INCENTIVE CALCULATION ENGINE ====================
 
 async def recalculate_month_incentives(month: str):
-    """Recalculate incentives for all promoters for a given month (YYYY-MM).
-    Rule matching priority: SKU > Brand > Category (most specific wins).
-    Skips if month is already Locked."""
+    """Recalculate incentives for all promoters AND store managers for a given month."""
     logger.info(f"Recalculating incentives for {month}")
 
     rules = await db.incentive_rules.find({'active': True}, {'_id': 0}).to_list(200)
-    # Filter by validity period
     valid_rules = [r for r in rules if r.get('validFrom', '') <= month + '-31' and r.get('validTo', '') >= month + '-01']
 
+    promoter_rules = [r for r in valid_rules if r.get('applicableTo', 'promoter') == 'promoter']
+    manager_rules = [r for r in valid_rules if r.get('applicableTo') == 'store_manager']
+
+    sales = await db.sales_transactions.find({
+        'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
+    }, {'_id': 0}).to_list(50000)
+
+    # Calculate for promoters
+    await _calc_incentives_for_role(month, sales, promoter_rules, 'promoter')
+    # Calculate for store managers
+    await _calc_incentives_for_role(month, sales, manager_rules, 'store_manager')
+
+    logger.info(f"Incentives recalculated for {month}")
+
+
+async def _calc_incentives_for_role(month, sales, role_rules, role_type):
+    """Calculate incentives for either promoters or store managers."""
+    if not role_rules:
+        return
+
     def find_rule(sku, brand, category):
-        """Find best matching rule: SKU match > Brand match > Category match."""
-        for r in valid_rules:
+        for r in role_rules:
             if r.get('sku') and r['sku'] == sku:
                 return r
-        for r in valid_rules:
+        for r in role_rules:
             if r.get('brand') and r['brand'] == brand and not r.get('sku'):
                 if not r.get('category') or r['category'] == category:
                     return r
-        for r in valid_rules:
+        for r in role_rules:
             if r.get('category') and r['category'] == category and not r.get('sku') and not r.get('brand'):
                 return r
         return None
