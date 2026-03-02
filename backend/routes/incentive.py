@@ -410,20 +410,18 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
                 'priceCondition': price_label,
             })
             total_incentive += incentive
-            total_incentive += incentive
 
-        # Get promoter info
-        promoter = await db.promoters.find_one({'id': pid}, {'_id': 0, 'name': 1, 'storeId': 1, 'storeName': 1, 'brand': 1})
         manual_adj = existing.get('manualAdjustment', 0) if existing else 0
 
         await db.promoter_monthly_incentives.update_one(
-            {'promoterId': pid, 'month': month},
+            {'promoterId': record_id, 'month': month, 'roleType': role_type},
             {'$set': {
-                'promoterId': pid,
-                'promoterName': promoter.get('name', '') if promoter else '',
-                'storeId': promoter.get('storeId', '') if promoter else '',
-                'storeName': promoter.get('storeName', '') if promoter else '',
+                'promoterId': record_id,
+                'promoterName': person_name,
+                'storeId': store_id,
+                'storeName': store_name,
                 'month': month,
+                'roleType': role_type,
                 'categoryBreakdown': category_breakdown,
                 'totalIncentive': total_incentive,
                 'manualAdjustment': manual_adj,
