@@ -85,6 +85,12 @@ const PromoterMaster = () => {
                 <div><Label>Name *</Label><Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} /></div>
                 <div><Label>Mobile</Label><Input value={form.mobile} onChange={e => setForm({...form, mobile: e.target.value})} /></div>
               </div>
+              {!editMode && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Email (Login) *</Label><Input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="promoter@brand.com" /></div>
+                  <div><Label>Password *</Label><Input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} /></div>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div><Label>Brand *</Label><Input value={form.brand} onChange={e => setForm({...form, brand: e.target.value})} placeholder="e.g., Samsung" /></div>
                 <div><Label>Category *</Label>
