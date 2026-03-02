@@ -243,7 +243,7 @@ const IncentiveManagement = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b bg-muted/50">
-                <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">Type</th>
+                <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">For</th><th className="text-left py-2 px-3">Type</th>
                 <th className="text-left py-2 px-3">Match</th><th className="text-left py-2 px-3">Rate/Slabs</th>
                 <th className="text-left py-2 px-3">Price Rule</th>
                 <th className="text-center py-2 px-3">Status</th><th className="text-center py-2 px-3">Actions</th>
@@ -252,6 +252,7 @@ const IncentiveManagement = () => {
                 {rules.map(r => (
                   <tr key={r.id} className="border-b hover:bg-muted/30">
                     <td className="py-2 px-3 font-medium">{r.name}</td>
+                    <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.applicableTo === 'store_manager' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>{r.applicableTo === 'store_manager' ? 'SM' : 'Promoter'}</span></td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.incentiveType === 'per_unit' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{r.incentiveType === 'per_unit' ? 'Per Unit' : 'Slab'}</span></td>
                     <td className="py-2 px-3 text-xs">{r.sku ? `SKU: ${r.sku}` : r.brand ? `Brand: ${r.brand}` : `Cat: ${r.category}`}</td>
                     <td className="py-2 px-3 text-xs">{r.incentiveType === 'per_unit' ? (r.rateType === 'percent' ? `${r.rate}% of sales` : `₹${r.rate}/unit`) : `${r.slabs?.length} slabs ${r.rateType === 'percent' ? '(%)' : '(₹)'}`}</td>
