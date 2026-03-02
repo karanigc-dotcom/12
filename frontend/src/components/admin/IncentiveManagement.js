@@ -20,7 +20,7 @@ const IncentiveManagement = () => {
   const [editMode, setEditMode] = useState(false);
   const [current, setCurrent] = useState(null);
   const [form, setForm] = useState({
-    name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [],
+    name: '', incentiveType: 'per_unit', category: '', brand: '', sku: '', rate: '', slabs: [],
     priceCondition: 'none', priceThresholdPercent: '',
     validFrom: '2026-01-01', validTo: '2027-12-31', active: true,
   });
@@ -47,7 +47,8 @@ const IncentiveManagement = () => {
   };
 
   const handleEdit = (r) => {
-    setCurrent(r); setForm({ name: r.name, incentiveType: r.incentiveType, category: r.category,
+    setCurrent(r); setForm({ name: r.name, incentiveType: r.incentiveType, category: r.category || '',
+      brand: r.brand || '', sku: r.sku || '',
       rate: r.rate || '', slabs: r.slabs || [], priceCondition: r.priceCondition || 'none',
       priceThresholdPercent: r.priceThresholdPercent || '', validFrom: r.validFrom, validTo: r.validTo, active: r.active });
     setEditMode(true); setOpen(true);
@@ -59,7 +60,7 @@ const IncentiveManagement = () => {
   };
 
   const resetForm = () => {
-    setForm({ name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [], priceCondition: 'none', priceThresholdPercent: '', validFrom: '2026-01-01', validTo: '2027-12-31', active: true });
+    setForm({ name: '', incentiveType: 'per_unit', category: '', brand: '', sku: '', rate: '', slabs: [], priceCondition: 'none', priceThresholdPercent: '', validFrom: '2026-01-01', validTo: '2027-12-31', active: true });
     setEditMode(false); setCurrent(null);
   };
 
