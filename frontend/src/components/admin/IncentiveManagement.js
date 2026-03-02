@@ -166,13 +166,13 @@ const IncentiveManagement = () => {
                       <Label>Slabs</Label>
                       {form.slabs.map((s, i) => (
                         <div key={i} className="flex items-center gap-2 text-sm">
-                          <span className="font-mono">{s.minQty}+ units → ₹{s.amount.toLocaleString()}</span>
+                          <span className="font-mono">{s.minQty}+ units → {form.rateType === 'percent' ? `${s.amount}%` : `₹${s.amount.toLocaleString()}`}</span>
                           <Button variant="ghost" size="sm" onClick={() => setForm({...form, slabs: form.slabs.filter((_, j) => j !== i)})}><Trash2 className="w-3 h-3 text-red-500" /></Button>
                         </div>
                       ))}
                       <div className="flex gap-2">
                         <Input placeholder="Min Qty" type="number" value={newSlab.minQty} onChange={e => setNewSlab({...newSlab, minQty: e.target.value})} className="w-24" />
-                        <Input placeholder="Amount ₹" type="number" value={newSlab.amount} onChange={e => setNewSlab({...newSlab, amount: e.target.value})} className="w-28" />
+                        <Input placeholder={form.rateType === 'percent' ? '% value' : '₹ Amount'} type="number" value={newSlab.amount} onChange={e => setNewSlab({...newSlab, amount: e.target.value})} className="w-28" />
                         <Button size="sm" variant="outline" onClick={addSlab}><Plus className="w-3 h-3" /></Button>
                       </div>
                     </div>
