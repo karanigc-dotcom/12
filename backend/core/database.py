@@ -95,6 +95,37 @@ async def create_indexes():
         
         # Push subscriptions indexes
         await db.push_subscriptions.create_index("userId")
+
+        # Incentive indexes
+        await db.sales_transactions.create_index("billNo", unique=True)
+        await db.sales_transactions.create_index([("promoterId", ASCENDING), ("billDate", DESCENDING)])
+        await db.sales_transactions.create_index("billDate")
+        await db.promoter_monthly_incentives.create_index([("promoterId", ASCENDING), ("month", DESCENDING)], unique=True)
+        await db.promoters.create_index("id", unique=True)
+        await db.promoters.create_index("userId")
+        await db.promoter_attendance.create_index([("promoterId", ASCENDING), ("date", DESCENDING)])
+        
+        # Seed default incentive rules if none exist
+        if await db.incentive_rules.count_documents({}) == 0:
+            import uuid
+            default_rules = [
+                {'id': str(uuid.uuid4()), 'name': 'Battery Per Unit', 'incentiveType': 'per_unit', 'category': 'Battery', 'rate': 250, 'slabs': [], 'validFrom': '2026-01-01', 'validTo': '2027-12-31', 'active': True},
+                {'id': str(uuid.uuid4()), 'name': 'UPS Per Unit', 'incentiveType': 'per_unit', 'category': 'UPS', 'rate': 100, 'slabs': [], 'validFrom': '2026-01-01', 'validTo': '2027-12-31', 'active': True},
+                {'id': str(uuid.uuid4()), 'name': 'AC/Cooler Per Unit', 'incentiveType': 'per_unit', 'category': 'AC per Cooler', 'rate': 400, 'slabs': [], 'validFrom': '2026-01-01', 'validTo': '2027-12-31', 'active': True},
+                {'id': str(uuid.uuid4()), 'name': 'Cooler Slab', 'incentiveType': 'slab', 'category': 'Cooler', 'rate': None, 'slabs': [
+                    {'minQty': 100, 'amount': 15000}, {'minQty': 150, 'amount': 20000}, {'minQty': 200, 'amount': 25000},
+                    {'minQty': 250, 'amount': 30000}, {'minQty': 300, 'amount': 35000}, {'minQty': 400, 'amount': 40000},
+                    {'minQty': 500, 'amount': 50000}, {'minQty': 600, 'amount': 60000}, {'minQty': 750, 'amount': 75000},
+                ], 'validFrom': '2026-01-01', 'validTo': '2027-12-31', 'active': True},
+                {'id': str(uuid.uuid4()), 'name': 'Commercial Refrigeration Slab', 'incentiveType': 'slab', 'category': 'Commercial Refrigeration', 'rate': None, 'slabs': [
+                    {'minQty': 50, 'amount': 2500}, {'minQty': 75, 'amount': 5000}, {'minQty': 100, 'amount': 7500},
+                    {'minQty': 150, 'amount': 15000}, {'minQty': 200, 'amount': 20000}, {'minQty': 300, 'amount': 40000},
+                ], 'validFrom': '2026-01-01', 'validTo': '2027-12-31', 'active': True},
+            ]
+            for r in default_rules:
+                r['createdAt'] = datetime.now(timezone.utc).isoformat()
+                await db.incentive_rules.insert_one(r)
+            logger.info(f"Seeded {len(default_rules)} default incentive rules")
         
         logger.info("Database indexes created successfully")
     except Exception as e:
