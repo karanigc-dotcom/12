@@ -138,6 +138,7 @@ const PromoterMaster = () => {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Filters */}
