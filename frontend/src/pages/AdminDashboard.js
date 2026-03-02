@@ -20,6 +20,7 @@ import VisitChecklistManagement from '@/components/admin/VisitChecklistManagemen
 import VisitReports from '@/components/admin/VisitReports';
 import PromoterMaster from '@/components/admin/PromoterMaster';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
+import IncentiveManagement from '@/components/admin/IncentiveManagement';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -60,6 +61,7 @@ const navGroups = [
     items: [
       { path: '/admin/promoters', label: 'Promoter Master', icon: UserCheck },
       { path: '/admin/promoter-dashboard', label: 'Promoter Dashboard', icon: BarChart3 },
+      { path: '/admin/incentives', label: 'Incentives', icon: Store },
     ],
   },
 ];
@@ -161,6 +163,7 @@ const AdminDashboard = () => {
             <Route path="/visit-reports" element={<VisitReports />} />
             <Route path="/promoters" element={<PromoterMaster />} />
             <Route path="/promoter-dashboard" element={<PromoterDashboard />} />
+            <Route path="/incentives" element={<IncentiveManagement />} />
           </Routes>
         </main>
       </div>
