@@ -17,6 +17,7 @@ import MobileAuditTask from '@/components/manager/MobileAuditTask';
 import PendingResolutions from '@/components/manager/PendingResolutions';
 import LocationTracker from '@/components/manager/LocationTracker';
 import PromoterAttendance from '@/components/manager/PromoterAttendance';
+import ManagerIncentives from '@/components/manager/ManagerIncentives';
 import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -220,6 +221,9 @@ const ManagerDashboard = () => {
 
         {/* Promoter Attendance */}
         <PromoterAttendance />
+
+        {/* My Incentives */}
+        <ManagerIncentives />
 
         {/* Deadline Reminders */}
         <DeadlineReminder tasks={tasks} todayStatus={todayStatus} />
