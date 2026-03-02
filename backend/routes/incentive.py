@@ -27,12 +27,13 @@ IST_OFFSET = timedelta(hours=5, minutes=30)
 class IncentiveRuleCreate(BaseModel):
     name: str
     incentiveType: str  # 'per_unit' or 'slab'
-    category: Optional[str] = None  # match by category (optional if sku/brand set)
-    brand: Optional[str] = None  # match by brand (optional)
-    sku: Optional[str] = None  # match by SKU (most specific)
-    rate: Optional[float] = None
-    slabs: Optional[List[dict]] = None
-    priceCondition: Optional[str] = None  # 'none'|'at_mop1'|'mop1_less_pct'|'at_mop3'|'mop3_less_pct'
+    rateType: str = 'flat'  # 'flat' (₹ amount) or 'percent' (% of sales value)
+    category: Optional[str] = None
+    brand: Optional[str] = None
+    sku: Optional[str] = None
+    rate: Optional[float] = None  # ₹ amount if flat, % if percent
+    slabs: Optional[List[dict]] = None  # [{minQty, amount (or percent)}]
+    priceCondition: Optional[str] = None
     priceThresholdPercent: Optional[float] = None
     validFrom: str
     validTo: str
