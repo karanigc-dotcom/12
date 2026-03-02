@@ -76,6 +76,7 @@ async def sap_push_sales(request: dict, x_api_key: str = Header(alias='X-API-Key
                 'brand': t.get('brand') or t.get('Brand', ''),
                 'quantity': float(t.get('quantity') or t.get('Quantity', 0)),
                 'salesValue': float(t.get('salesValue') or t.get('SalesValue', 0)),
+                'mop1': float(t.get('mop1') or t.get('MOP1', 0)),
                 'billStatus': t.get('billStatus') or t.get('BillStatus', 'Active'),
                 'source': 'sap_push',
                 'updatedAt': datetime.now(timezone.utc).isoformat(),
