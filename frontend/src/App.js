@@ -71,6 +71,14 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/promoter/*"
+        element={
+          <ProtectedRoute allowedRoles={['promoter']}>
+            <PromoterDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/"
         element={
           user ? (
@@ -80,6 +88,8 @@ const AppRoutes = () => {
               <Navigate to="/manager" replace />
             ) : user.role === 'power_user' ? (
               <Navigate to="/power" replace />
+            ) : user.role === 'promoter' ? (
+              <Navigate to="/promoter" replace />
             ) : ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(user.role) ? (
               <Navigate to="/head" replace />
             ) : (
