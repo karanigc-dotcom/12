@@ -23,7 +23,7 @@ const PromoterMaster = () => {
   const [filterStore, setFilterStore] = useState('all');
   const [search, setSearch] = useState('');
   const [form, setForm] = useState({
-    name: '', mobile: '', brand: '', storeId: '', category: 'Retail',
+    name: '', mobile: '', email: '', password: '', brand: '', storeId: '', category: 'Retail',
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
   });
 
