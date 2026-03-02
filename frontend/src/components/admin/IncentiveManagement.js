@@ -133,14 +133,22 @@ const IncentiveManagement = () => {
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div><Label>Name</Label><Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} /></div>
-                    <div><Label>Category</Label><Input value={form.category} onChange={e => setForm({...form, category: e.target.value})} placeholder="Battery, UPS, Cooler..." /></div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
                     <div><Label>Type</Label>
                       <Select value={form.incentiveType} onValueChange={v => setForm({...form, incentiveType: v})}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent><SelectItem value="per_unit">Per Unit</SelectItem><SelectItem value="slab">Slab Based</SelectItem></SelectContent>
                       </Select></div>
+                  </div>
+                  <div className="border rounded p-3 space-y-2">
+                    <Label className="text-xs font-semibold">Match Criteria (most specific wins: SKU {'>'} Brand {'>'} Category)</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div><Label className="text-xs">Category</Label><Input value={form.category} onChange={e => setForm({...form, category: e.target.value})} placeholder="e.g., Battery" className="h-8 text-xs" /></div>
+                      <div><Label className="text-xs">Brand</Label><Input value={form.brand} onChange={e => setForm({...form, brand: e.target.value})} placeholder="e.g., Exide" className="h-8 text-xs" /></div>
+                      <div><Label className="text-xs">SKU</Label><Input value={form.sku} onChange={e => setForm({...form, sku: e.target.value})} placeholder="e.g., BAT-100AH" className="h-8 text-xs" /></div>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Leave blank for broader matching. SKU-level rules override Brand-level, which override Category-level.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
                     {form.incentiveType === 'per_unit' && <div><Label>Rate (₹)</Label><Input type="number" value={form.rate} onChange={e => setForm({...form, rate: e.target.value})} /></div>}
                   </div>
                   {form.incentiveType === 'slab' && (
