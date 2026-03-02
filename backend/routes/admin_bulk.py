@@ -419,6 +419,13 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
         ws.cell(row=note_row, column=1).fill = note_fill
     
+    elif template_type == 'sales':
+        ws.title = 'Sales Template'
+        headers = ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'BillStatus']
+        ws.append(headers)
+        ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 'Active'])
+        ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 'Active'])
+
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
     
