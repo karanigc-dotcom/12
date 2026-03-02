@@ -8,6 +8,7 @@ import { Slider } from '@/components/ui/slider';
 import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
 import { MapPin, Camera, Store, ArrowLeft, CheckCircle, Loader2, LogOut as CheckoutIcon, Clock } from 'lucide-react';
+import PromoterVerification from '@/components/head/PromoterVerification';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
