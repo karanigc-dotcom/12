@@ -159,7 +159,8 @@ async def upload_sales(file: UploadFile = File(...), current_user: User = Depend
                     'quantity': float(row[7]) if len(row) > 7 and row[7] else 0,
                     'salesValue': float(row[8]) if len(row) > 8 and row[8] else 0,
                     'mop1': float(row[9]) if len(row) > 9 and row[9] else 0,
-                    'billStatus': str(row[10]).strip() if len(row) > 10 and row[10] else 'Active',
+                    'mop3': float(row[10]) if len(row) > 10 and row[10] else 0,
+                    'billStatus': str(row[11]).strip() if len(row) > 11 and row[11] else 'Active',
                     'source': 'manual_upload', 'updatedAt': datetime.now(timezone.utc).isoformat(),
                 }}, upsert=True)
             results['success'] += 1
