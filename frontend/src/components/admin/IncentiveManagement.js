@@ -21,6 +21,7 @@ const IncentiveManagement = () => {
   const [current, setCurrent] = useState(null);
   const [form, setForm] = useState({
     name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [],
+    priceCondition: 'none', priceThresholdPercent: '',
     validFrom: '2026-01-01', validTo: '2027-12-31', active: true,
   });
   const [newSlab, setNewSlab] = useState({ minQty: '', amount: '' });
