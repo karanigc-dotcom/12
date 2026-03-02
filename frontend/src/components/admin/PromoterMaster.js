@@ -75,8 +75,25 @@ const PromoterMaster = () => {
       <div className="flex justify-between items-center mb-4">
         <div><h2 className="text-2xl font-semibold">Promoter Master</h2>
           <p className="text-sm text-muted-foreground">{filtered.length} promoters</p></div>
-        <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) resetForm(); }}>
-          <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Promoter</Button></DialogTrigger>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={async () => {
+            try { const r = await axios.get(`${API}/admin/download-template/promoters`, {responseType:'blob'});
+              const url = window.URL.createObjectURL(new Blob([r.data])); const a = document.createElement('a');
+              a.href = url; a.download = 'promoters_template.xlsx'; a.click(); toast.success('Template downloaded');
+            } catch { toast.error('Failed'); }
+          }}><Download className="w-3 h-3 mr-1" />Template</Button>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              const fd = new FormData(); fd.append('file', file);
+              try { const r = await axios.post(`${API}/admin/bulk-upload-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                toast.success(`${r.data.success.length} created, ${r.data.errors.length} errors`); fetchPromoters();
+              } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
+            }} />
+            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button>
+          </label>
+          <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) resetForm(); }}>
+            <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Promoter</Button></DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>{editMode ? 'Edit Promoter' : 'Add Promoter'}</DialogTitle>
               <DialogDescription>Brand promoter linked to store</DialogDescription></DialogHeader>
