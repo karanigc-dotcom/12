@@ -321,7 +321,7 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
                 'totalValue': 0, 'qualifiedValue': 0, 'bills': [], 'disqualifiedBills': 0,
                 'rule': rule,
             }
-        b = promoter_buckets[key]
+        b = buckets[key]
         b['totalQty'] += qty
         b['totalValue'] += val
         b['bills'].append(s.get('billNo', ''))
@@ -331,11 +331,26 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
         else:
             b['disqualifiedBills'] += 1
 
-    all_pids = list(set(b['promoterId'] for b in promoter_buckets.values()))
+    all_person_ids = list(set(b['personId'] for b in buckets.values()))
 
-    for pid in all_pids:
+    # For store_manager, resolve person to actual manager user
+    for person_id in all_person_ids:
+        if role_type == 'store_manager':
+            manager = await db.users.find_one({'role': 'manager', 'storeId': person_id}, {'_id': 0})
+            record_id = manager['id'] if manager else person_id
+            person_name = manager.get('email', '') if manager else ''
+            store_id = person_id
+            store = await db.stores.find_one({'storeId': person_id}, {'_id': 0, 'name': 1})
+            store_name = store.get('name', '') if store else ''
+        else:
+            record_id = person_id
+            promoter = await db.promoters.find_one({'id': person_id}, {'_id': 0})
+            person_name = promoter.get('name', '') if promoter else ''
+            store_id = promoter.get('storeId', '') if promoter else ''
+            store_name = promoter.get('storeName', '') if promoter else ''
+
         existing = await db.promoter_monthly_incentives.find_one(
-            {'promoterId': pid, 'month': month}, {'_id': 0}
+            {'promoterId': record_id, 'month': month, 'roleType': role_type}, {'_id': 0}
         )
         if existing and existing.get('status') == 'Locked':
             continue
