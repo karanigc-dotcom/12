@@ -182,6 +182,8 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
         'id': str(uuid.uuid4()), 'name': data.name, 'incentiveType': data.incentiveType,
         'category': data.category, 'rate': data.rate,
         'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
+        'priceCondition': data.priceCondition or 'none',
+        'priceThresholdPercent': data.priceThresholdPercent,
         'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
         'createdAt': datetime.now(timezone.utc).isoformat(),
     }
