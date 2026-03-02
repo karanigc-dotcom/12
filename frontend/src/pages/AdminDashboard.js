@@ -159,6 +159,8 @@ const AdminDashboard = () => {
             <Route path="/attendance" element={<AttendanceReport />} />
             <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
             <Route path="/visit-reports" element={<VisitReports />} />
+            <Route path="/promoters" element={<PromoterMaster />} />
+            <Route path="/promoter-dashboard" element={<PromoterDashboard />} />
           </Routes>
         </main>
       </div>
