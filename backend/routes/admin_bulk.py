@@ -426,6 +426,20 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 5500, 5200, 'Active'])
         ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 5200, 4900, 'Active'])
 
+    elif template_type == 'incentive-rules':
+        ws.title = 'Incentive Rules'
+        headers = ['Name', 'Type (per_unit/slab)', 'Rate Mode (flat/percent)', 'Category', 'Brand', 'SKU',
+                   'Rate/Amount', 'Price Condition (none/at_mop1/mop1_less_pct/at_mop3/mop3_less_pct)',
+                   'Price Threshold %', 'Valid From', 'Valid To', 'Active (yes/no)']
+        ws.append(headers)
+        ws.append(['Battery Per Unit', 'per_unit', 'flat', 'Battery', '', '', 250, 'none', '', '2026-01-01', '2027-12-31', 'yes'])
+        ws.append(['SKU Bonus', 'per_unit', 'percent', '', 'Samsung', 'SAM-S24-256', 2.5, 'mop1_less_pct', 5, '2026-01-01', '2027-12-31', 'yes'])
+        note_row = ws.max_row + 2
+        nf = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+        ws.cell(row=note_row, column=1, value='For slab rules: upload one row per slab with same Name. Slabs auto-group by Name. Rate/Amount = slab amount or %. Use "slab" type and put minQty in Rate/Amount column as "minQty:amount" format e.g., "100:15000"')
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
+        ws.cell(row=note_row, column=1).fill = nf
+
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
     
