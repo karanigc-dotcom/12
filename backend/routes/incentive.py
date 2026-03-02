@@ -28,11 +28,12 @@ class IncentiveRuleCreate(BaseModel):
     name: str
     incentiveType: str  # 'per_unit' or 'slab'
     rateType: str = 'flat'  # 'flat' (₹ amount) or 'percent' (% of sales value)
+    applicableTo: str = 'promoter'  # 'promoter' or 'store_manager'
     category: Optional[str] = None
     brand: Optional[str] = None
     sku: Optional[str] = None
-    rate: Optional[float] = None  # ₹ amount if flat, % if percent
-    slabs: Optional[List[dict]] = None  # [{minQty, amount (or percent)}]
+    rate: Optional[float] = None
+    slabs: Optional[List[dict]] = None
     priceCondition: Optional[str] = None
     priceThresholdPercent: Optional[float] = None
     validFrom: str
