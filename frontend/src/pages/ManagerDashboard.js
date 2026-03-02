@@ -218,6 +218,9 @@ const ManagerDashboard = () => {
         {/* Mobile Audit Task */}
         <MobileAuditTask />
 
+        {/* Promoter Attendance */}
+        <PromoterAttendance />
+
         {/* Deadline Reminders */}
         <DeadlineReminder tasks={tasks} todayStatus={todayStatus} />
 
