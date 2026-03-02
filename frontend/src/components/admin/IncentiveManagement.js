@@ -148,8 +148,18 @@ const IncentiveManagement = () => {
                     </div>
                     <p className="text-[10px] text-muted-foreground">Leave blank for broader matching. SKU-level rules override Brand-level, which override Category-level.</p>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {form.incentiveType === 'per_unit' && <div><Label>Rate (₹)</Label><Input type="number" value={form.rate} onChange={e => setForm({...form, rate: e.target.value})} /></div>}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div><Label>Type</Label>
+                      <Select value={form.incentiveType} onValueChange={v => setForm({...form, incentiveType: v})}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="per_unit">Per Unit</SelectItem><SelectItem value="slab">Slab Based</SelectItem></SelectContent>
+                      </Select></div>
+                    <div><Label>Rate Mode</Label>
+                      <Select value={form.rateType} onValueChange={v => setForm({...form, rateType: v})}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="flat">Flat (₹)</SelectItem><SelectItem value="percent">% of Sales</SelectItem></SelectContent>
+                      </Select></div>
+                    {form.incentiveType === 'per_unit' && <div><Label>{form.rateType === 'percent' ? 'Rate (%)' : 'Rate (₹)'}</Label><Input type="number" value={form.rate} onChange={e => setForm({...form, rate: e.target.value})} placeholder={form.rateType === 'percent' ? 'e.g., 2.5' : 'e.g., 250'} /></div>}
                   </div>
                   {form.incentiveType === 'slab' && (
                     <div className="border rounded p-3 space-y-2">
