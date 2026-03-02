@@ -6,6 +6,7 @@ import AdminDashboard from '@/pages/AdminDashboard';
 import ManagerDashboard from '@/pages/ManagerDashboard';
 import HeadDashboard from '@/pages/HeadDashboard';
 import PowerUserDashboard from '@/pages/PowerUserDashboard';
+import PromoterDashboardPage from '@/pages/PromoterDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
