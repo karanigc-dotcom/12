@@ -306,6 +306,7 @@ const StoreVisitFlow = ({ onClose }) => {
             </div>
           </>
         )}
+        </div>
       </div>
     );
   }
