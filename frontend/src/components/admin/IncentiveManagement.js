@@ -177,19 +177,22 @@ const IncentiveManagement = () => {
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">No price condition</SelectItem>
-                        <SelectItem value="at_mop">At MOP1 (sold at or above MOP1)</SelectItem>
-                        <SelectItem value="mop_less_percent">MOP1 less % (minimum selling price)</SelectItem>
+                        <SelectItem value="at_mop1">At MOP1 (sold at or above MOP1)</SelectItem>
+                        <SelectItem value="mop1_less_pct">MOP1 less % (minimum price)</SelectItem>
+                        <SelectItem value="at_mop3">At MOP3 (sold at or above MOP3)</SelectItem>
+                        <SelectItem value="mop3_less_pct">MOP3 less % (minimum price)</SelectItem>
                       </SelectContent>
                     </Select>
-                    {form.priceCondition === 'mop_less_percent' && (
-                      <div><Label className="text-xs">Max discount % from MOP1</Label>
-                        <Input type="number" placeholder="e.g., 5 for MOP1 less 5%" value={form.priceThresholdPercent}
+                    {(form.priceCondition === 'mop1_less_pct' || form.priceCondition === 'mop3_less_pct') && (
+                      <div><Label className="text-xs">Max discount % from {form.priceCondition.startsWith('mop1') ? 'MOP1' : 'MOP3'}</Label>
+                        <Input type="number" placeholder="e.g., 5" value={form.priceThresholdPercent}
                           onChange={e => setForm({...form, priceThresholdPercent: e.target.value})} /></div>
                     )}
                     {form.priceCondition !== 'none' && (
                       <p className="text-xs text-muted-foreground">
-                        {form.priceCondition === 'at_mop' ? 'Incentive only if unit price >= MOP1' :
-                         `Incentive only if unit price >= MOP1 - ${form.priceThresholdPercent || 0}%`}
+                        {form.priceCondition === 'at_mop1' ? 'Incentive only if unit price >= MOP1' :
+                         form.priceCondition === 'at_mop3' ? 'Incentive only if unit price >= MOP3' :
+                         `Incentive only if unit price >= ${form.priceCondition.startsWith('mop1') ? 'MOP1' : 'MOP3'} - ${form.priceThresholdPercent || 0}%`}
                       </p>
                     )}
                   </div>
