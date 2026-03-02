@@ -209,7 +209,7 @@ const IncentiveManagement = () => {
             <table className="w-full text-sm">
               <thead><tr className="border-b bg-muted/50">
                 <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">Type</th>
-                <th className="text-left py-2 px-3">Category</th><th className="text-left py-2 px-3">Rate/Slabs</th>
+                <th className="text-left py-2 px-3">Match</th><th className="text-left py-2 px-3">Rate/Slabs</th>
                 <th className="text-left py-2 px-3">Price Rule</th>
                 <th className="text-center py-2 px-3">Status</th><th className="text-center py-2 px-3">Actions</th>
               </tr></thead>
