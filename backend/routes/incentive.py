@@ -4,7 +4,10 @@ from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from pydantic import BaseModel
-import uuid, io, logging, math
+import uuid
+import io
+import logging
+import math
 import openpyxl
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
