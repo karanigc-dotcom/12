@@ -305,7 +305,6 @@ async def _build_promoter_dashboard(store_ids: list = None):
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
     promoters = await db.promoters.find(p_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    promoter_ids = [p['id'] for p in promoters]
     total = len(promoters)
 
     # Today's attendance
