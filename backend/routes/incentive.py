@@ -293,11 +293,14 @@ async def recalculate_month_incentives(month: str):
             slab_info = None
 
             if rule:
+                # Use qualifiedQty (price-filtered) for incentive calculation
+                calc_qty = ps.get('qualifiedQty', ps['totalQty'])
+
                 if rule['incentiveType'] == 'per_unit':
-                    incentive = ps['totalQty'] * (rule.get('rate', 0) or 0)
+                    incentive = calc_qty * (rule.get('rate', 0) or 0)
                 elif rule['incentiveType'] == 'slab':
                     slabs = rule.get('slabs', [])
-                    qty = ps['totalQty']
+                    qty = calc_qty
                     # Find the highest slab achieved
                     achieved_slab = None
                     next_slab = None
@@ -315,11 +318,20 @@ async def recalculate_month_incentives(month: str):
                         'unitsToNext': (next_slab['minQty'] - qty) if next_slab else 0,
                     }
 
+            price_cond_label = None
+            if rule and rule.get('priceCondition') and rule['priceCondition'] != 'none':
+                if rule['priceCondition'] == 'at_mop':
+                    price_cond_label = 'At MOP1'
+                else:
+                    price_cond_label = f"MOP1 less {rule.get('priceThresholdPercent', 0)}%"
+
             category_breakdown.append({
-                'category': cat, 'totalQty': ps['totalQty'], 'totalValue': ps['totalValue'],
+                'category': cat, 'totalQty': ps['totalQty'], 'qualifiedQty': ps.get('qualifiedQty', ps['totalQty']),
+                'totalValue': ps['totalValue'], 'qualifiedValue': ps.get('qualifiedValue', ps['totalValue']),
                 'incentive': incentive, 'ruleType': rule['incentiveType'] if rule else None,
                 'ruleName': rule['name'] if rule else None, 'slabInfo': slab_info,
-                'billCount': len(ps['bills']),
+                'billCount': len(ps['bills']), 'disqualifiedBills': ps.get('disqualifiedBills', 0),
+                'priceCondition': price_cond_label,
             })
             total_incentive += incentive
 
