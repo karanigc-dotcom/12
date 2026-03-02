@@ -224,121 +224,144 @@ async def delete_incentive_rule(rule_id: str, current_user: User = Depends(get_c
 
 async def recalculate_month_incentives(month: str):
     """Recalculate incentives for all promoters for a given month (YYYY-MM).
+    Rule matching priority: SKU > Brand > Category (most specific wins).
     Skips if month is already Locked."""
     logger.info(f"Recalculating incentives for {month}")
 
-    # Get active rules
     rules = await db.incentive_rules.find({'active': True}, {'_id': 0}).to_list(200)
-    rule_map = {}  # category -> rule
-    for r in rules:
-        if r.get('validFrom', '') <= month + '-31' and r.get('validTo', '') >= month + '-01':
-            rule_map[r['category']] = r
+    # Filter by validity period
+    valid_rules = [r for r in rules if r.get('validFrom', '') <= month + '-31' and r.get('validTo', '') >= month + '-01']
 
-    # Get all active sales for this month (exclude cancelled)
+    def find_rule(sku, brand, category):
+        """Find best matching rule: SKU match > Brand match > Category match."""
+        for r in valid_rules:
+            if r.get('sku') and r['sku'] == sku:
+                return r
+        for r in valid_rules:
+            if r.get('brand') and r['brand'] == brand and not r.get('sku'):
+                if not r.get('category') or r['category'] == category:
+                    return r
+        for r in valid_rules:
+            if r.get('category') and r['category'] == category and not r.get('sku') and not r.get('brand'):
+                return r
+        return None
+
+    def check_price(rule, unit_price, mop1, mop3):
+        """Check if price condition is met."""
+        pc = rule.get('priceCondition', 'none')
+        if pc == 'none' or not pc:
+            return True
+        threshold_pct = rule.get('priceThresholdPercent', 0) or 0
+        if pc == 'at_mop1':
+            return mop1 > 0 and unit_price >= mop1
+        elif pc == 'mop1_less_pct':
+            return mop1 > 0 and unit_price >= mop1 * (1 - threshold_pct / 100)
+        elif pc == 'at_mop3':
+            return mop3 > 0 and unit_price >= mop3
+        elif pc == 'mop3_less_pct':
+            return mop3 > 0 and unit_price >= mop3 * (1 - threshold_pct / 100)
+        return True
+
     sales = await db.sales_transactions.find({
         'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
     }, {'_id': 0}).to_list(50000)
 
-    # Group by promoterId + category, applying price conditions
-    promoter_sales = {}
+    # Group by promoterId + rule_id (so each rule is calculated separately)
+    promoter_buckets = {}  # key: "pid_ruleId" -> aggregated data
     for s in sales:
         pid = s.get('promoterId', '')
         if not pid:
             continue
+        sku = s.get('sku', '')
+        brand = s.get('brand', '')
         cat = s.get('category', '')
         qty = s.get('quantity', 0)
         val = s.get('salesValue', 0)
         mop1 = s.get('mop1', 0)
+        mop3 = s.get('mop3', 0)
 
-        # Check price condition from rule
-        rule = rule_map.get(cat)
-        price_eligible = True
-        if rule and rule.get('priceCondition') and rule['priceCondition'] != 'none' and mop1 > 0 and qty > 0:
-            unit_price = val / qty if qty else 0
-            if rule['priceCondition'] == 'at_mop':
-                price_eligible = unit_price >= mop1
-            elif rule['priceCondition'] == 'mop_less_percent':
-                threshold_pct = rule.get('priceThresholdPercent', 0) or 0
-                min_price = mop1 * (1 - threshold_pct / 100)
-                price_eligible = unit_price >= min_price
+        rule = find_rule(sku, brand, cat)
+        if not rule:
+            continue
 
-        key = f"{pid}_{cat}"
-        if key not in promoter_sales:
-            promoter_sales[key] = {'promoterId': pid, 'category': cat, 'totalQty': 0, 'qualifiedQty': 0,
-                                   'totalValue': 0, 'qualifiedValue': 0, 'bills': [], 'disqualifiedBills': 0}
-        promoter_sales[key]['totalQty'] += qty
-        promoter_sales[key]['totalValue'] += val
-        promoter_sales[key]['bills'].append(s.get('billNo', ''))
-        if price_eligible:
-            promoter_sales[key]['qualifiedQty'] += qty
-            promoter_sales[key]['qualifiedValue'] += val
+        unit_price = val / qty if qty else 0
+        price_ok = check_price(rule, unit_price, mop1, mop3)
+
+        rid = rule['id']
+        key = f"{pid}_{rid}"
+        if key not in promoter_buckets:
+            promoter_buckets[key] = {
+                'promoterId': pid, 'ruleId': rid, 'ruleName': rule['name'],
+                'ruleType': rule['incentiveType'], 'matchType': 'sku' if rule.get('sku') else ('brand' if rule.get('brand') else 'category'),
+                'matchValue': rule.get('sku') or rule.get('brand') or rule.get('category', ''),
+                'category': cat, 'totalQty': 0, 'qualifiedQty': 0,
+                'totalValue': 0, 'qualifiedValue': 0, 'bills': [], 'disqualifiedBills': 0,
+                'rule': rule,
+            }
+        b = promoter_buckets[key]
+        b['totalQty'] += qty
+        b['totalValue'] += val
+        b['bills'].append(s.get('billNo', ''))
+        if price_ok:
+            b['qualifiedQty'] += qty
+            b['qualifiedValue'] += val
         else:
-            promoter_sales[key]['disqualifiedBills'] += 1
+            b['disqualifiedBills'] += 1
 
-    # Get unique promoter IDs
-    all_pids = list(set(ps['promoterId'] for ps in promoter_sales.values()))
+    all_pids = list(set(b['promoterId'] for b in promoter_buckets.values()))
 
     for pid in all_pids:
-        # Check if already locked
         existing = await db.promoter_monthly_incentives.find_one(
             {'promoterId': pid, 'month': month}, {'_id': 0}
         )
         if existing and existing.get('status') == 'Locked':
             continue
 
-        # Calculate per-category incentives
         category_breakdown = []
         total_incentive = 0
 
-        for key, ps in promoter_sales.items():
-            if ps['promoterId'] != pid:
+        for key, b in promoter_buckets.items():
+            if b['promoterId'] != pid:
                 continue
-            cat = ps['category']
-            rule = rule_map.get(cat)
+            rule = b['rule']
+            calc_qty = b['qualifiedQty']
             incentive = 0
             slab_info = None
 
-            if rule:
-                # Use qualifiedQty (price-filtered) for incentive calculation
-                calc_qty = ps.get('qualifiedQty', ps['totalQty'])
+            if rule['incentiveType'] == 'per_unit':
+                incentive = calc_qty * (rule.get('rate', 0) or 0)
+            elif rule['incentiveType'] == 'slab':
+                slabs = rule.get('slabs', [])
+                achieved_slab = next_slab = None
+                for slab in slabs:
+                    if calc_qty >= slab.get('minQty', 0):
+                        achieved_slab = slab
+                    elif next_slab is None:
+                        next_slab = slab
+                if achieved_slab:
+                    incentive = achieved_slab.get('amount', 0)
+                slab_info = {
+                    'currentQty': calc_qty, 'achievedSlab': achieved_slab, 'nextSlab': next_slab,
+                    'unitsToNext': (next_slab['minQty'] - calc_qty) if next_slab else 0,
+                }
 
-                if rule['incentiveType'] == 'per_unit':
-                    incentive = calc_qty * (rule.get('rate', 0) or 0)
-                elif rule['incentiveType'] == 'slab':
-                    slabs = rule.get('slabs', [])
-                    qty = calc_qty
-                    # Find the highest slab achieved
-                    achieved_slab = None
-                    next_slab = None
-                    for i, slab in enumerate(slabs):
-                        if qty >= slab.get('minQty', 0):
-                            achieved_slab = slab
-                        elif next_slab is None:
-                            next_slab = slab
-                    if achieved_slab:
-                        incentive = achieved_slab.get('amount', 0)
-                    slab_info = {
-                        'currentQty': qty,
-                        'achievedSlab': achieved_slab,
-                        'nextSlab': next_slab,
-                        'unitsToNext': (next_slab['minQty'] - qty) if next_slab else 0,
-                    }
-
-            price_cond_label = None
-            if rule and rule.get('priceCondition') and rule['priceCondition'] != 'none':
-                if rule['priceCondition'] == 'at_mop':
-                    price_cond_label = 'At MOP1'
-                else:
-                    price_cond_label = f"MOP1 less {rule.get('priceThresholdPercent', 0)}%"
+            pc = rule.get('priceCondition', 'none')
+            price_label = None
+            if pc and pc != 'none':
+                pct = rule.get('priceThresholdPercent', 0) or 0
+                labels = {'at_mop1': 'At MOP1', 'mop1_less_pct': f'MOP1 -{pct}%', 'at_mop3': 'At MOP3', 'mop3_less_pct': f'MOP3 -{pct}%'}
+                price_label = labels.get(pc, pc)
 
             category_breakdown.append({
-                'category': cat, 'totalQty': ps['totalQty'], 'qualifiedQty': ps.get('qualifiedQty', ps['totalQty']),
-                'totalValue': ps['totalValue'], 'qualifiedValue': ps.get('qualifiedValue', ps['totalValue']),
-                'incentive': incentive, 'ruleType': rule['incentiveType'] if rule else None,
-                'ruleName': rule['name'] if rule else None, 'slabInfo': slab_info,
-                'billCount': len(ps['bills']), 'disqualifiedBills': ps.get('disqualifiedBills', 0),
-                'priceCondition': price_cond_label,
+                'category': b['category'], 'matchType': b['matchType'], 'matchValue': b['matchValue'],
+                'totalQty': b['totalQty'], 'qualifiedQty': b['qualifiedQty'],
+                'totalValue': b['totalValue'], 'qualifiedValue': b['qualifiedValue'],
+                'incentive': incentive, 'ruleType': rule['incentiveType'],
+                'ruleName': rule['name'], 'slabInfo': slab_info,
+                'billCount': len(b['bills']), 'disqualifiedBills': b['disqualifiedBills'],
+                'priceCondition': price_label,
             })
+            total_incentive += incentive
             total_incentive += incentive
 
         # Get promoter info
