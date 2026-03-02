@@ -58,7 +58,7 @@ const IncentiveManagement = () => {
   };
 
   const resetForm = () => {
-    setForm({ name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [], validFrom: '2026-01-01', validTo: '2027-12-31', active: true });
+    setForm({ name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [], priceCondition: 'none', priceThresholdPercent: '', validFrom: '2026-01-01', validTo: '2027-12-31', active: true });
     setEditMode(false); setCurrent(null);
   };
 
