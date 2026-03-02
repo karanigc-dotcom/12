@@ -177,11 +177,11 @@ async def download_promoter_template(current_user: User = Depends(get_current_us
     ws.title = 'Promoters'
     hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
     hfont = Font(color='FFFFFF', bold=True)
-    headers = ['Name', 'Email', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
+    headers = ['Name', 'Login ID', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
     for col, h in enumerate(headers, 1):
         c = ws.cell(row=1, column=col, value=h)
         c.fill, c.font = hf, hfont
-    ws.append(['John Doe', 'john@brand.com', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15'])
+    ws.append(['John Doe', 'john_samsung', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15'])
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = 20
     buf = io.BytesIO()
