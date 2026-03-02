@@ -1,0 +1,201 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw } from 'lucide-react';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+const IncentiveManagement = () => {
+  const [rules, setRules] = useState([]);
+  const [overview, setOverview] = useState(null);
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [open, setOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [current, setCurrent] = useState(null);
+  const [form, setForm] = useState({
+    name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [],
+    validFrom: '2026-01-01', validTo: '2027-12-31', active: true,
+  });
+  const [newSlab, setNewSlab] = useState({ minQty: '', amount: '' });
+
+  useEffect(() => { fetchRules(); fetchOverview(); }, [month]);
+
+  const fetchRules = async () => {
+    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (e) { console.error(e); }
+  };
+  const fetchOverview = async () => {
+    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (e) { console.error(e); }
+  };
+
+  const handleSave = async () => {
+    if (!form.name || !form.category) { toast.error('Name and Category required'); return; }
+    const payload = { ...form, rate: form.rate ? parseFloat(form.rate) : null };
+    try {
+      if (editMode) { await axios.put(`${API}/admin/incentive-rules/${current.id}`, payload); }
+      else { await axios.post(`${API}/admin/incentive-rules`, payload); }
+      toast.success(editMode ? 'Updated' : 'Created'); setOpen(false); resetForm(); fetchRules();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+  };
+
+  const handleEdit = (r) => {
+    setCurrent(r); setForm({ name: r.name, incentiveType: r.incentiveType, category: r.category,
+      rate: r.rate || '', slabs: r.slabs || [], validFrom: r.validFrom, validTo: r.validTo, active: r.active });
+    setEditMode(true); setOpen(true);
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Delete this rule?')) return;
+    await axios.delete(`${API}/admin/incentive-rules/${id}`); toast.success('Deleted'); fetchRules();
+  };
+
+  const resetForm = () => {
+    setForm({ name: '', incentiveType: 'per_unit', category: '', rate: '', slabs: [], validFrom: '2026-01-01', validTo: '2027-12-31', active: true });
+    setEditMode(false); setCurrent(null);
+  };
+
+  const addSlab = () => {
+    if (!newSlab.minQty || !newSlab.amount) return;
+    setForm({ ...form, slabs: [...form.slabs, { minQty: parseInt(newSlab.minQty), amount: parseInt(newSlab.amount) }].sort((a, b) => a.minQty - b.minQty) });
+    setNewSlab({ minQty: '', amount: '' });
+  };
+
+  const handleRecalc = async () => {
+    try { await axios.post(`${API}/admin/recalculate-incentives?month=${month}`); toast.success('Recalculated'); fetchOverview(); }
+    catch (e) { toast.error('Failed'); }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Overview */}
+      <div className="flex justify-between items-center">
+        <h2 className="text-2xl font-semibold">Incentive Management</h2>
+        <div className="flex gap-2 items-center">
+          <Input type="month" value={month} onChange={e => setMonth(e.target.value)} className="w-40" />
+          <Button variant="outline" size="sm" onClick={handleRecalc}><RefreshCw className="w-3 h-3 mr-1" />Recalculate</Button>
+        </div>
+      </div>
+
+      {overview && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <Card><CardContent className="pt-4"><p className="text-xs text-muted-foreground">Total Payout</p>
+            <p className="text-2xl font-bold text-primary">₹{Math.round(overview.totalPayout).toLocaleString()}</p></CardContent></Card>
+          <Card><CardContent className="pt-4"><p className="text-xs text-muted-foreground">Promoters</p>
+            <p className="text-2xl font-bold">{overview.totalPromoters}</p></CardContent></Card>
+          <Card><CardContent className="pt-4"><p className="text-xs text-muted-foreground">Projected</p>
+            <p className="text-2xl font-bold text-yellow-600">{overview.projected}</p></CardContent></Card>
+          <Card><CardContent className="pt-4"><p className="text-xs text-muted-foreground">Approved</p>
+            <p className="text-2xl font-bold text-green-600">{overview.approved}</p></CardContent></Card>
+          <Card><CardContent className="pt-4"><p className="text-xs text-muted-foreground">Locked</p>
+            <p className="text-2xl font-bold text-blue-600">{overview.locked}</p></CardContent></Card>
+        </div>
+      )}
+
+      {/* Sales Upload */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Sales Data</CardTitle></CardHeader>
+        <CardContent className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={async () => {
+            const r = await axios.get(`${API}/admin/download-template/sales`, {responseType:'blob'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+            a.download = 'sales_template.xlsx'; a.click(); toast.success('Downloaded');
+          }}><Download className="w-3 h-3 mr-1" />Template</Button>
+          <label className="cursor-pointer"><input type="file" accept=".xlsx,.xls" className="hidden" onChange={async e => {
+            const file = e.target.files?.[0]; if (!file) return;
+            const fd = new FormData(); fd.append('file', file);
+            try { const r = await axios.post(`${API}/admin/upload-sales`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+              toast.success(`${r.data.success} sales uploaded`); fetchOverview();
+            } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
+          }} /><Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Upload Sales</span></Button></label>
+          <span className="text-xs text-muted-foreground self-center">{overview?.activeSales || 0} active transactions this month</span>
+        </CardContent>
+      </Card>
+
+      {/* Rules */}
+      <Card>
+        <CardHeader>
+          <div className="flex justify-between items-center">
+            <CardTitle className="text-base">Incentive Rules</CardTitle>
+            <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
+              <DialogTrigger asChild><Button size="sm"><Plus className="w-3 h-3 mr-1" />Add Rule</Button></DialogTrigger>
+              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+                <DialogHeader><DialogTitle>{editMode ? 'Edit Rule' : 'Add Incentive Rule'}</DialogTitle></DialogHeader>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><Label>Name</Label><Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} /></div>
+                    <div><Label>Category</Label><Input value={form.category} onChange={e => setForm({...form, category: e.target.value})} placeholder="Battery, UPS, Cooler..." /></div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><Label>Type</Label>
+                      <Select value={form.incentiveType} onValueChange={v => setForm({...form, incentiveType: v})}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="per_unit">Per Unit</SelectItem><SelectItem value="slab">Slab Based</SelectItem></SelectContent>
+                      </Select></div>
+                    {form.incentiveType === 'per_unit' && <div><Label>Rate (₹)</Label><Input type="number" value={form.rate} onChange={e => setForm({...form, rate: e.target.value})} /></div>}
+                  </div>
+                  {form.incentiveType === 'slab' && (
+                    <div className="border rounded p-3 space-y-2">
+                      <Label>Slabs</Label>
+                      {form.slabs.map((s, i) => (
+                        <div key={i} className="flex items-center gap-2 text-sm">
+                          <span className="font-mono">{s.minQty}+ units → ₹{s.amount.toLocaleString()}</span>
+                          <Button variant="ghost" size="sm" onClick={() => setForm({...form, slabs: form.slabs.filter((_, j) => j !== i)})}><Trash2 className="w-3 h-3 text-red-500" /></Button>
+                        </div>
+                      ))}
+                      <div className="flex gap-2">
+                        <Input placeholder="Min Qty" type="number" value={newSlab.minQty} onChange={e => setNewSlab({...newSlab, minQty: e.target.value})} className="w-24" />
+                        <Input placeholder="Amount ₹" type="number" value={newSlab.amount} onChange={e => setNewSlab({...newSlab, amount: e.target.value})} className="w-28" />
+                        <Button size="sm" variant="outline" onClick={addSlab}><Plus className="w-3 h-3" /></Button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><Label>Valid From</Label><Input type="date" value={form.validFrom} onChange={e => setForm({...form, validFrom: e.target.value})} /></div>
+                    <div><Label>Valid To</Label><Input type="date" value={form.validTo} onChange={e => setForm({...form, validTo: e.target.value})} /></div>
+                  </div>
+                  <div className="flex items-center justify-between"><Label>Active</Label>
+                    <Switch checked={form.active} onCheckedChange={v => setForm({...form, active: v})} /></div>
+                  <Button onClick={handleSave} className="w-full btn-primary">{editMode ? 'Update' : 'Create'}</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b bg-muted/50">
+                <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">Type</th>
+                <th className="text-left py-2 px-3">Category</th><th className="text-left py-2 px-3">Rate/Slabs</th>
+                <th className="text-center py-2 px-3">Status</th><th className="text-center py-2 px-3">Actions</th>
+              </tr></thead>
+              <tbody>
+                {rules.map(r => (
+                  <tr key={r.id} className="border-b hover:bg-muted/30">
+                    <td className="py-2 px-3 font-medium">{r.name}</td>
+                    <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.incentiveType === 'per_unit' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{r.incentiveType === 'per_unit' ? 'Per Unit' : 'Slab'}</span></td>
+                    <td className="py-2 px-3">{r.category}</td>
+                    <td className="py-2 px-3 text-xs">{r.incentiveType === 'per_unit' ? `₹${r.rate}/unit` : `${r.slabs?.length} slabs`}</td>
+                    <td className="text-center py-2 px-3">{r.active ? <span className="text-green-600 text-xs">Active</span> : <span className="text-red-500 text-xs">Inactive</span>}</td>
+                    <td className="text-center py-2 px-3">
+                      <Button variant="ghost" size="sm" onClick={() => handleEdit(r)}><Edit className="w-3 h-3" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(r.id)}><Trash2 className="w-3 h-3 text-red-500" /></Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+export default IncentiveManagement;
