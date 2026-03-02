@@ -198,6 +198,8 @@ async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current
     await db.incentive_rules.update_one({'id': rule_id}, {'$set': {
         'name': data.name, 'incentiveType': data.incentiveType, 'category': data.category,
         'rate': data.rate, 'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
+        'priceCondition': data.priceCondition or 'none',
+        'priceThresholdPercent': data.priceThresholdPercent,
         'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
     }})
     return await db.incentive_rules.find_one({'id': rule_id}, {'_id': 0})
