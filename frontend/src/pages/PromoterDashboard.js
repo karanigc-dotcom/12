@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
-import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock } from 'lucide-react';
+import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign } from 'lucide-react';
+import MyIncentives from '@/components/promoter/MyIncentives';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
