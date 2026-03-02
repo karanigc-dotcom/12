@@ -1,21 +1,26 @@
-"""Promoter Management routes — master, attendance, verification, analytics."""
-from fastapi import APIRouter, HTTPException, Depends
+"""Promoter Management routes — master, attendance, verification, analytics, approval."""
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from pydantic import BaseModel
 import uuid
+import io
 import logging
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+import openpyxl
 
-from core.security import User, get_current_user
+from core.security import User, hash_password, get_current_user
 from core.database import db
-from core.config import MAX_PAGE_SIZE
+from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
+from services.geo import calculate_distance_meters
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Promoter Management"])
 
 IST_OFFSET = timedelta(hours=5, minutes=30)
 CATEGORIES = ['Retail', 'Mobile', 'Finance']
-WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 
 # ==================== MODELS ====================
@@ -23,48 +28,52 @@ WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 
 class PromoterCreate(BaseModel):
     name: str
     mobile: str
+    email: str
+    password: str
     brand: str
     storeId: str
-    category: str  # Retail / Mobile / Finance
-    weeklyOffDay: str  # Monday, Tuesday, etc.
-    joiningDate: str  # YYYY-MM-DD
-    status: str = 'Active'  # Active / Inactive
+    category: str
+    weeklyOffDay: str = 'Sunday'
+    joiningDate: str = ''
+    status: str = 'Active'
 
 
-class AttendanceMark(BaseModel):
-    promoterId: str
-    present: bool
-    timeIn: Optional[str] = None
-    photo: Optional[str] = None
-    reason: Optional[str] = None  # reason if absent
-    weekOff: bool = False
-
-
-class AttendanceBulk(BaseModel):
-    records: List[AttendanceMark]
+class PromoterSelfAttendance(BaseModel):
+    photo: str
+    latitude: float
+    longitude: float
 
 
 class PromoterVerification(BaseModel):
     promoterId: str
     attendanceDate: str
-    grooming: int  # 1-5
+    grooming: int
     uniform: int
     productKnowledge: int
     salesPush: int
     remarks: Optional[str] = None
 
 
-def _require_admin(u: User):
+class PromoterRequest(BaseModel):
+    """Manager request to add/remove promoter."""
+    name: Optional[str] = None
+    mobile: Optional[str] = None
+    brand: Optional[str] = None
+    category: Optional[str] = None
+    promoterId: Optional[str] = None  # for removal
+    action: str  # 'add' or 'remove'
+    reason: Optional[str] = None
+
+
+def _require_admin(u):
     if u.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
 
-
-def _require_manager(u: User):
+def _require_manager(u):
     if u.role not in ('manager', 'manager_mobile', 'manager_accounts'):
         raise HTTPException(status_code=403, detail='Manager access required')
 
-
-def _require_head(u: User):
+def _require_head(u):
     if u.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
         raise HTTPException(status_code=403, detail='Head access required')
 
@@ -82,18 +91,42 @@ async def get_promoters(store_id: str = None, category: str = None, status: str 
         query['category'] = category
     if status:
         query['status'] = status
-    promoters = await db.promoters.find(query, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
-    return promoters
+    return await db.promoters.find(query, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
 
 
 @router.post('/admin/promoters')
 async def create_promoter(data: PromoterCreate, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
+
+    # Check duplicate email
+    existing = await db.users.find_one({'email': data.email})
+    if existing:
+        raise HTTPException(status_code=400, detail=f'User with email {data.email} already exists')
+
     store = await db.stores.find_one({'storeId': data.storeId}, {'_id': 0, 'name': 1})
+    promoter_id = str(uuid.uuid4())
+    user_id = str(uuid.uuid4())
+
+    # Create user account
+    await db.users.insert_one({
+        'id': user_id,
+        'email': data.email,
+        'password': hash_password(data.password),
+        'role': 'promoter',
+        'storeId': data.storeId,
+        'storeName': store.get('name', '') if store else '',
+        'promoterId': promoter_id,
+        'assignedStores': [],
+        'assignedRetailHeads': [],
+        'createdAt': datetime.now(timezone.utc).isoformat(),
+    })
+
     doc = {
-        'id': str(uuid.uuid4()),
+        'id': promoter_id,
+        'userId': user_id,
         'name': data.name,
         'mobile': data.mobile,
+        'email': data.email,
         'brand': data.brand,
         'storeId': data.storeId,
         'storeName': store.get('name', '') if store else '',
@@ -113,27 +146,185 @@ async def update_promoter(promoter_id: str, data: PromoterCreate, current_user: 
     _require_admin(current_user)
     store = await db.stores.find_one({'storeId': data.storeId}, {'_id': 0, 'name': 1})
     await db.promoters.update_one({'id': promoter_id}, {'$set': {
-        'name': data.name, 'mobile': data.mobile, 'brand': data.brand,
+        'name': data.name, 'mobile': data.mobile, 'email': data.email, 'brand': data.brand,
         'storeId': data.storeId, 'storeName': store.get('name', '') if store else '',
         'category': data.category, 'weeklyOffDay': data.weeklyOffDay,
         'joiningDate': data.joiningDate, 'status': data.status,
     }})
-    updated = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
-    return updated
+    # Update user account store
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if promoter and promoter.get('userId'):
+        await db.users.update_one({'id': promoter['userId']}, {'$set': {'storeId': data.storeId, 'storeName': store.get('name', '') if store else ''}})
+    return await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
 
 
 @router.delete('/admin/promoters/{promoter_id}')
 async def delete_promoter(promoter_id: str, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if promoter and promoter.get('userId'):
+        await db.users.delete_one({'id': promoter['userId']})
     await db.promoters.delete_one({'id': promoter_id})
     return {'success': True}
 
 
-# ==================== MANAGER - DAILY ATTENDANCE ====================
+# Bulk upload template
+@router.get('/admin/download-template/promoters')
+async def download_promoter_template(current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Promoters'
+    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hfont = Font(color='FFFFFF', bold=True)
+    headers = ['Name', 'Email', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill, c.font = hf, hfont
+    ws.append(['John Doe', 'john@brand.com', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15'])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 20
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': 'attachment; filename=promoters_template.xlsx'})
 
-@router.get('/manager/promoters-today')
-async def get_store_promoters_today(current_user: User = Depends(get_current_user)):
-    """Get all active promoters for the manager's store with today's attendance status."""
+
+@router.post('/admin/bulk-upload-promoters')
+async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    contents = await file.read()
+    wb_file = openpyxl.load_workbook(io.BytesIO(contents))
+    ws = wb_file.active
+    results = {'success': [], 'errors': [], 'total': 0}
+
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            name = str(row[0]).strip() if row[0] else None
+            email = str(row[1]).strip() if row[1] else None
+            password = str(row[2]).strip() if row[2] else None
+            mobile = str(row[3]).strip() if len(row) > 3 and row[3] else ''
+            brand = str(row[4]).strip() if len(row) > 4 and row[4] else ''
+            store_id = str(row[5]).strip() if len(row) > 5 and row[5] else None
+            category = str(row[6]).strip() if len(row) > 6 and row[6] else 'Retail'
+            off_day = str(row[7]).strip() if len(row) > 7 and row[7] else 'Sunday'
+            joining = str(row[8]).strip() if len(row) > 8 and row[8] else ''
+
+            if not name or not email or not password or not store_id:
+                results['errors'].append({'row': row_idx, 'error': 'Name, Email, Password, StoreId required'})
+                continue
+
+            if await db.users.find_one({'email': email}):
+                results['errors'].append({'row': row_idx, 'error': f'{email} already exists'})
+                continue
+
+            store = await db.stores.find_one({'storeId': store_id}, {'_id': 0, 'name': 1})
+            pid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+
+            await db.users.insert_one({
+                'id': uid, 'email': email, 'password': hash_password(password),
+                'role': 'promoter', 'storeId': store_id, 'storeName': store.get('name', '') if store else '',
+                'promoterId': pid, 'assignedStores': [], 'assignedRetailHeads': [],
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            await db.promoters.insert_one({
+                'id': pid, 'userId': uid, 'name': name, 'email': email, 'mobile': mobile,
+                'brand': brand, 'storeId': store_id, 'storeName': store.get('name', '') if store else '',
+                'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
+                'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            results['success'].append({'row': row_idx, 'name': name, 'email': email})
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'error': str(e)})
+
+    return results
+
+
+# ==================== PROMOTER - SELF ATTENDANCE ====================
+
+@router.get('/promoter/today')
+async def get_promoter_today(current_user: User = Depends(get_current_user)):
+    """Get promoter's info and today's attendance status."""
+    if current_user.role != 'promoter':
+        raise HTTPException(status_code=403, detail='Promoter access required')
+
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    today = ist.strftime('%Y-%m-%d')
+
+    promoter = await db.promoters.find_one({'userId': current_user.id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter profile not found')
+
+    attendance = await db.promoter_attendance.find_one(
+        {'promoterId': promoter['id'], 'date': today}, {'_id': 0}
+    )
+
+    return {
+        'promoter': promoter,
+        'date': today,
+        'attendance': attendance,
+        'marked': attendance is not None,
+    }
+
+
+@router.post('/promoter/mark-attendance')
+async def promoter_mark_attendance(data: PromoterSelfAttendance, current_user: User = Depends(get_current_user)):
+    """Promoter marks their own attendance with selfie + geo-check."""
+    if current_user.role != 'promoter':
+        raise HTTPException(status_code=403, detail='Promoter access required')
+
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    today = ist.strftime('%Y-%m-%d')
+
+    promoter = await db.promoters.find_one({'userId': current_user.id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter profile not found')
+
+    # Check if already marked
+    existing = await db.promoter_attendance.find_one({'promoterId': promoter['id'], 'date': today})
+    if existing:
+        raise HTTPException(status_code=400, detail='Attendance already marked for today')
+
+    # Geo-fencing
+    store = await db.stores.find_one({'storeId': promoter['storeId']}, {'_id': 0})
+    if store and store.get('latitude') and store.get('longitude'):
+        distance = calculate_distance_meters(data.latitude, data.longitude, store['latitude'], store['longitude'])
+        if distance > GEOFENCE_RADIUS_METERS:
+            raise HTTPException(status_code=400, detail=f'You must be within {GEOFENCE_RADIUS_METERS}m of your store. Distance: {round(distance)}m')
+
+    await db.promoter_attendance.insert_one({
+        'id': str(uuid.uuid4()),
+        'promoterId': promoter['id'],
+        'promoterName': promoter.get('name', ''),
+        'brand': promoter.get('brand', ''),
+        'category': promoter.get('category', ''),
+        'storeId': promoter['storeId'],
+        'storeName': promoter.get('storeName', ''),
+        'date': today,
+        'present': True,
+        'weekOff': False,
+        'timeIn': ist.strftime('%H:%M'),
+        'photo': data.photo,
+        'reason': None,
+        'markedBy': current_user.email,
+        'selfMarked': True,
+        'latitude': data.latitude,
+        'longitude': data.longitude,
+        'markedAt': datetime.now(timezone.utc).isoformat(),
+    })
+
+    return {'success': True, 'message': 'Attendance marked successfully', 'timeIn': ist.strftime('%H:%M')}
+
+
+# ==================== MANAGER - VIEW PROMOTERS + ADD/REMOVE REQUESTS ====================
+
+@router.get('/manager/store-promoters')
+async def get_manager_store_promoters(current_user: User = Depends(get_current_user)):
+    """Store manager sees promoters at their store with today's attendance."""
     _require_manager(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
@@ -142,7 +333,6 @@ async def get_store_promoters_today(current_user: User = Depends(get_current_use
         {'storeId': current_user.storeId, 'status': 'Active'}, {'_id': 0}
     ).sort('name', 1).to_list(200)
 
-    # Get today's attendance
     attendance = await db.promoter_attendance.find(
         {'storeId': current_user.storeId, 'date': today}, {'_id': 0}
     ).to_list(200)
@@ -151,136 +341,148 @@ async def get_store_promoters_today(current_user: User = Depends(get_current_use
     result = []
     for p in promoters:
         att = att_map.get(p['id'])
-        result.append({
-            **p,
-            'attendance': att,
-            'marked': att is not None,
-        })
+        result.append({**p, 'attendance': att, 'present': att.get('present') if att else None})
 
-    return {'date': today, 'promoters': result, 'total': len(promoters),
-            'marked': len([r for r in result if r['marked']])}
+    # Pending requests
+    requests = await db.promoter_requests.find(
+        {'storeId': current_user.storeId, 'status': 'pending'}, {'_id': 0}
+    ).to_list(50)
+
+    return {'promoters': result, 'date': today, 'pendingRequests': requests}
 
 
-@router.post('/manager/promoter-attendance')
-async def submit_promoter_attendance(data: AttendanceBulk, current_user: User = Depends(get_current_user)):
-    """Submit attendance for all promoters at once."""
+@router.post('/manager/promoter-request')
+async def submit_promoter_request(data: PromoterRequest, current_user: User = Depends(get_current_user)):
+    """Manager requests to add or remove a promoter — goes to head for approval."""
     _require_manager(current_user)
-    ist = datetime.now(timezone.utc) + IST_OFFSET
-    today = ist.strftime('%Y-%m-%d')
 
-    saved = 0
-    for rec in data.records:
-        promoter = await db.promoters.find_one({'id': rec.promoterId}, {'_id': 0})
-        if not promoter or promoter.get('storeId') != current_user.storeId:
-            continue
+    store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+    # Determine which head reviews based on category
+    review_head_type = 'head'
+    if data.category == 'Mobile':
+        review_head_type = 'head_mobile'
 
-        await db.promoter_attendance.update_one(
-            {'promoterId': rec.promoterId, 'date': today},
-            {'$set': {
-                'promoterId': rec.promoterId,
-                'promoterName': promoter.get('name', ''),
-                'brand': promoter.get('brand', ''),
-                'category': promoter.get('category', ''),
-                'storeId': current_user.storeId,
-                'storeName': current_user.storeName or '',
-                'date': today,
-                'present': rec.present,
-                'weekOff': rec.weekOff,
-                'timeIn': rec.timeIn,
-                'photo': rec.photo,
-                'reason': rec.reason,
-                'markedBy': current_user.email,
-                'markedAt': datetime.now(timezone.utc).isoformat(),
-            }},
-            upsert=True,
-        )
-        saved += 1
+    doc = {
+        'id': str(uuid.uuid4()),
+        'action': data.action,
+        'storeId': current_user.storeId,
+        'storeName': store.get('name', '') if store else '',
+        'requestedBy': current_user.email,
+        'requestedAt': datetime.now(timezone.utc).isoformat(),
+        'reviewHeadType': review_head_type,
+        'status': 'pending',
+        # For add
+        'name': data.name,
+        'mobile': data.mobile,
+        'brand': data.brand,
+        'category': data.category or 'Retail',
+        # For remove
+        'promoterId': data.promoterId,
+        'reason': data.reason,
+    }
 
-    return {'success': True, 'saved': saved}
+    if data.action == 'remove' and data.promoterId:
+        promoter = await db.promoters.find_one({'id': data.promoterId}, {'_id': 0})
+        if promoter:
+            doc['name'] = promoter.get('name', '')
+            doc['brand'] = promoter.get('brand', '')
+            doc['category'] = promoter.get('category', '')
+            if promoter.get('category') == 'Mobile':
+                doc['reviewHeadType'] = 'head_mobile'
+
+    await db.promoter_requests.insert_one(doc)
+    return {'success': True, 'message': f'Request to {data.action} submitted for review'}
 
 
-# ==================== HEAD - VERIFICATION ====================
+# ==================== HEAD - REVIEW REQUESTS + VERIFICATION ====================
+
+@router.get('/head/promoter-requests')
+async def get_head_promoter_requests(current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    store_ids = current_user.assignedStores or []
+    # Filter by head type
+    query = {'storeId': {'$in': store_ids}, 'status': 'pending'}
+    if current_user.role == 'head_mobile':
+        query['reviewHeadType'] = 'head_mobile'
+    else:
+        query['reviewHeadType'] = {'$in': ['head', None]}
+
+    return await db.promoter_requests.find(query, {'_id': 0}).sort('requestedAt', -1).to_list(100)
+
+
+@router.post('/head/promoter-request-review')
+async def review_promoter_request(request_id: str, action: str, current_user: User = Depends(get_current_user)):
+    """Head approves/rejects a promoter add/remove request."""
+    _require_head(current_user)
+
+    req = await db.promoter_requests.find_one({'id': request_id}, {'_id': 0})
+    if not req:
+        raise HTTPException(status_code=404, detail='Request not found')
+    if action not in ('approve', 'reject'):
+        raise HTTPException(status_code=400, detail='Action must be approve or reject')
+
+    await db.promoter_requests.update_one({'id': request_id}, {'$set': {
+        'status': 'approved' if action == 'approve' else 'rejected',
+        'reviewedBy': current_user.email,
+        'reviewedAt': datetime.now(timezone.utc).isoformat(),
+    }})
+
+    # If approved removal, deactivate promoter
+    if action == 'approve' and req.get('action') == 'remove' and req.get('promoterId'):
+        await db.promoters.update_one({'id': req['promoterId']}, {'$set': {'status': 'Inactive'}})
+
+    return {'success': True, 'message': f'Request {action}d'}
+
 
 @router.get('/head/promoters-for-verification')
 async def get_promoters_for_verification(store_id: str, current_user: User = Depends(get_current_user)):
-    """Get promoters at a store for RM verification, filtered by head type."""
     _require_head(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
-    # Filter categories by head role
-    if current_user.role == 'head_mobile':
-        categories = ['Mobile']
-    else:
-        categories = ['Retail', 'Finance']
+    categories = ['Mobile'] if current_user.role == 'head_mobile' else ['Retail', 'Finance']
 
     promoters = await db.promoters.find(
         {'storeId': store_id, 'status': 'Active', 'category': {'$in': categories}}, {'_id': 0}
     ).sort('name', 1).to_list(200)
 
-    # Get today's attendance
-    attendance = await db.promoter_attendance.find(
-        {'storeId': store_id, 'date': today}, {'_id': 0}
-    ).to_list(200)
+    attendance = await db.promoter_attendance.find({'storeId': store_id, 'date': today}, {'_id': 0}).to_list(200)
     att_map = {a['promoterId']: a for a in attendance}
 
-    # Get existing verifications
     verifications = await db.promoter_verifications.find(
         {'storeId': store_id, 'date': today, 'verifiedBy': current_user.id}, {'_id': 0}
     ).to_list(200)
     ver_map = {v['promoterId']: v for v in verifications}
 
-    result = []
-    for p in promoters:
-        result.append({
-            **p,
-            'attendance': att_map.get(p['id']),
-            'verification': ver_map.get(p['id']),
-            'verified': p['id'] in ver_map,
-        })
-
-    return {'date': today, 'promoters': result, 'storeId': store_id}
+    return {'date': today, 'promoters': [{**p, 'attendance': att_map.get(p['id']),
+            'verification': ver_map.get(p['id']), 'verified': p['id'] in ver_map} for p in promoters]}
 
 
 @router.post('/head/verify-promoter')
 async def verify_promoter(data: PromoterVerification, current_user: User = Depends(get_current_user)):
     _require_head(current_user)
-    for field in [data.grooming, data.uniform, data.productKnowledge, data.salesPush]:
-        if field < 1 or field > 5:
-            raise HTTPException(status_code=400, detail='Ratings must be 1-5')
-
     promoter = await db.promoters.find_one({'id': data.promoterId}, {'_id': 0})
     if not promoter:
         raise HTTPException(status_code=404, detail='Promoter not found')
 
     avg = round((data.grooming + data.uniform + data.productKnowledge + data.salesPush) / 4, 1)
-
     await db.promoter_verifications.update_one(
         {'promoterId': data.promoterId, 'date': data.attendanceDate, 'verifiedBy': current_user.id},
         {'$set': {
-            'promoterId': data.promoterId,
-            'promoterName': promoter.get('name', ''),
-            'brand': promoter.get('brand', ''),
-            'category': promoter.get('category', ''),
-            'storeId': promoter.get('storeId', ''),
-            'storeName': promoter.get('storeName', ''),
+            'promoterId': data.promoterId, 'promoterName': promoter.get('name', ''),
+            'brand': promoter.get('brand', ''), 'category': promoter.get('category', ''),
+            'storeId': promoter.get('storeId', ''), 'storeName': promoter.get('storeName', ''),
             'date': data.attendanceDate,
-            'grooming': data.grooming,
-            'uniform': data.uniform,
-            'productKnowledge': data.productKnowledge,
-            'salesPush': data.salesPush,
-            'averageRating': avg,
-            'remarks': data.remarks,
-            'verifiedBy': current_user.id,
-            'verifiedByEmail': current_user.email,
+            'grooming': data.grooming, 'uniform': data.uniform,
+            'productKnowledge': data.productKnowledge, 'salesPush': data.salesPush,
+            'averageRating': avg, 'remarks': data.remarks,
+            'verifiedBy': current_user.id, 'verifiedByEmail': current_user.email,
             'verifiedAt': datetime.now(timezone.utc).isoformat(),
-        }},
-        upsert=True,
-    )
+        }}, upsert=True)
     return {'success': True, 'averageRating': avg}
 
 
-# ==================== DASHBOARD ANALYTICS ====================
+# ==================== DASHBOARD ====================
 
 @router.get('/admin/promoter-dashboard')
 async def admin_promoter_dashboard(current_user: User = Depends(get_current_user)):
@@ -291,8 +493,7 @@ async def admin_promoter_dashboard(current_user: User = Depends(get_current_user
 @router.get('/head/promoter-dashboard')
 async def head_promoter_dashboard(current_user: User = Depends(get_current_user)):
     _require_head(current_user)
-    store_ids = current_user.assignedStores or []
-    return await _build_promoter_dashboard(store_ids)
+    return await _build_promoter_dashboard(current_user.assignedStores or [])
 
 
 async def _build_promoter_dashboard(store_ids: list = None):
@@ -300,54 +501,52 @@ async def _build_promoter_dashboard(store_ids: list = None):
     today = ist.strftime('%Y-%m-%d')
     thirty_days_ago = (ist - timedelta(days=30)).strftime('%Y-%m-%d')
 
-    # Get promoters
     p_query = {'status': 'Active'}
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
     promoters = await db.promoters.find(p_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     total = len(promoters)
 
-    # Today's attendance
     att_query = {'date': today}
     if store_ids:
         att_query['storeId'] = {'$in': store_ids}
     today_att = await db.promoter_attendance.find(att_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     present_today = len([a for a in today_att if a.get('present') and not a.get('weekOff')])
-    absent_today = len([a for a in today_att if not a.get('present') and not a.get('weekOff')])
+    absent_today = total - present_today - len([a for a in today_att if a.get('weekOff')])
     week_off_today = len([a for a in today_att if a.get('weekOff')])
 
-    # Brand-wise attendance today
+    # Brand stats
     brand_att = {}
     for p in promoters:
-        brand = p.get('brand', 'Unknown')
-        if brand not in brand_att:
-            brand_att[brand] = {'total': 0, 'present': 0}
-        brand_att[brand]['total'] += 1
+        b = p.get('brand', 'Unknown')
+        if b not in brand_att:
+            brand_att[b] = {'total': 0, 'present': 0}
+        brand_att[b]['total'] += 1
     for a in today_att:
-        brand = a.get('brand', 'Unknown')
-        if brand in brand_att and a.get('present') and not a.get('weekOff'):
-            brand_att[brand]['present'] += 1
+        b = a.get('brand', 'Unknown')
+        if b in brand_att and a.get('present') and not a.get('weekOff'):
+            brand_att[b]['present'] += 1
     brand_stats = [{'brand': b, 'total': v['total'], 'present': v['present'],
-                    'percentage': round(v['present'] / v['total'] * 100) if v['total'] else 0}
-                   for b, v in brand_att.items()]
+                    'percentage': round(v['present'] / v['total'] * 100) if v['total'] else 0} for b, v in brand_att.items()]
 
-    # Store-wise promoter gaps (stores with absent promoters today)
+    # Store gaps
     store_gaps = {}
-    for a in today_att:
-        if not a.get('present') and not a.get('weekOff'):
-            sid = a.get('storeId', '')
+    present_ids = {a['promoterId'] for a in today_att if a.get('present')}
+    for p in promoters:
+        if p['id'] not in present_ids:
+            sid = p['storeId']
             if sid not in store_gaps:
-                store_gaps[sid] = {'storeId': sid, 'storeName': a.get('storeName', ''), 'absentCount': 0, 'absent': []}
+                store_gaps[sid] = {'storeId': sid, 'storeName': p.get('storeName', ''), 'absentCount': 0, 'absent': []}
             store_gaps[sid]['absentCount'] += 1
-            store_gaps[sid]['absent'].append(a.get('promoterName', ''))
+            store_gaps[sid]['absent'].append(p.get('name', ''))
 
-    # Promoters absent 3+ times in 30 days
+    # Frequent absent
     att_30 = {'date': {'$gte': thirty_days_ago, '$lte': today}, 'present': False, 'weekOff': {'$ne': True}}
     if store_ids:
         att_30['storeId'] = {'$in': store_ids}
-    absent_records = await db.promoter_attendance.find(att_30, {'_id': 0, 'promoterId': 1, 'promoterName': 1, 'brand': 1, 'storeName': 1}).to_list(5000)
+    absent_recs = await db.promoter_attendance.find(att_30, {'_id': 0, 'promoterId': 1, 'promoterName': 1, 'brand': 1, 'storeName': 1}).to_list(5000)
     absent_count = {}
-    for a in absent_records:
+    for a in absent_recs:
         pid = a.get('promoterId', '')
         if pid not in absent_count:
             absent_count[pid] = {'promoterName': a.get('promoterName', ''), 'brand': a.get('brand', ''), 'storeName': a.get('storeName', ''), 'count': 0}
@@ -355,25 +554,17 @@ async def _build_promoter_dashboard(store_ids: list = None):
     frequent_absent = [{'promoterId': pid, **v} for pid, v in absent_count.items() if v['count'] >= 3]
     frequent_absent.sort(key=lambda x: x['count'], reverse=True)
 
-    # RM verification pending (present today but not verified)
-    verified_today_q = {'date': today}
-    if store_ids:
-        verified_today_q['storeId'] = {'$in': store_ids}
-    verified_today = await db.promoter_verifications.find(verified_today_q, {'_id': 0, 'promoterId': 1}).to_list(MAX_PAGE_SIZE)
-    verified_ids = {v['promoterId'] for v in verified_today}
-    present_ids = {a['promoterId'] for a in today_att if a.get('present')}
-    pending_verification = len(present_ids - verified_ids)
+    # Verification pending
+    verified_ids = set()
+    ver_today = await db.promoter_verifications.find({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}), {'_id': 0, 'promoterId': 1}).to_list(MAX_PAGE_SIZE)
+    verified_ids = {v['promoterId'] for v in ver_today}
+    pending_ver = len(present_ids - verified_ids)
 
     return {
-        'date': today,
-        'totalPromoters': total,
-        'presentToday': present_today,
-        'absentToday': absent_today,
-        'weekOffToday': week_off_today,
+        'date': today, 'totalPromoters': total,
+        'presentToday': present_today, 'absentToday': max(absent_today, 0), 'weekOffToday': week_off_today,
         'presentPercent': round(present_today / total * 100) if total else 0,
-        'absentPercent': round(absent_today / total * 100) if total else 0,
-        'brandStats': brand_stats,
-        'storeGaps': list(store_gaps.values()),
-        'frequentAbsent': frequent_absent,
-        'pendingVerification': pending_verification,
+        'absentPercent': round(max(absent_today, 0) / total * 100) if total else 0,
+        'brandStats': brand_stats, 'storeGaps': list(store_gaps.values()),
+        'frequentAbsent': frequent_absent, 'pendingVerification': pending_ver,
     }
