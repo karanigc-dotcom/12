@@ -459,16 +459,39 @@ async def get_my_incentives(current_user: User = Depends(get_current_user)):
 
     # Current month incentive
     current = await db.promoter_monthly_incentives.find_one(
-        {'promoterId': promoter['id'], 'month': current_month}, {'_id': 0}
-    )
+        {'promoterId': promoter['id'], 'month': current_month,
+         'roleType': {'$in': ['promoter', None]}}, {'_id': 0})
 
-    # Payout history (last 6 months)
     history = await db.promoter_monthly_incentives.find(
-        {'promoterId': promoter['id'], 'month': {'$lt': current_month}},
-        {'_id': 0, 'categoryBreakdown': 0}
-    ).sort('month', -1).limit(6).to_list(6)
+        {'promoterId': promoter['id'], 'month': {'$lt': current_month},
+         'roleType': {'$in': ['promoter', None]}},
+        {'_id': 0, 'categoryBreakdown': 0}).sort('month', -1).limit(6).to_list(6)
 
     return {'currentMonth': current_month, 'current': current, 'history': history}
+
+
+@router.get('/manager/my-incentives')
+async def get_manager_incentives(current_user: User = Depends(get_current_user)):
+    if current_user.role not in ('manager', 'manager_mobile', 'manager_accounts'):
+        raise HTTPException(status_code=403, detail='Manager access required')
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    current_month = ist.strftime('%Y-%m')
+    current = await db.promoter_monthly_incentives.find_one(
+        {'promoterId': current_user.id, 'month': current_month, 'roleType': 'store_manager'}, {'_id': 0})
+    history = await db.promoter_monthly_incentives.find(
+        {'promoterId': current_user.id, 'month': {'$lt': current_month}, 'roleType': 'store_manager'},
+        {'_id': 0, 'categoryBreakdown': 0}).sort('month', -1).limit(6).to_list(6)
+    return {'currentMonth': current_month, 'current': current, 'history': history}
+
+
+@router.get('/manager/my-incentive-bills')
+async def get_manager_incentive_bills(month: str, current_user: User = Depends(get_current_user)):
+    if current_user.role not in ('manager', 'manager_mobile', 'manager_accounts'):
+        raise HTTPException(status_code=403, detail='Manager access required')
+    bills = await db.sales_transactions.find(
+        {'storeId': current_user.storeId, 'billDate': {'$regex': f'^{month}'}, 'billStatus': 'Active'},
+        {'_id': 0}).sort('billDate', -1).to_list(1000)
+    return {'month': month, 'bills': bills, 'totalBills': len(bills)}
 
 
 @router.get('/promoter/my-incentive-bills')
