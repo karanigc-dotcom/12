@@ -229,7 +229,7 @@ const IncentiveManagement = () => {
                     <td className="py-2 px-3 font-medium">{r.name}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.incentiveType === 'per_unit' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{r.incentiveType === 'per_unit' ? 'Per Unit' : 'Slab'}</span></td>
                     <td className="py-2 px-3 text-xs">{r.sku ? `SKU: ${r.sku}` : r.brand ? `Brand: ${r.brand}` : `Cat: ${r.category}`}</td>
-                    <td className="py-2 px-3 text-xs">{r.incentiveType === 'per_unit' ? `₹${r.rate}/unit` : `${r.slabs?.length} slabs`}</td>
+                    <td className="py-2 px-3 text-xs">{r.incentiveType === 'per_unit' ? (r.rateType === 'percent' ? `${r.rate}% of sales` : `₹${r.rate}/unit`) : `${r.slabs?.length} slabs ${r.rateType === 'percent' ? '(%)' : '(₹)'}`}</td>
                     <td className="py-2 px-3 text-xs">{r.priceCondition === 'at_mop' ? 'At MOP1' : r.priceCondition === 'mop_less_percent' ? `MOP1 -${r.priceThresholdPercent}%` : '—'}</td>
                     <td className="text-center py-2 px-3">{r.active ? <span className="text-green-600 text-xs">Active</span> : <span className="text-red-500 text-xs">Inactive</span>}</td>
                     <td className="text-center py-2 px-3">
