@@ -201,7 +201,8 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
 async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
     await db.incentive_rules.update_one({'id': rule_id}, {'$set': {
-        'name': data.name, 'incentiveType': data.incentiveType, 'category': data.category,
+        'name': data.name, 'incentiveType': data.incentiveType,
+        'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
         'rate': data.rate, 'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
         'priceCondition': data.priceCondition or 'none',
         'priceThresholdPercent': data.priceThresholdPercent,
