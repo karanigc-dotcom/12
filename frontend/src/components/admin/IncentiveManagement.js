@@ -161,6 +161,28 @@ const IncentiveManagement = () => {
                     <div><Label>Valid From</Label><Input type="date" value={form.validFrom} onChange={e => setForm({...form, validFrom: e.target.value})} /></div>
                     <div><Label>Valid To</Label><Input type="date" value={form.validTo} onChange={e => setForm({...form, validTo: e.target.value})} /></div>
                   </div>
+                  <div className="border rounded p-3 space-y-2">
+                    <Label>Price Condition (MOP1)</Label>
+                    <Select value={form.priceCondition} onValueChange={v => setForm({...form, priceCondition: v})}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No price condition</SelectItem>
+                        <SelectItem value="at_mop">At MOP1 (sold at or above MOP1)</SelectItem>
+                        <SelectItem value="mop_less_percent">MOP1 less % (minimum selling price)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {form.priceCondition === 'mop_less_percent' && (
+                      <div><Label className="text-xs">Max discount % from MOP1</Label>
+                        <Input type="number" placeholder="e.g., 5 for MOP1 less 5%" value={form.priceThresholdPercent}
+                          onChange={e => setForm({...form, priceThresholdPercent: e.target.value})} /></div>
+                    )}
+                    {form.priceCondition !== 'none' && (
+                      <p className="text-xs text-muted-foreground">
+                        {form.priceCondition === 'at_mop' ? 'Incentive only if unit price >= MOP1' :
+                         `Incentive only if unit price >= MOP1 - ${form.priceThresholdPercent || 0}%`}
+                      </p>
+                    )}
+                  </div>
                   <div className="flex items-center justify-between"><Label>Active</Label>
                     <Switch checked={form.active} onCheckedChange={v => setForm({...form, active: v})} /></div>
                   <Button onClick={handleSave} className="w-full btn-primary">{editMode ? 'Update' : 'Create'}</Button>
