@@ -1,6 +1,7 @@
 """Database connection and client management with optimizations for high traffic."""
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING
+from datetime import datetime, timezone
 import logging
 from .config import MONGO_URL, DB_NAME
 
