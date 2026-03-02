@@ -330,8 +330,14 @@ async def recalculate_month_incentives(month: str):
             incentive = 0
             slab_info = None
 
+            rate_type = rule.get('rateType', 'flat')
+            calc_value = b['qualifiedValue']
+
             if rule['incentiveType'] == 'per_unit':
-                incentive = calc_qty * (rule.get('rate', 0) or 0)
+                if rate_type == 'percent':
+                    incentive = calc_value * (rule.get('rate', 0) or 0) / 100
+                else:
+                    incentive = calc_qty * (rule.get('rate', 0) or 0)
             elif rule['incentiveType'] == 'slab':
                 slabs = rule.get('slabs', [])
                 achieved_slab = next_slab = None
@@ -341,7 +347,10 @@ async def recalculate_month_incentives(month: str):
                     elif next_slab is None:
                         next_slab = slab
                 if achieved_slab:
-                    incentive = achieved_slab.get('amount', 0)
+                    if rate_type == 'percent':
+                        incentive = calc_value * (achieved_slab.get('amount', 0)) / 100
+                    else:
+                        incentive = achieved_slab.get('amount', 0)
                 slab_info = {
                     'currentQty': calc_qty, 'achievedSlab': achieved_slab, 'nextSlab': next_slab,
                     'unitsToNext': (next_slab['minQty'] - calc_qty) if next_slab else 0,
