@@ -286,11 +286,14 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
         'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
     }, {'_id': 0}).to_list(50000)
 
-    # Group by promoterId + rule_id (so each rule is calculated separately)
-    promoter_buckets = {}  # key: "pid_ruleId" -> aggregated data
+    # For promoters: group by promoterId. For store managers: group by storeId
+    buckets = {}
     for s in sales:
-        pid = s.get('promoterId', '')
-        if not pid:
+        if role_type == 'promoter':
+            person_id = s.get('promoterId', '')
+        else:
+            person_id = s.get('storeId', '')  # Store manager incentive = per store
+        if not person_id:
             continue
         sku = s.get('sku', '')
         brand = s.get('brand', '')
@@ -308,10 +311,10 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
         price_ok = check_price(rule, unit_price, mop1, mop3)
 
         rid = rule['id']
-        key = f"{pid}_{rid}"
-        if key not in promoter_buckets:
-            promoter_buckets[key] = {
-                'promoterId': pid, 'ruleId': rid, 'ruleName': rule['name'],
+        key = f"{person_id}_{rid}"
+        if key not in buckets:
+            buckets[key] = {
+                'personId': person_id, 'ruleId': rid, 'ruleName': rule['name'],
                 'ruleType': rule['incentiveType'], 'matchType': 'sku' if rule.get('sku') else ('brand' if rule.get('brand') else 'category'),
                 'matchValue': rule.get('sku') or rule.get('brand') or rule.get('category', ''),
                 'category': cat, 'totalQty': 0, 'qualifiedQty': 0,
