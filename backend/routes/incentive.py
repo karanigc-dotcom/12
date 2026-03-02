@@ -233,19 +233,41 @@ async def recalculate_month_incentives(month: str):
         'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
     }, {'_id': 0}).to_list(50000)
 
-    # Group by promoterId + category
+    # Group by promoterId + category, applying price conditions
     promoter_sales = {}
     for s in sales:
         pid = s.get('promoterId', '')
         if not pid:
             continue
         cat = s.get('category', '')
+        qty = s.get('quantity', 0)
+        val = s.get('salesValue', 0)
+        mop1 = s.get('mop1', 0)
+
+        # Check price condition from rule
+        rule = rule_map.get(cat)
+        price_eligible = True
+        if rule and rule.get('priceCondition') and rule['priceCondition'] != 'none' and mop1 > 0 and qty > 0:
+            unit_price = val / qty if qty else 0
+            if rule['priceCondition'] == 'at_mop':
+                price_eligible = unit_price >= mop1
+            elif rule['priceCondition'] == 'mop_less_percent':
+                threshold_pct = rule.get('priceThresholdPercent', 0) or 0
+                min_price = mop1 * (1 - threshold_pct / 100)
+                price_eligible = unit_price >= min_price
+
         key = f"{pid}_{cat}"
         if key not in promoter_sales:
-            promoter_sales[key] = {'promoterId': pid, 'category': cat, 'totalQty': 0, 'totalValue': 0, 'bills': []}
-        promoter_sales[key]['totalQty'] += s.get('quantity', 0)
-        promoter_sales[key]['totalValue'] += s.get('salesValue', 0)
+            promoter_sales[key] = {'promoterId': pid, 'category': cat, 'totalQty': 0, 'qualifiedQty': 0,
+                                   'totalValue': 0, 'qualifiedValue': 0, 'bills': [], 'disqualifiedBills': 0}
+        promoter_sales[key]['totalQty'] += qty
+        promoter_sales[key]['totalValue'] += val
         promoter_sales[key]['bills'].append(s.get('billNo', ''))
+        if price_eligible:
+            promoter_sales[key]['qualifiedQty'] += qty
+            promoter_sales[key]['qualifiedValue'] += val
+        else:
+            promoter_sales[key]['disqualifiedBills'] += 1
 
     # Get unique promoter IDs
     all_pids = list(set(ps['promoterId'] for ps in promoter_sales.values()))
