@@ -421,10 +421,10 @@ async def download_template(template_type: str, current_user: User = Depends(get
     
     elif template_type == 'sales':
         ws.title = 'Sales Template'
-        headers = ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'BillStatus']
+        headers = ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'MOP1', 'BillStatus']
         ws.append(headers)
-        ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 'Active'])
-        ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 'Active'])
+        ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 5500, 'Active'])
+        ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 5200, 'Active'])
 
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
