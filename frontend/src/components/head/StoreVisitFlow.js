@@ -268,11 +268,20 @@ const StoreVisitFlow = ({ onClose }) => {
   // ─── Checkout ───
   if (step === 'checkout') {
     return (
-      <div className="space-y-6 text-center py-8">
-        <CheckCircle className="w-16 h-16 text-green-500 mx-auto" />
-        <h2 className="text-xl font-semibold">Checklist Completed!</h2>
-        <p className="text-muted-foreground">Time at store: <strong>{getElapsedTime()}</strong></p>
+      <div className="space-y-6 py-6">
+        <div className="text-center">
+          <CheckCircle className="w-12 h-12 text-green-500 mx-auto" />
+          <h2 className="text-xl font-semibold mt-2">Checklist Completed!</h2>
+          <p className="text-muted-foreground">Time at store: <strong>{getElapsedTime()}</strong></p>
+        </div>
 
+        {/* Promoter Verification */}
+        {selectedStore && (
+          <PromoterVerification storeId={selectedStore.storeId} />
+        )}
+
+        {/* Checkout */}
+        <div className="text-center space-y-4 pt-4 border-t">
         {!showRemoteOption ? (
           <>
             <p className="text-sm text-muted-foreground">Checkout when you are ready to leave.</p>
