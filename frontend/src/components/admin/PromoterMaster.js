@@ -52,7 +52,7 @@ const PromoterMaster = () => {
 
   const handleEdit = (p) => {
     setCurrent(p);
-    setForm({ name: p.name, mobile: p.mobile || '', brand: p.brand, storeId: p.storeId,
+    setForm({ name: p.name, mobile: p.mobile || '', email: p.email || '', password: '', brand: p.brand, storeId: p.storeId,
       category: p.category, weeklyOffDay: p.weeklyOffDay || 'Sunday', joiningDate: p.joiningDate || '', status: p.status });
     setEditMode(true); setOpen(true);
   };
