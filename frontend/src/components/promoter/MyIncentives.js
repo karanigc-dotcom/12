@@ -35,6 +35,10 @@ const MyIncentives = () => {
 
   return (
     <div className="space-y-4">
+      <h3 className="text-lg font-semibold flex items-center gap-2">
+        <DollarSign className="w-5 h-5 text-primary" /> My Incentives
+      </h3>
+
       {/* Total Earnings Card */}
       <Card className="border-primary/30 bg-primary/5">
         <CardContent className="py-5">
@@ -59,7 +63,7 @@ const MyIncentives = () => {
       </Card>
 
       {/* Category Breakdown */}
-      {breakdown.length > 0 && (
+      {breakdown.length > 0 ? (
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">Category Breakdown</h3>
           {breakdown.map((cat, i) => (
@@ -118,6 +122,13 @@ const MyIncentives = () => {
             </Card>
           ))}
         </div>
+      ) : (
+        <Card>
+          <CardContent className="py-6 text-center text-muted-foreground">
+            <p className="text-sm">No sales data for this month yet</p>
+            <p className="text-xs mt-1">Incentives will appear as sales are recorded</p>
+          </CardContent>
+        </Card>
       )}
 
       {/* View Bills */}
