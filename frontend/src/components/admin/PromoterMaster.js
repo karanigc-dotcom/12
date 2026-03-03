@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Edit, UserCheck, Search, Upload, Download } from 'lucide-react';
+import { Plus, Trash2, Edit, UserCheck, Search, Upload, Download, Key, Copy } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -22,6 +22,9 @@ const PromoterMaster = () => {
   const [filterCat, setFilterCat] = useState('all');
   const [filterStore, setFilterStore] = useState('all');
   const [search, setSearch] = useState('');
+  const [createdCreds, setCreatedCreds] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
   const [form, setForm] = useState({
     name: '', mobile: '', email: '', password: '', brand: '', storeId: '', category: 'Retail',
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
@@ -45,7 +48,10 @@ const PromoterMaster = () => {
     if (!editMode && (!form.email || !form.password)) { toast.error('Email and Password required for new promoter'); return; }
     try {
       if (editMode) { await axios.put(`${API}/admin/promoters/${current.id}`, form); toast.success('Updated'); }
-      else { await axios.post(`${API}/admin/promoters`, form); toast.success('Promoter created'); }
+      else {
+        const res = await axios.post(`${API}/admin/promoters`, form);
+        setCreatedCreds({ loginId: form.email, password: form.password, name: res.data.name });
+      }
       setOpen(false); resetForm(); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
@@ -61,6 +67,15 @@ const PromoterMaster = () => {
     if (!window.confirm('Delete this promoter?')) return;
     try { await axios.delete(`${API}/admin/promoters/${id}`); toast.success('Deleted'); fetchPromoters(); }
     catch { toast.error('Failed'); }
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetTarget || !newPassword) { toast.error('Enter new password'); return; }
+    try {
+      await axios.post(`${API}/admin/promoters/${resetTarget.id}/reset-password?new_password=${encodeURIComponent(newPassword)}`);
+      toast.success(`Password reset for ${resetTarget.name}`);
+      setResetTarget(null); setNewPassword('');
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
   const resetForm = () => {
@@ -165,7 +180,7 @@ const PromoterMaster = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b bg-muted/50">
-                <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">Brand</th>
+                <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">Login ID</th><th className="text-left py-2 px-3">Brand</th>
                 <th className="text-left py-2 px-3">Category</th><th className="text-left py-2 px-3">Store</th>
                 <th className="text-left py-2 px-3">Off Day</th><th className="text-left py-2 px-3">Status</th>
                 <th className="text-center py-2 px-3">Actions</th>
@@ -179,9 +194,11 @@ const PromoterMaster = () => {
                     <td className="py-2 px-3 text-xs">{p.storeName || p.storeId}</td>
                     <td className="py-2 px-3 text-xs">{p.weeklyOffDay}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${p.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{p.status}</span></td>
+                    <td className="py-2 px-3 text-xs">{p.email}</td>
                     <td className="py-2 px-3 text-center">
-                      <Button variant="ghost" size="sm" onClick={() => handleEdit(p)}><Edit className="w-3 h-3" /></Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(p.id)}><Trash2 className="w-3 h-3 text-red-500" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleEdit(p)} title="Edit"><Edit className="w-3 h-3" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => { setResetTarget(p); setNewPassword(''); }} title="Reset Password"><Key className="w-3 h-3 text-blue-500" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(p.id)} title="Delete"><Trash2 className="w-3 h-3 text-red-500" /></Button>
                     </td>
                   </tr>
                 ))}
@@ -191,6 +208,42 @@ const PromoterMaster = () => {
           {filtered.length === 0 && <div className="text-center py-8 text-muted-foreground"><UserCheck className="w-10 h-10 mx-auto mb-2 opacity-50" /><p>No promoters found</p></div>}
         </CardContent>
       </Card>
+
+      {/* Created Credentials Dialog */}
+      <Dialog open={!!createdCreds} onOpenChange={() => setCreatedCreds(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Promoter Created!</DialogTitle>
+            <DialogDescription>Share these credentials with {createdCreds?.name}</DialogDescription></DialogHeader>
+          <div className="space-y-3 p-4 bg-green-50 rounded-lg border border-green-200">
+            <div className="flex justify-between items-center">
+              <div><Label className="text-xs text-muted-foreground">Login ID</Label>
+                <p className="font-mono font-bold">{createdCreds?.loginId}</p></div>
+              <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(createdCreds?.loginId || ''); toast.success('Copied'); }}>
+                <Copy className="w-4 h-4" /></Button>
+            </div>
+            <div className="flex justify-between items-center">
+              <div><Label className="text-xs text-muted-foreground">Password</Label>
+                <p className="font-mono font-bold">{createdCreds?.password}</p></div>
+              <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(createdCreds?.password || ''); toast.success('Copied'); }}>
+                <Copy className="w-4 h-4" /></Button>
+            </div>
+          </div>
+          <Button onClick={() => setCreatedCreds(null)} className="w-full">Done</Button>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Dialog */}
+      <Dialog open={!!resetTarget} onOpenChange={() => setResetTarget(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Reset Password</DialogTitle>
+            <DialogDescription>{resetTarget?.name} ({resetTarget?.email})</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <div><Label>New Password</Label>
+              <Input type="text" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Enter new password" /></div>
+            <Button onClick={handleResetPassword} className="w-full btn-primary">Reset Password</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

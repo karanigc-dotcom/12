@@ -138,6 +138,7 @@ async def create_promoter(data: PromoterCreate, current_user: User = Depends(get
     }
     await db.promoters.insert_one(doc)
     doc.pop('_id', None)
+    doc['plainPassword'] = data.password  # Return once for admin to note
     return doc
 
 
@@ -151,11 +152,23 @@ async def update_promoter(promoter_id: str, data: PromoterCreate, current_user: 
         'category': data.category, 'weeklyOffDay': data.weeklyOffDay,
         'joiningDate': data.joiningDate, 'status': data.status,
     }})
-    # Update user account store
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if promoter and promoter.get('userId'):
         await db.users.update_one({'id': promoter['userId']}, {'$set': {'storeId': data.storeId, 'storeName': store.get('name', '') if store else ''}})
     return await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+
+
+@router.post('/admin/promoters/{promoter_id}/reset-password')
+async def reset_promoter_password(promoter_id: str, new_password: str, current_user: User = Depends(get_current_user)):
+    """Reset a promoter's login password."""
+    _require_admin(current_user)
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter not found')
+    if not promoter.get('userId'):
+        raise HTTPException(status_code=400, detail='Promoter has no user account')
+    await db.users.update_one({'id': promoter['userId']}, {'$set': {'password': hash_password(new_password)}})
+    return {'success': True, 'message': f'Password reset for {promoter.get("name", "")}'}
 
 
 @router.delete('/admin/promoters/{promoter_id}')
