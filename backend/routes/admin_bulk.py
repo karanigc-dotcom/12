@@ -426,6 +426,12 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 5500, 5200, 'Active'])
         ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 5200, 4900, 'Active'])
 
+    elif template_type == 'promoters':
+        ws.title = 'Promoters'
+        headers = ['Name', 'Login ID', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
+        ws.append(headers)
+        ws.append(['John Doe', 'john_samsung', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15'])
+
     elif template_type == 'incentive-rules':
         ws.title = 'Incentive Rules'
         headers = ['Name', 'Type (per_unit/slab)', 'Rate Mode (flat/percent)', 'Category', 'Brand', 'SKU',
