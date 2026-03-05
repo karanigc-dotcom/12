@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { UserCheck, UserX, CalendarOff, AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { UserCheck, UserX, CalendarOff, AlertTriangle, RefreshCw, ShieldCheck, Filter } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -10,12 +11,17 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
   const base = `${process.env.REACT_APP_BACKEND_URL}${apiPrefix}`;
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [brandFilter, setBrandFilter] = useState('all');
 
-  useEffect(() => { fetch(); }, []);
+  useEffect(() => { fetch(); }, [brandFilter]);
 
   const fetch = async () => {
     setLoading(true);
-    try { const r = await axios.get(`${base}/promoter-dashboard`); setData(r.data); }
+    try {
+      const params = brandFilter !== 'all' ? `?brand=${brandFilter}` : '';
+      const r = await axios.get(`${base}/promoter-dashboard${params}`);
+      setData(r.data);
+    }
     catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
@@ -27,7 +33,16 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-semibold">Promoter Dashboard</h2>
-        <Button variant="outline" onClick={fetch}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
+        <div className="flex gap-2 items-center">
+          <Select value={brandFilter} onValueChange={setBrandFilter}>
+            <SelectTrigger className="w-[180px]"><SelectValue placeholder="All Brands" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Brands</SelectItem>
+              {(data?.brands || []).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button variant="outline" onClick={fetch}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
+        </div>
       </div>
 
       {/* Stat Cards */}

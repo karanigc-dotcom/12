@@ -498,18 +498,18 @@ async def verify_promoter(data: PromoterVerification, current_user: User = Depen
 # ==================== DASHBOARD ====================
 
 @router.get('/admin/promoter-dashboard')
-async def admin_promoter_dashboard(current_user: User = Depends(get_current_user)):
+async def admin_promoter_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
-    return await _build_promoter_dashboard()
+    return await _build_promoter_dashboard(brand=brand)
 
 
 @router.get('/head/promoter-dashboard')
-async def head_promoter_dashboard(current_user: User = Depends(get_current_user)):
+async def head_promoter_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
     _require_head(current_user)
-    return await _build_promoter_dashboard(current_user.assignedStores or [])
+    return await _build_promoter_dashboard(current_user.assignedStores or [], brand=brand)
 
 
-async def _build_promoter_dashboard(store_ids: list = None):
+async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
     thirty_days_ago = (ist - timedelta(days=30)).strftime('%Y-%m-%d')
@@ -517,8 +517,13 @@ async def _build_promoter_dashboard(store_ids: list = None):
     p_query = {'status': 'Active'}
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
+    if brand and brand != 'all':
+        p_query['brand'] = brand
     promoters = await db.promoters.find(p_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     total = len(promoters)
+
+    # Get unique brands for filter dropdown
+    all_brands = await db.promoters.distinct('brand', {'status': 'Active'} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
 
     att_query = {'date': today}
     if store_ids:
@@ -574,7 +579,7 @@ async def _build_promoter_dashboard(store_ids: list = None):
     pending_ver = len(present_ids - verified_ids)
 
     return {
-        'date': today, 'totalPromoters': total,
+        'date': today, 'totalPromoters': total, 'brands': sorted(all_brands),
         'presentToday': present_today, 'absentToday': max(absent_today, 0), 'weekOffToday': week_off_today,
         'presentPercent': round(present_today / total * 100) if total else 0,
         'absentPercent': round(max(absent_today, 0) / total * 100) if total else 0,
