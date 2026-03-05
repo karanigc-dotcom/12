@@ -626,9 +626,12 @@ async def review_promoter_request(request_id: str, action: str, current_user: Us
         'reviewedAt': datetime.now(timezone.utc).isoformat(),
     }})
 
-    # If approved removal, deactivate promoter
+    # If approved removal, delete promoter and their user account
     if action == 'approve' and req.get('action') == 'remove' and req.get('promoterId'):
-        await db.promoters.update_one({'id': req['promoterId']}, {'$set': {'status': 'Inactive'}})
+        promoter = await db.promoters.find_one({'id': req['promoterId']}, {'_id': 0})
+        if promoter and promoter.get('userId'):
+            await db.users.delete_one({'id': promoter['userId']})
+        await db.promoters.delete_one({'id': req['promoterId']})
 
     # If approved addition, create promoter in master (without login — admin adds credentials later)
     if action == 'approve' and req.get('action') == 'add':
