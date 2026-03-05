@@ -275,6 +275,47 @@ async def delete_promoter(promoter_id: str, current_user: User = Depends(get_cur
     return {'success': True}
 
 
+class SetCredentials(BaseModel):
+    email: str
+    password: str
+
+
+@router.post('/admin/promoters/{promoter_id}/set-credentials')
+async def set_promoter_credentials(promoter_id: str, data: SetCredentials, current_user: User = Depends(get_current_user)):
+    """Set login credentials for a promoter created via store request."""
+    _require_admin(current_user)
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter not found')
+
+    existing_user = await db.users.find_one({'email': data.email})
+    if existing_user:
+        raise HTTPException(status_code=400, detail=f'{data.email} already exists')
+
+    if promoter.get('userId'):
+        # Update existing user
+        await db.users.update_one({'id': promoter['userId']}, {'$set': {
+            'email': data.email, 'password': hash_password(data.password),
+        }})
+        await db.promoters.update_one({'id': promoter_id}, {'$set': {
+            'email': data.email, 'pendingCredentials': False,
+        }})
+    else:
+        # Create new user
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            'id': user_id, 'email': data.email, 'password': hash_password(data.password),
+            'role': 'promoter', 'storeId': promoter.get('storeId', ''),
+            'storeName': promoter.get('storeName', ''), 'promoterId': promoter_id,
+            'assignedStores': [], 'assignedRetailHeads': [],
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
+        await db.promoters.update_one({'id': promoter_id}, {'$set': {
+            'userId': user_id, 'email': data.email, 'pendingCredentials': False,
+        }})
+
+    return {'success': True, 'loginId': data.email}
+
 # Bulk upload template
 @router.get('/admin/download-template/promoters')
 async def download_promoter_template(current_user: User = Depends(get_current_user)):
@@ -588,6 +629,29 @@ async def review_promoter_request(request_id: str, action: str, current_user: Us
     # If approved removal, deactivate promoter
     if action == 'approve' and req.get('action') == 'remove' and req.get('promoterId'):
         await db.promoters.update_one({'id': req['promoterId']}, {'$set': {'status': 'Inactive'}})
+
+    # If approved addition, create promoter in master (without login — admin adds credentials later)
+    if action == 'approve' and req.get('action') == 'add':
+        store = await db.stores.find_one({'storeId': req.get('storeId', '')}, {'_id': 0, 'name': 1})
+        await db.promoters.insert_one({
+            'id': str(uuid.uuid4()),
+            'userId': None,  # No login yet — pending admin setup
+            'name': req.get('name', ''),
+            'email': '',
+            'mobile': req.get('mobile', ''),
+            'brand': req.get('brand', ''),
+            'storeId': req.get('storeId', ''),
+            'storeName': store.get('name', '') if store else req.get('storeName', ''),
+            'category': req.get('category', 'Retail'),
+            'weeklyOffDay': 'Sunday',
+            'joiningDate': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+            'status': 'Active',
+            'pendingCredentials': True,  # Flag: admin needs to set login
+            'createdVia': 'store_request',
+            'requestedBy': req.get('requestedBy', ''),
+            'approvedBy': current_user.email,
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
 
     return {'success': True, 'message': f'Request {action}d'}
 

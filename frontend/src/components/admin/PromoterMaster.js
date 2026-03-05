@@ -26,6 +26,8 @@ const PromoterMaster = () => {
   const [createdCreds, setCreatedCreds] = useState(null);
   const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+  const [credTarget, setCredTarget] = useState(null);
+  const [credForm, setCredForm] = useState({ email: '', password: '' });
   const [form, setForm] = useState({
     name: '', mobile: '', email: '', password: '', brand: '', storeId: '', category: 'Retail',
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
@@ -80,6 +82,15 @@ const PromoterMaster = () => {
       await axios.post(`${API}/admin/promoters/${resetTarget.id}/reset-password?new_password=${encodeURIComponent(newPassword)}`);
       toast.success(`Password reset for ${resetTarget.name}`);
       setResetTarget(null); setNewPassword('');
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+  };
+
+  const handleSetCredentials = async () => {
+    if (!credTarget || !credForm.email || !credForm.password) { toast.error('Login ID and Password required'); return; }
+    try {
+      await axios.post(`${API}/admin/promoters/${credTarget.id}/set-credentials`, credForm);
+      toast.success(`Credentials set for ${credTarget.name}`);
+      setCredTarget(null); setCredForm({ email: '', password: '' }); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -211,8 +222,14 @@ const PromoterMaster = () => {
                     <td className="py-2 px-3 text-xs">{p.storeName || p.storeId}</td>
                     <td className="py-2 px-3 text-xs">{p.weeklyOffDay}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${p.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{p.status}</span></td>
-                    <td className="py-2 px-3 text-xs">{p.email}</td>
+                    <td className="py-2 px-3 text-xs">
+                      {p.email || <span className="text-yellow-600 font-medium">No login</span>}
+                    </td>
                     <td className="py-2 px-3 text-center">
+                      {p.pendingCredentials && (
+                        <Button variant="outline" size="sm" className="mr-1 border-yellow-300 text-yellow-700 h-6 text-xs"
+                          onClick={() => { setCredTarget(p); setCredForm({ email: '', password: '' }); }}>Set Login</Button>
+                      )}
                       <Button variant="ghost" size="sm" onClick={() => handleEdit(p)} title="Edit"><Edit className="w-3 h-3" /></Button>
                       <Button variant="ghost" size="sm" onClick={() => { setResetTarget(p); setNewPassword(''); }} title="Reset Password"><Key className="w-3 h-3 text-blue-500" /></Button>
                       <Button variant="ghost" size="sm" onClick={() => handleDelete(p.id)} title="Delete"><Trash2 className="w-3 h-3 text-red-500" /></Button>
@@ -258,6 +275,21 @@ const PromoterMaster = () => {
             <div><Label>New Password</Label>
               <Input type="text" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Enter new password" /></div>
             <Button onClick={handleResetPassword} className="w-full btn-primary">Reset Password</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Set Credentials Dialog */}
+      <Dialog open={!!credTarget} onOpenChange={() => setCredTarget(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Set Login Credentials</DialogTitle>
+            <DialogDescription>{credTarget?.name} — {credTarget?.brand} ({credTarget?.storeName})</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <div><Label>Login ID</Label>
+              <Input value={credForm.email} onChange={e => setCredForm({...credForm, email: e.target.value})} placeholder="Email or username" /></div>
+            <div><Label>Password</Label>
+              <Input type="text" value={credForm.password} onChange={e => setCredForm({...credForm, password: e.target.value})} placeholder="Set password" /></div>
+            <Button onClick={handleSetCredentials} className="w-full btn-primary">Set Credentials</Button>
           </div>
         </DialogContent>
       </Dialog>
