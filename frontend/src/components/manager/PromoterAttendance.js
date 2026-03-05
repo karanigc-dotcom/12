@@ -8,9 +8,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { UserCheck, UserPlus, UserMinus, CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
+import { UserCheck, UserPlus, UserMinus, CheckCircle, XCircle, Clock, Loader2, Edit, Phone, CalendarDays, ShieldCheck } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const PromoterAttendance = () => {
   const [data, setData] = useState(null);
@@ -18,7 +19,10 @@ const PromoterAttendance = () => {
   const [addOpen, setAddOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState(null);
   const [removeReason, setRemoveReason] = useState('');
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({ weeklyOffDay: '', mobile: '' });
   const [submitting, setSubmitting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
 
   useEffect(() => { fetch(); }, []);
@@ -35,7 +39,7 @@ const PromoterAttendance = () => {
     setSubmitting(true);
     try {
       await axios.post(`${API}/manager/promoter-request`, { ...addForm, action: 'add' });
-      toast.success('Add request submitted for head approval');
+      toast.success('Add request submitted for approval');
       setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); fetch();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
@@ -46,18 +50,38 @@ const PromoterAttendance = () => {
     setSubmitting(true);
     try {
       await axios.post(`${API}/manager/promoter-request`, { promoterId: removeTarget.id, action: 'remove', reason: removeReason, category: removeTarget.category });
-      toast.success('Remove request submitted for head approval');
-      setRemoveTarget(null); setRemoveReason(''); fetch();
+      toast.success('Remove request submitted'); setRemoveTarget(null); setRemoveReason(''); fetch();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
 
-  if (loading) return <Card><CardContent className="py-6 text-center text-muted-foreground">Loading promoters...</CardContent></Card>;
+  const handleEditSave = async () => {
+    if (!editTarget) return;
+    setSubmitting(true);
+    try {
+      await axios.put(`${API}/manager/promoter-update/${editTarget.id}`, {
+        weeklyOffDay: editForm.weeklyOffDay || null, mobile: editForm.mobile || null,
+      });
+      toast.success('Updated'); setEditTarget(null); fetch();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+    finally { setSubmitting(false); }
+  };
+
+  const handleConfirmAttendance = async () => {
+    setConfirming(true);
+    try {
+      await axios.post(`${API}/manager/confirm-attendance`);
+      toast.success('Attendance confirmed!'); fetch();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+    finally { setConfirming(false); }
+  };
+
+  if (loading) return <Card><CardContent className="py-6 text-center text-muted-foreground">Loading...</CardContent></Card>;
   if (!data?.promoters?.length && !data?.pendingRequests?.length) return null;
 
   const present = data.promoters.filter(p => p.present === true);
-  const absent = data.promoters.filter(p => p.present === false);
-  const unmarked = data.promoters.filter(p => p.present === null);
+  const isAfterNoon = new Date().getUTCHours() >= 7; // 12:30 IST = ~7 UTC
+  const showConfirmButton = isAfterNoon && !data.attendanceConfirmed;
 
   return (
     <>
@@ -74,8 +98,7 @@ const PromoterAttendance = () => {
               <Dialog open={addOpen} onOpenChange={setAddOpen}>
                 <DialogTrigger asChild><Button size="sm" variant="outline"><UserPlus className="w-3 h-3 mr-1" />Add</Button></DialogTrigger>
                 <DialogContent>
-                  <DialogHeader><DialogTitle>Request New Promoter</DialogTitle>
-                    <DialogDescription>Submit for retail head approval</DialogDescription></DialogHeader>
+                  <DialogHeader><DialogTitle>Request New Promoter</DialogTitle><DialogDescription>Submit for head approval</DialogDescription></DialogHeader>
                   <div className="space-y-3">
                     <div><Label>Name *</Label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} /></div>
                     <div><Label>Mobile</Label><Input value={addForm.mobile} onChange={e => setAddForm({...addForm, mobile: e.target.value})} /></div>
@@ -105,12 +128,27 @@ const PromoterAttendance = () => {
                   <span className={`ml-1 px-1 py-0 text-[9px] rounded ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 {p.attendance?.timeIn && <span className="text-xs text-muted-foreground">{p.attendance.timeIn}</span>}
-                <Button size="sm" variant="ghost" className="h-6 text-red-500" onClick={() => setRemoveTarget(p)}><UserMinus className="w-3 h-3" /></Button>
+                <span className="text-[10px] text-muted-foreground">{p.weeklyOffDay?.slice(0, 3)}</span>
+                <Button variant="ghost" size="sm" className="h-6 px-1" onClick={() => { setEditTarget(p); setEditForm({ weeklyOffDay: p.weeklyOffDay || '', mobile: p.mobile || '' }); }} title="Edit"><Edit className="w-3 h-3 text-blue-500" /></Button>
+                <Button variant="ghost" size="sm" className="h-6 px-1" onClick={() => setRemoveTarget(p)} title="Remove"><UserMinus className="w-3 h-3 text-red-500" /></Button>
               </div>
             </div>
           ))}
+
+          {/* Confirm Attendance Button */}
+          {showConfirmButton ? (
+            <Button onClick={handleConfirmAttendance} disabled={confirming} className="w-full bg-green-600 hover:bg-green-700 mt-2" data-testid="confirm-attendance-btn">
+              {confirming ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
+              Confirm Attendance is Accurate
+            </Button>
+          ) : data.attendanceConfirmed ? (
+            <div className="text-center text-xs text-green-600 py-2 flex items-center justify-center gap-1">
+              <CheckCircle className="w-3 h-3" /> Attendance confirmed at {data.confirmedAt ? new Date(data.confirmedAt).toLocaleTimeString() : 'today'}
+            </div>
+          ) : null}
+
           {data.pendingRequests?.length > 0 && (
             <div className="pt-2 border-t mt-2">
               <p className="text-xs text-muted-foreground mb-1">Pending Requests:</p>
@@ -125,13 +163,35 @@ const PromoterAttendance = () => {
         </CardContent>
       </Card>
 
+      {/* Edit Promoter Dialog */}
+      <Dialog open={!!editTarget} onOpenChange={() => setEditTarget(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Update {editTarget?.name}</DialogTitle>
+            <DialogDescription>Update weekly off day and mobile number</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label className="flex items-center gap-1"><CalendarDays className="w-3 h-3" /> Weekly Off Day</Label>
+              <Select value={editForm.weeklyOffDay} onValueChange={v => setEditForm({...editForm, weeklyOffDay: v})}>
+                <SelectTrigger><SelectValue placeholder="Select day" /></SelectTrigger>
+                <SelectContent>{WEEKDAYS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="flex items-center gap-1"><Phone className="w-3 h-3" /> Mobile Number</Label>
+              <Input value={editForm.mobile} onChange={e => setEditForm({...editForm, mobile: e.target.value})} placeholder="Enter mobile number" />
+            </div>
+            <Button onClick={handleEditSave} disabled={submitting} className="w-full btn-primary">{submitting ? 'Saving...' : 'Save Changes'}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Remove Confirmation */}
       <Dialog open={!!removeTarget} onOpenChange={() => setRemoveTarget(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Remove {removeTarget?.name}?</DialogTitle>
-            <DialogDescription>This request will go to the retail head for approval</DialogDescription></DialogHeader>
+            <DialogDescription>Goes to head for approval</DialogDescription></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Reason</Label><Textarea value={removeReason} onChange={e => setRemoveReason(e.target.value)} placeholder="Reason for removal..." /></div>
+            <div><Label>Reason</Label><Textarea value={removeReason} onChange={e => setRemoveReason(e.target.value)} placeholder="Reason..." /></div>
             <Button onClick={handleRemoveRequest} disabled={submitting} variant="destructive" className="w-full">{submitting ? 'Submitting...' : 'Submit Remove Request'}</Button>
           </div>
         </DialogContent>

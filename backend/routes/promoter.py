@@ -361,7 +361,58 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
         {'storeId': current_user.storeId, 'status': 'pending'}, {'_id': 0}
     ).to_list(50)
 
-    return {'promoters': result, 'date': today, 'pendingRequests': requests}
+    # Check if manager has confirmed today's attendance
+    confirmation = await db.attendance_confirmations.find_one(
+        {'storeId': current_user.storeId, 'date': today, 'confirmedBy': current_user.id}, {'_id': 0}
+    )
+
+    return {'promoters': result, 'date': today, 'pendingRequests': requests,
+            'attendanceConfirmed': confirmation is not None,
+            'confirmedAt': confirmation.get('confirmedAt') if confirmation else None}
+
+
+class PromoterQuickUpdate(BaseModel):
+    weeklyOffDay: Optional[str] = None
+    mobile: Optional[str] = None
+
+
+@router.put('/manager/promoter-update/{promoter_id}')
+async def manager_update_promoter(promoter_id: str, data: PromoterQuickUpdate, current_user: User = Depends(get_current_user)):
+    """Manager can update promoter's weekly off day and mobile number."""
+    _require_manager(current_user)
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if not promoter or promoter.get('storeId') != current_user.storeId:
+        raise HTTPException(status_code=403, detail='Not authorized for this promoter')
+    update = {}
+    if data.weeklyOffDay:
+        update['weeklyOffDay'] = data.weeklyOffDay
+    if data.mobile:
+        update['mobile'] = data.mobile
+    if update:
+        await db.promoters.update_one({'id': promoter_id}, {'$set': update})
+    return await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+
+
+@router.post('/manager/confirm-attendance')
+async def confirm_store_attendance(current_user: User = Depends(get_current_user)):
+    """Manager confirms that today's promoter attendance is accurate."""
+    _require_manager(current_user)
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    today = ist.strftime('%Y-%m-%d')
+
+    await db.attendance_confirmations.update_one(
+        {'storeId': current_user.storeId, 'date': today, 'confirmedBy': current_user.id},
+        {'$set': {
+            'storeId': current_user.storeId,
+            'storeName': current_user.storeName or '',
+            'date': today,
+            'confirmedBy': current_user.id,
+            'confirmedByEmail': current_user.email,
+            'confirmedAt': datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {'success': True, 'message': 'Attendance confirmed'}
 
 
 @router.post('/manager/promoter-request')
