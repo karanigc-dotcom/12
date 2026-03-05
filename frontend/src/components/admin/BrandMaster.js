@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Edit, Tag } from 'lucide-react';
+import { Plus, Trash2, Edit, Tag, Download } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -46,8 +46,14 @@ const BrandMaster = () => {
       <div className="flex justify-between items-center mb-4">
         <div><h2 className="text-2xl font-semibold">Brand Master</h2>
           <p className="text-sm text-muted-foreground">{brands.length} brands</p></div>
-        <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
-          <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Brand</Button></DialogTrigger>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={async () => {
+            const r = await axios.get(`${API}/admin/export-brands`, {responseType:'blob'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+            a.download = 'brand_master.xlsx'; a.click(); toast.success('Downloaded');
+          }}><Download className="w-3 h-3 mr-1" />Export</Button>
+          <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
+            <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Brand</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>{editMode ? 'Edit Brand' : 'Add Brand'}</DialogTitle>
               <DialogDescription>Brand with business category</DialogDescription></DialogHeader>
@@ -62,6 +68,7 @@ const BrandMaster = () => {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
       <Card>
         <CardContent className="p-0">

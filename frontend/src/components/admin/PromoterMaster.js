@@ -97,6 +97,11 @@ const PromoterMaster = () => {
           <p className="text-sm text-muted-foreground">{filtered.length} promoters</p></div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={async () => {
+            const r = await axios.get(`${API}/admin/export-promoters`, {responseType:'blob'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+            a.download = 'promoter_master.xlsx'; a.click(); toast.success('Downloaded');
+          }}><Download className="w-3 h-3 mr-1" />Export</Button>
+          <Button variant="outline" size="sm" onClick={async () => {
             try { const r = await axios.get(`${API}/admin/download-template/promoters`, {responseType:'blob'});
               const url = window.URL.createObjectURL(new Blob([r.data])); const a = document.createElement('a');
               a.href = url; a.download = 'promoters_template.xlsx'; a.click(); toast.success('Template downloaded');

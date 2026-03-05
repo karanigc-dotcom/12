@@ -124,6 +124,54 @@ async def get_brands_public(current_user: User = Depends(get_current_user)):
     return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
 
 
+@router.get('/admin/export-brands')
+async def export_brands(current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    brands = await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Brands'
+    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hfont = Font(color='FFFFFF', bold=True)
+    for col, h in enumerate(['Brand Name', 'Category'], 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill, c.font = hf, hfont
+    for b in brands:
+        ws.append([b.get('name', ''), b.get('category', '')])
+    ws.column_dimensions['A'].width = 30
+    ws.column_dimensions['B'].width = 15
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': 'attachment; filename=brand_master.xlsx'})
+
+
+@router.get('/admin/export-promoters')
+async def export_promoters(current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    promoters = await db.promoters.find({}, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Promoters'
+    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hfont = Font(color='FFFFFF', bold=True)
+    headers = ['Name', 'Login ID', 'Mobile', 'Brand', 'Category', 'Store ID', 'Store Name', 'Weekly Off', 'Joining Date', 'Status']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill, c.font = hf, hfont
+    for p in promoters:
+        ws.append([p.get('name', ''), p.get('email', ''), p.get('mobile', ''), p.get('brand', ''),
+                   p.get('category', ''), p.get('storeId', ''), p.get('storeName', ''),
+                   p.get('weeklyOffDay', ''), p.get('joiningDate', ''), p.get('status', '')])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 18
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': 'attachment; filename=promoter_master.xlsx'})
+
 # ==================== ADMIN - PROMOTER MASTER ====================
 
 @router.get('/admin/promoters')
