@@ -226,7 +226,7 @@ const PromoterMaster = () => {
                       {p.email || <span className="text-yellow-600 font-medium">No login</span>}
                     </td>
                     <td className="py-2 px-3 text-center">
-                      {p.pendingCredentials && (
+                      {(!p.email || !p.userId || p.pendingCredentials) && (
                         <Button variant="outline" size="sm" className="mr-1 border-yellow-300 text-yellow-700 h-6 text-xs"
                           onClick={() => { setCredTarget(p); setCredForm({ email: '', password: '' }); }}>Set Login</Button>
                       )}
