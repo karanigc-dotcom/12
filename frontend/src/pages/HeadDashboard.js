@@ -18,6 +18,7 @@ import HeadMobileAudit from '@/components/head/HeadMobileAudit';
 import QuickReview from '@/components/head/QuickReview';
 import FailedAuditResolutions from '@/components/head/FailedAuditResolutions';
 import StoreVisitFlow from '@/components/head/StoreVisitFlow';
+import PromoterRequests from '@/components/head/PromoterRequests';
 import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -131,6 +132,9 @@ const HeadDashboard = () => {
 
   const SubmissionsView = () => (
     <>
+      {/* Promoter Requests */}
+      <div className="mb-6"><PromoterRequests /></div>
+
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
         <Card data-testid="analytics-total-card">
           <CardHeader className="pb-3">
