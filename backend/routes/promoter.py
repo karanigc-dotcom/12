@@ -78,6 +78,52 @@ def _require_head(u):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
+# ==================== ADMIN - BRAND MASTER ====================
+
+class BrandCreate(BaseModel):
+    name: str
+    category: str  # Retail / Mobile / Finance
+
+
+@router.get('/admin/brands')
+async def get_brands(current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
+
+
+@router.post('/admin/brands')
+async def create_brand(data: BrandCreate, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    existing = await db.brands.find_one({'name': data.name})
+    if existing:
+        raise HTTPException(status_code=400, detail=f'Brand "{data.name}" already exists')
+    doc = {'id': str(uuid.uuid4()), 'name': data.name, 'category': data.category,
+           'createdAt': datetime.now(timezone.utc).isoformat()}
+    await db.brands.insert_one(doc)
+    doc.pop('_id', None)
+    return doc
+
+
+@router.put('/admin/brands/{brand_id}')
+async def update_brand(brand_id: str, data: BrandCreate, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    await db.brands.update_one({'id': brand_id}, {'$set': {'name': data.name, 'category': data.category}})
+    return await db.brands.find_one({'id': brand_id}, {'_id': 0})
+
+
+@router.delete('/admin/brands/{brand_id}')
+async def delete_brand(brand_id: str, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    await db.brands.delete_one({'id': brand_id})
+    return {'success': True}
+
+
+@router.get('/brands')
+async def get_brands_public(current_user: User = Depends(get_current_user)):
+    """Any logged-in user can fetch brands list (for dropdowns)."""
+    return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
+
+
 # ==================== ADMIN - PROMOTER MASTER ====================
 
 @router.get('/admin/promoters')

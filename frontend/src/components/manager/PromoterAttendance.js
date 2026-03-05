@@ -24,14 +24,19 @@ const PromoterAttendance = () => {
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
+  const [brands, setBrands] = useState([]);
 
-  useEffect(() => { fetch(); }, []);
+  useEffect(() => { fetch(); fetchBrands(); }, []);
 
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/store-promoters`); setData(r.data); }
     catch (e) { console.error(e); }
     finally { setLoading(false); }
+  };
+
+  const fetchBrands = async () => {
+    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch (e) { console.error(e); }
   };
 
   const handleAddRequest = async () => {
@@ -102,7 +107,14 @@ const PromoterAttendance = () => {
                   <div className="space-y-3">
                     <div><Label>Name *</Label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} /></div>
                     <div><Label>Mobile</Label><Input value={addForm.mobile} onChange={e => setAddForm({...addForm, mobile: e.target.value})} /></div>
-                    <div><Label>Brand *</Label><Input value={addForm.brand} onChange={e => setAddForm({...addForm, brand: e.target.value})} /></div>
+                    <div><Label>Brand *</Label>
+                      <Select value={addForm.brand} onValueChange={v => {
+                        const b = brands.find(br => br.name === v);
+                        setAddForm({...addForm, brand: v, category: b?.category || addForm.category});
+                      }}>
+                        <SelectTrigger><SelectValue placeholder="Select brand" /></SelectTrigger>
+                        <SelectContent>{brands.map(b => <SelectItem key={b.id} value={b.name}>{b.name} ({b.category})</SelectItem>)}</SelectContent>
+                      </Select></div>
                     <div><Label>Category</Label>
                       <Select value={addForm.category} onValueChange={v => setAddForm({...addForm, category: v})}>
                         <SelectTrigger><SelectValue /></SelectTrigger>

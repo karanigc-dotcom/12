@@ -16,6 +16,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const PromoterMaster = () => {
   const [promoters, setPromoters] = useState([]);
   const [stores, setStores] = useState([]);
+  const [brands, setBrands] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [current, setCurrent] = useState(null);
@@ -30,7 +31,7 @@ const PromoterMaster = () => {
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
   });
 
-  useEffect(() => { fetchPromoters(); fetchStores(); }, [filterCat, filterStore]);
+  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [filterCat, filterStore]);
 
   const fetchPromoters = async () => {
     const p = new URLSearchParams();
@@ -41,6 +42,10 @@ const PromoterMaster = () => {
 
   const fetchStores = async () => {
     try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (e) { console.error(e); }
+  };
+
+  const fetchBrands = async () => {
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (e) { console.error(e); }
   };
 
   const handleSave = async () => {
@@ -124,8 +129,15 @@ const PromoterMaster = () => {
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
-                <div><Label>Brand *</Label><Input value={form.brand} onChange={e => setForm({...form, brand: e.target.value})} placeholder="e.g., Samsung" /></div>
-                <div><Label>Category *</Label>
+                <div><Label>Brand *</Label>
+                  <Select value={form.brand} onValueChange={v => {
+                    const b = brands.find(br => br.name === v);
+                    setForm({...form, brand: v, category: b?.category || form.category});
+                  }}>
+                    <SelectTrigger><SelectValue placeholder="Select brand" /></SelectTrigger>
+                    <SelectContent>{brands.map(b => <SelectItem key={b.id} value={b.name}>{b.name} ({b.category})</SelectItem>)}</SelectContent>
+                  </Select></div>
+                <div><Label>Category</Label>
                   <Select value={form.category} onValueChange={v => setForm({...form, category: v})}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>{CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>

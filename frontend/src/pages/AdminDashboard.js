@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -20,6 +20,7 @@ import VisitChecklistManagement from '@/components/admin/VisitChecklistManagemen
 import VisitReports from '@/components/admin/VisitReports';
 import PromoterMaster from '@/components/admin/PromoterMaster';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
+import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -60,6 +61,7 @@ const navGroups = [
     label: 'Promoters',
     items: [
       { path: '/admin/promoters', label: 'Promoter Master', icon: UserCheck },
+      { path: '/admin/brands', label: 'Brand Master', icon: Tag },
       { path: '/admin/promoter-dashboard', label: 'Promoter Dashboard', icon: BarChart3 },
       { path: '/admin/incentives', label: 'Incentives', icon: Store },
     ],
@@ -162,6 +164,7 @@ const AdminDashboard = () => {
             <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
             <Route path="/visit-reports" element={<VisitReports />} />
             <Route path="/promoters" element={<PromoterMaster />} />
+            <Route path="/brands" element={<BrandMaster />} />
             <Route path="/promoter-dashboard" element={<PromoterDashboard />} />
             <Route path="/incentives" element={<IncentiveManagement />} />
           </Routes>
