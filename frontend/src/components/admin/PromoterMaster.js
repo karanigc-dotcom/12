@@ -217,14 +217,12 @@ const PromoterMaster = () => {
                 {filtered.map(p => (
                   <tr key={p.id} className="border-b hover:bg-muted/30">
                     <td className="py-2 px-3"><div className="font-medium">{p.name}</div><div className="text-xs text-muted-foreground">{p.mobile}</div></td>
+                    <td className="py-2 px-3 text-xs">{p.email || <span className="text-yellow-600">No login</span>}</td>
                     <td className="py-2 px-3">{p.brand}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span></td>
                     <td className="py-2 px-3 text-xs">{p.storeName || p.storeId}</td>
                     <td className="py-2 px-3 text-xs">{p.weeklyOffDay}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${p.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{p.status}</span></td>
-                    <td className="py-2 px-3 text-xs">
-                      {p.email || <span className="text-yellow-600 font-medium">No login</span>}
-                    </td>
                     <td className="py-2 px-3 text-center">
                       {(!p.email || !p.userId || p.pendingCredentials) && (
                         <Button variant="outline" size="sm" className="mr-1 border-yellow-300 text-yellow-700 h-6 text-xs"
