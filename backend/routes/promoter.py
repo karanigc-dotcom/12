@@ -595,6 +595,21 @@ async def submit_promoter_request(data: PromoterRequest, current_user: User = De
 
 # ==================== HEAD - REVIEW REQUESTS + VERIFICATION ====================
 
+@router.get('/head/promoters')
+async def get_head_promoters(store_id: str = None, category: str = None,
+                             current_user: User = Depends(get_current_user)):
+    """Retail head views promoters for their assigned stores."""
+    _require_head(current_user)
+    store_ids = current_user.assignedStores or []
+    query = {'storeId': {'$in': store_ids}, 'status': 'Active'}
+    if store_id and store_id != 'all':
+        query['storeId'] = store_id
+    if category and category != 'all':
+        query['category'] = category
+    return await db.promoters.find(query, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
+
+
+
 @router.get('/head/promoter-requests')
 async def get_head_promoter_requests(current_user: User = Depends(get_current_user)):
     _require_head(current_user)
