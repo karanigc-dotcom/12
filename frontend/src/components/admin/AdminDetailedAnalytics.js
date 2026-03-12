@@ -17,6 +17,7 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
   const [period, setPeriod] = useState('monthly');
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [filters, setFilters] = useState({
     startDate: '',
@@ -41,12 +42,14 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
 
   const fetchDetailedAnalytics = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const response = await axios.get(`${base}/detailed-analytics?period=${period}`);
       setAnalytics(response.data);
     } catch (error) {
       console.error('Failed to fetch analytics:', error);
-      toast.error('Failed to load analytics');
+      setLoadError(error.response?.data?.detail || error.message || 'Failed to load analytics — server may be busy');
+      toast.error('Failed to load analytics — retrying may help');
     } finally {
       setLoading(false);
     }
@@ -87,8 +90,22 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
     toast.success('Filters reset');
   };
 
-  if (loading || !analytics) {
+  if (loading) {
     return <div className="flex items-center justify-center py-12">Loading analytics...</div>;
+  }
+
+  if (loadError) {
+    return (
+      <div className="text-center py-12 space-y-4">
+        <p className="text-red-600 font-medium">Failed to load analytics</p>
+        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Button onClick={fetchDetailedAnalytics} variant="outline">Retry</Button>
+      </div>
+    );
+  }
+
+  if (!analytics) {
+    return <div className="flex items-center justify-center py-12">No analytics data available</div>;
   }
 
   const filteredStoreSummary = filters.storeId === 'all' 

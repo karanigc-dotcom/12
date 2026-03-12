@@ -370,113 +370,119 @@ async def get_all_submissions(
 
 @router.get('/detailed-analytics')
 async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
-    """Get detailed analytics with charts and mobile audit stats."""
+    """Get detailed analytics using MongoDB aggregation (production-optimized)."""
     require_admin(current_user)
-    
+
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
-    
-    submissions = await db.submissions.find(
-        {'date': {'$gte': start_date, '$lte': end_date}},
-        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'taskTemplateId': 1, 'rating': 1, 'submittedAt': 1, 'storeManagerId': 1}
-    ).to_list(5000)
-    
-    stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    
-    # Mobile Audit Analytics
-    monthly_audit_tasks = await db.mobile_audit_tasks.find(
-        {'date': {'$gte': start_date, '$lte': end_date}},
-        {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'submittedImages.verificationStatus': 1}
-    ).to_list(5000)
-    
-    weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
-    
-    def calculate_audit_stats(audit_tasks):
-        total_audits = 0
-        verified_audits = 0
-        needs_review_audits = 0
-        failed_audits = 0
-        
-        for task in audit_tasks:
-            submitted_images = task.get('submittedImages', [])
-            for img in submitted_images:
-                total_audits += 1
-                status = img.get('verificationStatus', '').lower()
-                if status == 'verified':
-                    verified_audits += 1
-                elif status == 'needs_review':
-                    needs_review_audits += 1
-                elif status == 'failed':
-                    failed_audits += 1
-        
-        correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
-        return {
-            'totalAudits': total_audits,
-            'verifiedAudits': verified_audits,
-            'needsReviewAudits': needs_review_audits,
-            'failedAudits': failed_audits,
-            'correctPercentage': correct_percentage
-        }
-    
-    weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
-    monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
-    
-    # Store-wise summary
+    weekly_start = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
+    date_filter = {'date': {'$gte': start_date, '$lte': end_date}}
+
+    # Use aggregation instead of loading all docs into memory
+    status_pipeline = [
+        {'$match': date_filter},
+        {'$group': {'_id': '$status', 'count': {'$sum': 1}}}
+    ]
+    status_agg = await db.submissions.aggregate(status_pipeline).to_list(10)
+    status_map = {s['_id']: s['count'] for s in status_agg}
+    total_subs = sum(status_map.values())
+
+    # Store-wise summary via aggregation
+    store_pipeline = [
+        {'$match': date_filter},
+        {'$group': {
+            '_id': '$storeId',
+            'total': {'$sum': 1},
+            'approved': {'$sum': {'$cond': [{'$eq': ['$status', 'approved']}, 1, 0]}},
+            'rejected': {'$sum': {'$cond': [{'$eq': ['$status', 'rejected']}, 1, 0]}},
+            'pending': {'$sum': {'$cond': [{'$eq': ['$status', 'pending']}, 1, 0]}},
+        }}
+    ]
+    store_agg = await db.submissions.aggregate(store_pipeline).to_list(500)
+
+    stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadName': 1}).to_list(MAX_PAGE_SIZE)
+    store_name_map = {s['storeId']: s for s in stores}
+    tasks_count = await db.task_templates.count_documents({})
+
     store_summary = {}
-    for store in stores:
-        store_submissions = [s for s in submissions if s.get('storeId') == store['storeId']]
-        completed = len(store_submissions)
-        total_expected = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
-        
-        store_summary[store['storeId']] = {
-            'storeName': store['name'],
-            'retailHeadName': store['retailHeadName'],
-            'completedTasks': completed,
-            'totalTasks': total_expected,
-            'completionRate': round((completed / total_expected * 100) if total_expected > 0 else 0, 2),
-            'approvedTasks': len([s for s in store_submissions if s.get('status') == 'approved']),
-            'rejectedTasks': len([s for s in store_submissions if s.get('status') == 'rejected']),
-            'pendingTasks': len([s for s in store_submissions if s.get('status') == 'pending'])
+    for sa in store_agg:
+        sid = sa['_id']
+        st = store_name_map.get(sid, {})
+        days_active = max(1, sa['total'] // max(tasks_count, 1))
+        store_summary[sid] = {
+            'storeName': st.get('name', sid), 'retailHeadName': st.get('retailHeadName', ''),
+            'completedTasks': sa['total'], 'totalTasks': tasks_count * max(days_active, 1),
+            'completionRate': round(sa['total'] / max(tasks_count * days_active, 1) * 100, 2),
+            'approvedTasks': sa['approved'], 'rejectedTasks': sa['rejected'], 'pendingTasks': sa['pending'],
         }
-    
-    # Daily chart data (7 days)
+
+    # Daily chart via aggregation
+    daily_pipeline = [
+        {'$match': {'date': {'$gte': (datetime.now(timezone.utc) - timedelta(days=6)).strftime('%Y-%m-%d'), '$lte': end_date}}},
+        {'$group': {
+            '_id': '$date',
+            'completed': {'$sum': {'$cond': [{'$in': ['$status', ['approved', 'rejected']]}, 1, 0]}},
+            'pending': {'$sum': {'$cond': [{'$eq': ['$status', 'pending']}, 1, 0]}},
+            'total': {'$sum': 1},
+        }}
+    ]
+    daily_agg = await db.submissions.aggregate(daily_pipeline).to_list(31)
+    daily_map = {d['_id']: d for d in daily_agg}
+
     daily_chart_data = []
     for i in range(7):
-        date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
-        day_submissions = [s for s in submissions if s['date'] == date]
-        
-        daily_chart_data.append({
-            'date': date,
-            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
-            'pending': len([s for s in day_submissions if s.get('status') == 'pending'])
-        })
-    
-    # Monthly chart data (30 days)
+        d = (datetime.now(timezone.utc) - timedelta(days=6 - i)).strftime('%Y-%m-%d')
+        dd = daily_map.get(d, {})
+        daily_chart_data.append({'date': d, 'completed': dd.get('completed', 0), 'pending': dd.get('pending', 0)})
+
+    # Monthly chart via aggregation
+    monthly_pipeline = [
+        {'$match': date_filter},
+        {'$group': {
+            '_id': '$date',
+            'completed': {'$sum': {'$cond': [{'$in': ['$status', ['approved', 'rejected']]}, 1, 0]}},
+            'pending': {'$sum': {'$cond': [{'$eq': ['$status', 'pending']}, 1, 0]}},
+            'total': {'$sum': 1},
+        }}
+    ]
+    monthly_agg = await db.submissions.aggregate(monthly_pipeline).to_list(31)
+    monthly_map = {d['_id']: d for d in monthly_agg}
+
     monthly_chart_data = []
     for i in range(30):
-        date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
-        day_submissions = [s for s in submissions if s['date'] == date]
-        
-        monthly_chart_data.append({
-            'date': date,
-            'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
-            'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
-            'total': len(day_submissions)
-        })
-    
+        d = (datetime.now(timezone.utc) - timedelta(days=29 - i)).strftime('%Y-%m-%d')
+        dd = monthly_map.get(d, {})
+        monthly_chart_data.append({'date': d, 'completed': dd.get('completed', 0), 'pending': dd.get('pending', 0), 'total': dd.get('total', 0)})
+
+    # Mobile Audit Analytics via aggregation
+    async def audit_stats(date_from):
+        pipeline = [
+            {'$match': {'date': {'$gte': date_from, '$lte': end_date}}},
+            {'$unwind': {'path': '$submittedImages', 'preserveNullAndEmptyArrays': False}},
+            {'$group': {
+                '_id': None,
+                'total': {'$sum': 1},
+                'verified': {'$sum': {'$cond': [{'$eq': ['$submittedImages.verificationStatus', 'verified']}, 1, 0]}},
+                'needs_review': {'$sum': {'$cond': [{'$eq': ['$submittedImages.verificationStatus', 'needs_review']}, 1, 0]}},
+                'failed': {'$sum': {'$cond': [{'$eq': ['$submittedImages.verificationStatus', 'failed']}, 1, 0]}},
+            }}
+        ]
+        r = await db.mobile_audit_tasks.aggregate(pipeline).to_list(1)
+        d = r[0] if r else {'total': 0, 'verified': 0, 'needs_review': 0, 'failed': 0}
+        return {'totalAudits': d['total'], 'verifiedAudits': d['verified'], 'needsReviewAudits': d['needs_review'],
+                'failedAudits': d['failed'], 'correctPercentage': round(d['verified'] / d['total'] * 100, 1) if d['total'] else 0}
+
     return {
         'storeSummary': store_summary,
         'chartData': daily_chart_data,
         'monthlyChartData': monthly_chart_data,
-        'totalSubmissions': len(submissions),
-        'approvedSubmissions': len([s for s in submissions if s.get('status') == 'approved']),
-        'rejectedSubmissions': len([s for s in submissions if s.get('status') == 'rejected']),
-        'pendingSubmissions': len([s for s in submissions if s.get('status') == 'pending']),
+        'totalSubmissions': total_subs,
+        'approvedSubmissions': status_map.get('approved', 0),
+        'rejectedSubmissions': status_map.get('rejected', 0),
+        'pendingSubmissions': status_map.get('pending', 0),
         'mobileAuditAnalytics': {
-            'weekly': weekly_audit_stats,
-            'monthly': monthly_audit_stats
+            'weekly': await audit_stats(weekly_start),
+            'monthly': await audit_stats(start_date),
         }
     }
 

@@ -19,6 +19,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [yesterdaySummary, setYesterdaySummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [summaryError, setSummaryError] = useState(null);
   const [retailHeads, setRetailHeads] = useState([]);
   const [selectedRetailHead, setSelectedRetailHead] = useState('all');
 
@@ -31,6 +32,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
   const fetchSummary = useCallback(async () => {
     try {
       setLoadingSummary(true);
+      setSummaryError(null);
       let url = `${base}/yesterday-summary`;
       if (dateMode === 'range') {
         url += `?start_date=${format(rangeFrom, 'yyyy-MM-dd')}&end_date=${format(rangeTo, 'yyyy-MM-dd')}`;
@@ -41,6 +43,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
       setYesterdaySummary(response.data);
     } catch (error) {
       console.error('Failed to fetch summary:', error);
+      setSummaryError(error.response?.data?.detail || error.message || 'Failed to load — server may be busy');
     } finally {
       setLoadingSummary(false);
     }
@@ -320,6 +323,12 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
         <CardContent>
           {loadingSummary ? (
             <div className="text-center py-8 text-muted-foreground">Loading summary...</div>
+          ) : summaryError ? (
+            <div className="text-center py-8 space-y-3">
+              <p className="text-red-600 font-medium">Failed to load summary</p>
+              <p className="text-sm text-muted-foreground">{summaryError}</p>
+              <button onClick={fetchSummary} className="text-sm text-primary underline">Retry</button>
+            </div>
           ) : !yesterdaySummary || yesterdaySummary.stores?.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <CalendarIcon className="w-12 h-12 mx-auto mb-3 opacity-50" />
