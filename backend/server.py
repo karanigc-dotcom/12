@@ -13,7 +13,7 @@ from services.background import start_background_tasks
 
 # Import all route modules
 from routes import auth, admin, admin_bulk, manager, head, audit, push, power, location, store_visit, promoter, incentive
-from routes import ai_assistant
+from routes import ai_assistant, newsflash
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -71,6 +71,7 @@ app.include_router(store_visit.router, prefix="/api")
 app.include_router(promoter.router, prefix="/api")
 app.include_router(incentive.router, prefix="/api")
 app.include_router(ai_assistant.router, prefix="/api")
+app.include_router(newsflash.router, prefix="/api")
 
 
 @app.get("/")

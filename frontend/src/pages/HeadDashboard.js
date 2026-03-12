@@ -21,6 +21,7 @@ import StoreVisitFlow from '@/components/head/StoreVisitFlow';
 import PromoterRequests from '@/components/head/PromoterRequests';
 import HeadPromoterMaster from '@/components/head/HeadPromoterMaster';
 import AIAssistant from '@/components/admin/AIAssistant';
+import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -137,6 +138,7 @@ const HeadDashboard = () => {
   const SubmissionsView = () => (
     <>
       {/* Promoter Requests */}
+      <div className="mb-6"><NewsflashBanner /></div>
       <div className="mb-6"><PromoterRequests /></div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">

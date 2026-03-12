@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
 import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign } from 'lucide-react';
 import MyIncentives from '@/components/promoter/MyIncentives';
+import NewsflashBanner from '@/components/shared/NewsflashBanner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -73,6 +74,9 @@ const PromoterDashboardPage = () => {
       </nav>
 
       <main className="max-w-lg mx-auto px-4 py-6 space-y-4">
+        {/* Newsflash */}
+        <NewsflashBanner />
+
         {/* Info Card */}
         <Card>
           <CardContent className="py-4">

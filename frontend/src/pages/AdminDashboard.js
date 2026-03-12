@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -23,6 +23,7 @@ import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
 import AIAssistant from '@/components/admin/AIAssistant';
+import NewsflashAdmin from '@/components/admin/NewsflashAdmin';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -65,6 +66,12 @@ const navGroups = [
       { path: '/admin/brands', label: 'Brand Master', icon: Tag },
       { path: '/admin/promoter-dashboard', label: 'Promoter Dashboard', icon: BarChart3 },
       { path: '/admin/incentives', label: 'Incentives', icon: Store },
+    ],
+  },
+  {
+    label: 'Communications',
+    items: [
+      { path: '/admin/newsflash', label: 'Newsflash', icon: Megaphone },
     ],
   },
   {
@@ -175,6 +182,7 @@ const AdminDashboard = () => {
             <Route path="/promoter-dashboard" element={<PromoterDashboard />} />
             <Route path="/incentives" element={<IncentiveManagement />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />
+            <Route path="/newsflash" element={<NewsflashAdmin />} />
           </Routes>
         </main>
       </div>
