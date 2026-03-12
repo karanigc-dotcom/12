@@ -5,7 +5,7 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { LogOut, CheckCircle, XCircle, Clock, Star, List, BarChart3, Smartphone, Zap, AlertTriangle, MapPin, UserCheck } from 'lucide-react';
+import { LogOut, CheckCircle, XCircle, Clock, Star, List, BarChart3, Smartphone, Zap, AlertTriangle, MapPin, UserCheck, Bot } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -20,6 +20,7 @@ import FailedAuditResolutions from '@/components/head/FailedAuditResolutions';
 import StoreVisitFlow from '@/components/head/StoreVisitFlow';
 import PromoterRequests from '@/components/head/PromoterRequests';
 import HeadPromoterMaster from '@/components/head/HeadPromoterMaster';
+import AIAssistant from '@/components/admin/AIAssistant';
 import Pagination from '@/components/ui/pagination-custom';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -55,6 +56,7 @@ const HeadDashboard = () => {
     { path: '/head/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
     { path: '/head/failed-audits', label: 'Failed Audits', icon: AlertTriangle },
     { path: '/head/promoters', label: 'Promoters', icon: UserCheck },
+    { path: '/head/ai-assistant', label: 'AI Assistant', icon: Bot },
     { path: '/head/analytics', label: 'Analytics', icon: BarChart3 },
   ];
 
@@ -454,6 +456,7 @@ const HeadDashboard = () => {
           <Route path="/mobile-audit" element={<HeadMobileAudit />} />
           <Route path="/failed-audits" element={<FailedAuditResolutions />} />
           <Route path="/promoters" element={<HeadPromoterMaster />} />
+          <Route path="/ai-assistant" element={<AIAssistant />} />
           <Route path="/analytics" element={<DetailedAnalytics />} />
         </Routes>
       </main>
