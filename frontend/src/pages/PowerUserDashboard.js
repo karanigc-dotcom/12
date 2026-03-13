@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot } from 'lucide-react';
+import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag } from 'lucide-react';
 import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
@@ -12,6 +12,7 @@ import PowerMobileAudit from '@/components/power/PowerMobileAudit';
 import AttendanceReport from '@/components/admin/AttendanceReport';
 import VisitReports from '@/components/admin/VisitReports';
 import AIAssistant from '@/components/admin/AIAssistant';
+import PromoterDashboard from '@/components/admin/PromoterDashboard';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -39,6 +40,7 @@ const PowerUserDashboard = () => {
     { path: '/power/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
     { path: '/power/attendance', label: 'Attendance', icon: MapPin },
     { path: '/power/visit-reports', label: 'Visit Reports', icon: Store },
+    { path: '/power/promoter-dashboard', label: 'Promoters', icon: UserCheck },
     { path: '/power/ai-assistant', label: 'AI Assistant', icon: Bot },
   ];
 
@@ -47,17 +49,18 @@ const PowerUserDashboard = () => {
       <nav className="bg-white border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-8">
-              <h1 className="text-2xl font-bold text-primary">VALUE PLUS</h1>
-              <div className="hidden md:flex space-x-1">
+            <div className="flex items-center space-x-4 min-w-0 flex-1">
+              <h1 className="text-xl font-bold text-primary whitespace-nowrap">VALUE PLUS</h1>
+              <div className="hidden md:flex space-x-0.5 overflow-x-auto flex-1" style={{scrollbarWidth: 'none'}}>
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
                   return (
                     <Link key={item.path} to={item.path}>
-                      <Button variant={isActive ? 'secondary' : 'ghost'} className="flex items-center space-x-2"
+                      <Button variant={isActive ? 'secondary' : 'ghost'} size="sm"
+                        className="flex items-center gap-1 whitespace-nowrap px-2.5"
                         data-testid={`nav-${item.label.toLowerCase().replace(' ', '-')}`}>
-                        <Icon className="w-4 h-4" /><span>{item.label}</span>
+                        <Icon className="w-3.5 h-3.5" /><span className="text-xs">{item.label}</span>
                       </Button>
                     </Link>
                   );
@@ -76,33 +79,18 @@ const PowerUserDashboard = () => {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Routes>
-          <Route path="/" element={<PowerOverview stats={stats} />} />
-          <Route path="/analytics" element={<PowerDetailedAnalytics />} />
-          <Route path="/submissions" element={<PowerSubmissions />} />
+          <Route path="/" element={<AdminAnalytics stats={stats} apiPrefix="/api/power" />} />
+          <Route path="/analytics" element={<AdminDetailedAnalytics apiPrefix="/api/power" />} />
+          <Route path="/submissions" element={<AdminSubmissions apiPrefix="/api/power" />} />
           <Route path="/mobile-audit" element={<PowerMobileAudit />} />
           <Route path="/attendance" element={<AttendanceReport apiPrefix="/api/power" />} />
           <Route path="/visit-reports" element={<VisitReports apiPrefix="/api/power" />} />
+          <Route path="/promoter-dashboard" element={<PromoterDashboard apiPrefix="/api/power" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />
         </Routes>
       </main>
     </div>
   );
-};
-
-/* Wrappers that use /api/power/ endpoints instead of /api/admin/ */
-
-const PowerOverview = ({ stats }) => {
-  /* AdminAnalytics component uses its own API calls - we need to override them */
-  /* We wrap it to pass stats and override the API prefix */
-  return <AdminAnalytics stats={stats} apiPrefix="/api/power" />;
-};
-
-const PowerDetailedAnalytics = () => {
-  return <AdminDetailedAnalytics apiPrefix="/api/power" />;
-};
-
-const PowerSubmissions = () => {
-  return <AdminSubmissions apiPrefix="/api/power" />;
 };
 
 export default PowerUserDashboard;

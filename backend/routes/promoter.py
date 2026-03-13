@@ -736,6 +736,16 @@ async def head_promoter_dashboard(brand: str = None, current_user: User = Depend
     return await _build_promoter_dashboard(current_user.assignedStores or [], brand=brand)
 
 
+@router.get('/power/promoter-dashboard')
+async def power_promoter_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Power user access required')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    store_ids = [s['storeId'] for s in stores]
+    return await _build_promoter_dashboard(store_ids, brand=brand)
+
+
 async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
