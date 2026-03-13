@@ -138,9 +138,12 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
 async def get_head_detailed_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
     """Get detailed analytics with charts and mobile audit stats."""
     require_head(current_user)
-    
+
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+    if period == 'daily':
+        start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
+    else:
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
     
     tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)

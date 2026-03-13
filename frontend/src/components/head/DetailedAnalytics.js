@@ -331,12 +331,12 @@ const DetailedAnalytics = () => {
         {/* Line Chart - Daily Trend */}
         <Card data-testid="trend-chart">
           <CardHeader>
-            <CardTitle className="text-lg">7-Day Completion Trend</CardTitle>
+            <CardTitle className="text-lg">{period === 'daily' ? '7-Day' : '30-Day'} Completion Trend</CardTitle>
             <CardDescription>Track daily task completion patterns</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={analytics.chartData}>
+              <LineChart data={period === 'daily' ? analytics.chartData : analytics.monthlyChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis 
                   dataKey="date" 
