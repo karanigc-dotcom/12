@@ -34,14 +34,7 @@ const Login = () => {
     try {
       const user = await login(email, password);
       toast.success('Login successful!');
-      
-      if (user.role === 'admin') {
-        navigate('/admin');
-      } else if (user.role === 'manager') {
-        navigate('/manager');
-      } else {
-        navigate('/head');
-      }
+      navigate('/');
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Login failed');
     } finally {

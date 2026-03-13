@@ -40,71 +40,68 @@ async def create_indexes():
     """Create database indexes for optimized query performance."""
     try:
         logger.info("Creating database indexes...")
-        
+
+        # Drop potentially conflicting old unique index
+        try:
+            await db.promoter_monthly_incentives.drop_index("promoterId_1_month_-1")
+        except Exception:
+            pass
+
         # ID indexes — critical for lookups by UUID
-        await db.submissions.create_index("id", unique=True)
-        await db.users.create_index("id", unique=True)
-        await db.mobile_audit_tasks.create_index("id", unique=True)
-        await db.failed_audit_resolutions.create_index("id", unique=True)
-        await db.store_visits.create_index("id", unique=True)
+        for coll_name in ['submissions', 'users', 'mobile_audit_tasks', 'failed_audit_resolutions', 'store_visits']:
+            try:
+                await db[coll_name].create_index("id", unique=True)
+            except Exception:
+                pass
         
         # Submissions indexes
-        await db.submissions.create_index([("storeManagerId", ASCENDING), ("date", DESCENDING)])
-        await db.submissions.create_index([("storeId", ASCENDING), ("date", DESCENDING)])
-        await db.submissions.create_index([("taskTemplateId", ASCENDING), ("date", DESCENDING)])
-        await db.submissions.create_index("submittedAt")
-        await db.submissions.create_index("status")
-        
-        # Mobile audit tasks indexes
-        await db.mobile_audit_tasks.create_index([("storeId", ASCENDING), ("date", DESCENDING)])
-        await db.mobile_audit_tasks.create_index([("userId", ASCENDING), ("date", DESCENDING)])
-        await db.mobile_audit_tasks.create_index("date")
-        await db.mobile_audit_tasks.create_index("status")
-        
-        # Mobile inventory indexes
-        await db.mobile_inventory.create_index("store_code")
-        await db.mobile_inventory.create_index("serial_number")
-        await db.mobile_inventory.create_index("date_added")
-        
-        # Users indexes
-        await db.users.create_index("email", unique=True)
-        await db.users.create_index("role")
-        await db.users.create_index("storeId")
-        
-        # Stores indexes
-        await db.stores.create_index("storeId", unique=True)
-        await db.stores.create_index("retailHeadId")
-        await db.stores.create_index("retailHeadMobileId")
-        await db.stores.create_index("marketingHeadId")
-        await db.stores.create_index("accountsHeadId")
-        
-        # Task templates indexes
-        await db.task_templates.create_index("id", unique=True)
-        await db.task_templates.create_index("reviewerHeadType")
-        
-        # Failed audit resolutions indexes
-        await db.failed_audit_resolutions.create_index([("storeId", ASCENDING), ("status", ASCENDING)])
-        await db.failed_audit_resolutions.create_index("auditTaskId")
-        
-        # Location pings indexes
-        await db.location_pings.create_index([("managerId", ASCENDING), ("date", DESCENDING)])
-        
-        # Store visits indexes
-        await db.store_visits.create_index([("retailHeadId", ASCENDING), ("date", DESCENDING)])
-        await db.store_visits.create_index("storeId")
-        await db.store_visits.create_index("status")
-        
-        # Push subscriptions indexes
-        await db.push_subscriptions.create_index("userId")
+        indexes = [
+            (db.submissions, [("storeManagerId", ASCENDING), ("date", DESCENDING)], False),
+            (db.submissions, [("storeId", ASCENDING), ("date", DESCENDING)], False),
+            (db.submissions, [("taskTemplateId", ASCENDING), ("date", DESCENDING)], False),
+            (db.submissions, "submittedAt", False),
+            (db.submissions, "status", False),
+            (db.mobile_audit_tasks, [("storeId", ASCENDING), ("date", DESCENDING)], False),
+            (db.mobile_audit_tasks, "date", False),
+            (db.mobile_audit_tasks, "status", False),
+            (db.users, "email", True),
+            (db.users, "role", False),
+            (db.users, "storeId", False),
+            (db.stores, "storeId", True),
+            (db.stores, "retailHeadId", False),
+            (db.task_templates, "id", True),
+            (db.task_templates, "reviewerHeadType", False),
+            (db.failed_audit_resolutions, [("storeId", ASCENDING), ("status", ASCENDING)], False),
+            (db.failed_audit_resolutions, "auditTaskId", False),
+            (db.location_pings, [("managerId", ASCENDING), ("date", DESCENDING)], False),
+            (db.store_visits, [("retailHeadId", ASCENDING), ("date", DESCENDING)], False),
+            (db.store_visits, "storeId", False),
+            (db.store_visits, "status", False),
+            (db.push_subscriptions, "userId", False),
+            (db.sales_transactions, "billNo", True),
+            (db.sales_transactions, [("promoterId", ASCENDING), ("billDate", DESCENDING)], False),
+            (db.sales_transactions, "billDate", False),
+            (db.promoters, "id", True),
+            (db.promoters, "userId", False),
+            (db.promoter_attendance, [("promoterId", ASCENDING), ("date", DESCENDING)], False),
+        ]
 
-        # Incentive indexes
-        await db.sales_transactions.create_index("billNo", unique=True)
-        await db.sales_transactions.create_index([("promoterId", ASCENDING), ("billDate", DESCENDING)])
-        await db.sales_transactions.create_index("billDate")
-        await db.promoter_monthly_incentives.create_index([("promoterId", ASCENDING), ("month", DESCENDING)], unique=True)
-        await db.promoters.create_index("id", unique=True)
-        await db.promoters.create_index("userId")
-        await db.promoter_attendance.create_index([("promoterId", ASCENDING), ("date", DESCENDING)])
+        for coll, key, unique in indexes:
+            try:
+                await coll.create_index(key, unique=unique)
+            except Exception:
+                pass
+
+        # Compound unique index (with roleType for incentives)
+        try:
+            await db.promoter_monthly_incentives.create_index(
+                [("promoterId", ASCENDING), ("month", DESCENDING), ("roleType", ASCENDING)], unique=True)
+        except Exception:
+            try:
+                await db.promoter_monthly_incentives.create_index(
+                    [("promoterId", ASCENDING), ("month", DESCENDING)])
+            except Exception:
+                pass
         
         # Seed default incentive rules if none exist
         if await db.incentive_rules.count_documents({}) == 0:
