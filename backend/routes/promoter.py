@@ -809,11 +809,34 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
     frequent_absent = [{'promoterId': pid, **v} for pid, v in absent_count.items() if v['count'] >= 3]
     frequent_absent.sort(key=lambda x: x['count'], reverse=True)
 
-    # Verification pending
+    # Verification pending — get actual list
     verified_ids = set()
     ver_today = await db.promoter_verifications.find({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}), {'_id': 0, 'promoterId': 1}).to_list(MAX_PAGE_SIZE)
     verified_ids = {v['promoterId'] for v in ver_today}
-    pending_ver = len(present_ids - verified_ids)
+    pending_ver_ids = present_ids - verified_ids
+
+    # Build promoter detail lists
+    promoter_map = {p['id']: p for p in promoters}
+    att_map = {a.get('promoterId'): a for a in today_att}
+
+    present_list = [{'name': promoter_map[pid].get('name', ''), 'brand': promoter_map[pid].get('brand', ''),
+                     'storeName': promoter_map[pid].get('storeName', ''), 'mobile': promoter_map[pid].get('mobile', ''),
+                     'timeIn': att_map.get(pid, {}).get('timeIn', '')}
+                    for pid in present_ids if pid in promoter_map]
+
+    absent_list = [{'name': p.get('name', ''), 'brand': p.get('brand', ''), 'storeName': p.get('storeName', ''),
+                    'mobile': p.get('mobile', ''), 'weeklyOffDay': p.get('weeklyOffDay', '')}
+                   for p in promoters if p['id'] not in present_ids and p['id'] not in {a.get('promoterId') for a in today_att if a.get('weekOff')}]
+
+    weekoff_list = [{'name': promoter_map.get(a.get('promoterId'), {}).get('name', ''),
+                     'brand': promoter_map.get(a.get('promoterId'), {}).get('brand', ''),
+                     'storeName': promoter_map.get(a.get('promoterId'), {}).get('storeName', ''),
+                     'mobile': promoter_map.get(a.get('promoterId'), {}).get('mobile', '')}
+                    for a in today_att if a.get('weekOff') and a.get('promoterId') in promoter_map]
+
+    pending_ver_list = [{'name': promoter_map[pid].get('name', ''), 'brand': promoter_map[pid].get('brand', ''),
+                         'storeName': promoter_map[pid].get('storeName', ''), 'mobile': promoter_map[pid].get('mobile', '')}
+                        for pid in pending_ver_ids if pid in promoter_map]
 
     return {
         'date': today, 'totalPromoters': total, 'brands': sorted(all_brands),
@@ -821,5 +844,10 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
         'presentPercent': round(present_today / total * 100) if total else 0,
         'absentPercent': round(max(absent_today, 0) / total * 100) if total else 0,
         'brandStats': brand_stats, 'storeGaps': list(store_gaps.values()),
-        'frequentAbsent': frequent_absent, 'pendingVerification': pending_ver,
+        'frequentAbsent': frequent_absent, 'pendingVerification': len(pending_ver_ids),
+        'presentList': present_list, 'absentList': absent_list,
+        'weekOffList': weekoff_list, 'pendingVerList': pending_ver_list,
+        'allPromoters': [{'name': p.get('name', ''), 'brand': p.get('brand', ''), 'storeName': p.get('storeName', ''),
+                          'mobile': p.get('mobile', ''), 'category': p.get('category', ''),
+                          'weeklyOffDay': p.get('weeklyOffDay', '')} for p in promoters],
     }
