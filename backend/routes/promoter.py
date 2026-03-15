@@ -374,7 +374,11 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
     def get(row, key, default=''):
         idx = col_map.get(key)
         if idx is not None and idx < len(row) and row[idx] is not None:
-            return str(row[idx]).strip()
+            val = str(row[idx]).strip()
+            # Clean Excel formula errors
+            if val in ('#REF!', '#N/A', '#VALUE!', '#NAME?', '#NULL!', '#DIV/0!', 'None', 'nan'):
+                return default
+            return val
         return default
 
     for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
@@ -392,25 +396,44 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
             off_day = get(row, 'offDay', 'Sunday')
             joining = get(row, 'joining')
 
-            if not name or not store_id:
-                results['errors'].append({'row': row_idx, 'error': 'Name and StoreId required'})
+            if not name:
+                results['errors'].append({'row': row_idx, 'name': '', 'error': 'Name is required'})
                 continue
 
-            store = await db.stores.find_one({'storeId': store_id}, {'_id': 0, 'name': 1})
+            store = None
+            if store_id:
+                store = await db.stores.find_one({'storeId': store_id}, {'_id': 0, 'name': 1})
 
             # Update existing promoter if Login ID matches
             if email:
                 existing = await db.promoters.find_one({'email': email}, {'_id': 0})
                 if existing:
-                    update = {'name': name, 'mobile': mobile, 'brand': brand, 'storeId': store_id,
-                              'storeName': store.get('name', '') if store else '', 'category': category, 'weeklyOffDay': off_day}
+                    update = {'name': name}
+                    if mobile:
+                        update['mobile'] = mobile
+                    if brand:
+                        update['brand'] = brand
+                    if store_id:
+                        update['storeId'] = store_id
+                        update['storeName'] = store.get('name', '') if store else ''
+                    if category and category != 'Retail':
+                        update['category'] = category
+                    elif category:
+                        update['category'] = category
+                    if off_day:
+                        update['weeklyOffDay'] = off_day
                     if joining:
                         update['joiningDate'] = joining
                     await db.promoters.update_one({'email': email}, {'$set': update})
                     if password and existing.get('userId'):
-                        await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password), 'storeId': store_id}})
+                        await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password), 'storeId': store_id or existing.get('storeId', '')}})
                     results['updated'] += 1
                     continue
+
+            # For new promoters, StoreId is required
+            if not store_id:
+                results['errors'].append({'row': row_idx, 'name': name, 'error': f'StoreId required for new promoter (Login: {email or "none"})'})
+                continue
 
             # Create new
             if email and password:
