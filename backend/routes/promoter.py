@@ -460,7 +460,7 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
 
                 # If Login ID provided and promoter has no user account, create one
                 if email and not existing_by_name.get('userId'):
-                    pwd = password or email  # Default password = login ID if not specified
+                    pwd = password or '123'  # Default password
                     if not await db.users.find_one({'email': email}):
                         uid = str(uuid.uuid4())
                         await db.users.insert_one({
