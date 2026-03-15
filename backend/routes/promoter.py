@@ -423,8 +423,23 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
                     if joining:
                         update['joiningDate'] = joining
                     await db.promoters.update_one({'email': email}, {'$set': update})
-                    if password and existing.get('userId'):
-                        await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password), 'storeId': store_id or existing.get('storeId', '')}})
+
+                    # Create user account if none exists
+                    if not existing.get('userId'):
+                        pwd = password or '123'
+                        if not await db.users.find_one({'email': email}):
+                            uid = str(uuid.uuid4())
+                            await db.users.insert_one({
+                                'id': uid, 'email': email, 'password': hash_password(pwd), 'role': 'promoter',
+                                'storeId': store_id or existing.get('storeId', ''),
+                                'storeName': (store.get('name', '') if store else '') or existing.get('storeName', ''),
+                                'promoterId': existing['id'], 'assignedStores': [], 'assignedRetailHeads': [],
+                                'createdAt': datetime.now(timezone.utc).isoformat(),
+                            })
+                            await db.promoters.update_one({'email': email}, {'$set': {'userId': uid, 'pendingCredentials': False}})
+                    elif password:
+                        await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password)}})
+
                     results['updated'] += 1
                     continue
 
