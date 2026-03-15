@@ -428,11 +428,16 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
                     results['updated'] += 1
                     continue
 
-            # Step 2: Try match by Name (+ StoreId if available) — for promoters without login
-            name_query = {'name': {'$regex': f'^{name}$', '$options': 'i'}}
+            # Step 2: Try match by Name — for promoters without login or with corrupted login
+            import re
+            escaped_name = re.escape(name)
+            existing_by_name = None
             if store_id:
-                name_query['storeId'] = store_id
-            existing_by_name = await db.promoters.find_one(name_query, {'_id': 0})
+                existing_by_name = await db.promoters.find_one(
+                    {'name': {'$regex': f'^{escaped_name}$', '$options': 'i'}, 'storeId': store_id}, {'_id': 0})
+            if not existing_by_name:
+                existing_by_name = await db.promoters.find_one(
+                    {'name': {'$regex': f'^{escaped_name}$', '$options': 'i'}}, {'_id': 0})
 
             if existing_by_name:
                 update = {}
@@ -453,18 +458,25 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
                     update['joiningDate'] = joining
                 await db.promoters.update_one({'id': existing_by_name['id']}, {'$set': update})
 
-                # If Login ID + Password provided and promoter has no user account, create one
-                if email and password and not existing_by_name.get('userId'):
+                # If Login ID provided and promoter has no user account, create one
+                if email and not existing_by_name.get('userId'):
+                    pwd = password or email  # Default password = login ID if not specified
                     if not await db.users.find_one({'email': email}):
                         uid = str(uuid.uuid4())
                         await db.users.insert_one({
-                            'id': uid, 'email': email, 'password': hash_password(password), 'role': 'promoter',
+                            'id': uid, 'email': email, 'password': hash_password(pwd), 'role': 'promoter',
                             'storeId': store_id or existing_by_name.get('storeId', ''),
                             'storeName': (store.get('name', '') if store else '') or existing_by_name.get('storeName', ''),
                             'promoterId': existing_by_name['id'], 'assignedStores': [], 'assignedRetailHeads': [],
                             'createdAt': datetime.now(timezone.utc).isoformat(),
                         })
                         await db.promoters.update_one({'id': existing_by_name['id']}, {'$set': {'userId': uid, 'email': email, 'pendingCredentials': False}})
+                elif email and existing_by_name.get('userId'):
+                    # Update existing user's email if it changed
+                    old_email = existing_by_name.get('email', '')
+                    if old_email != email:
+                        await db.users.update_one({'id': existing_by_name['userId']}, {'$set': {'email': email}})
+                        await db.promoters.update_one({'id': existing_by_name['id']}, {'$set': {'email': email}})
 
                 results['updated'] += 1
                 continue
