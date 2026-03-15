@@ -123,7 +123,7 @@ const PromoterMaster = () => {
               const file = e.target.files?.[0]; if (!file) return;
               const fd = new FormData(); fd.append('file', file);
               try { const r = await axios.post(`${API}/admin/bulk-upload-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
-                toast.success(`${r.data.success.length} created, ${r.data.errors.length} errors`); fetchPromoters();
+                toast.success(`${r.data.created || 0} created, ${r.data.updated || 0} updated, ${r.data.errors?.length || 0} errors`); fetchPromoters();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
             <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button>
