@@ -134,7 +134,24 @@ const PromoterMaster = () => {
                 fetchPromoters();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
-            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button>
+            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Add/Update</span></Button>
+          </label>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              if (!window.confirm('WARNING: This will DELETE all promoters NOT in this file.\n\nAre you sure you want to overwrite?')) return;
+              const fd = new FormData(); fd.append('file', file);
+              try { const r = await axios.post(`${API}/admin/bulk-overwrite-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                const msg = `${r.data.created || 0} created, ${r.data.updated || 0} updated, ${r.data.deleted || 0} deleted, ${r.data.errors?.length || 0} errors`;
+                if (r.data.deleted > 0) toast.warning(`${r.data.deleted} promoters removed`);
+                if (r.data.errors?.length > 0) {
+                  const errList = r.data.errors.slice(0, 10).map(e => `Row ${e.row}: ${e.name || ''} — ${e.error}`).join('\n');
+                  alert(`Errors:\n${errList}`);
+                }
+                toast.success(msg); fetchPromoters();
+              } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
+            }} />
+            <Button variant="outline" size="sm" className="border-red-300 text-red-700" asChild><span><Upload className="w-3 h-3 mr-1" />Overwrite All</span></Button>
           </label>
           <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) resetForm(); }}>
             <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Promoter</Button></DialogTrigger>

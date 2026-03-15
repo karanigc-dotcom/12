@@ -534,6 +534,167 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
     return results
 
 
+@router.post('/admin/bulk-overwrite-promoters')
+async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Overwrite: Upload replaces ALL promoter data. IDs not in the file are DELETED."""
+    _require_admin(current_user)
+    contents = await file.read()
+    wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
+    ws = wb_file.active
+    results = {'created': 0, 'updated': 0, 'deleted': 0, 'errors': [], 'total': 0}
+
+    # Read headers
+    headers = [str(c.value or '').strip().lower() for c in ws[1]]
+    col_map = {}
+    for i, h in enumerate(headers):
+        if 'name' in h and 'store' not in h and 'brand' not in h:
+            col_map['name'] = i
+        elif 'login' in h or h == 'email':
+            col_map['email'] = i
+        elif 'password' in h or 'pwd' in h:
+            col_map['password'] = i
+        elif 'mobile' in h or 'phone' in h:
+            col_map['mobile'] = i
+        elif 'brand' in h:
+            col_map['brand'] = i
+        elif 'store' in h and ('id' in h or 'code' in h):
+            col_map['storeId'] = i
+        elif 'categ' in h:
+            col_map['category'] = i
+        elif 'off' in h or 'weekly' in h:
+            col_map['offDay'] = i
+        elif 'join' in h or 'date' in h:
+            col_map['joining'] = i
+
+    def get(row, key, default=''):
+        idx = col_map.get(key)
+        if idx is not None and idx < len(row) and row[idx] is not None:
+            val = str(row[idx]).strip()
+            if val in ('#REF!', '#N/A', '#VALUE!', '#NAME?', '#NULL!', '#DIV/0!', 'None', 'nan'):
+                return default
+            return val
+        return default
+
+    # Track all Login IDs/Names in the uploaded file
+    uploaded_emails = set()
+
+    # Process all rows
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            import re
+            name = get(row, 'name')
+            email = get(row, 'email')
+            password = get(row, 'password')
+            mobile = get(row, 'mobile')
+            brand = get(row, 'brand')
+            store_id = get(row, 'storeId')
+            category = get(row, 'category', 'Retail')
+            off_day = get(row, 'offDay', 'Sunday')
+            joining = get(row, 'joining')
+
+            if not name:
+                results['errors'].append({'row': row_idx, 'name': '', 'error': 'Name required'})
+                continue
+
+            store = None
+            if store_id:
+                store = await db.stores.find_one({'storeId': store_id}, {'_id': 0, 'name': 1})
+
+            if email:
+                uploaded_emails.add(email)
+
+            # Try match by Login ID
+            existing = None
+            if email:
+                existing = await db.promoters.find_one({'email': email}, {'_id': 0})
+            if not existing:
+                escaped = re.escape(name)
+                if store_id:
+                    existing = await db.promoters.find_one({'name': {'$regex': f'^{escaped}$', '$options': 'i'}, 'storeId': store_id}, {'_id': 0})
+                if not existing:
+                    existing = await db.promoters.find_one({'name': {'$regex': f'^{escaped}$', '$options': 'i'}}, {'_id': 0})
+
+            if existing:
+                if existing.get('email'):
+                    uploaded_emails.add(existing['email'])
+                update = {'name': name}
+                if email:
+                    update['email'] = email
+                if mobile:
+                    update['mobile'] = mobile
+                if brand:
+                    update['brand'] = brand
+                if store_id:
+                    update['storeId'] = store_id
+                    update['storeName'] = store.get('name', '') if store else ''
+                if category:
+                    update['category'] = category
+                if off_day:
+                    update['weeklyOffDay'] = off_day
+                if joining:
+                    update['joiningDate'] = joining
+                await db.promoters.update_one({'id': existing['id']}, {'$set': update})
+
+                # Create user account if needed
+                if email and not existing.get('userId'):
+                    pwd = password or '123'
+                    if not await db.users.find_one({'email': email}):
+                        uid = str(uuid.uuid4())
+                        await db.users.insert_one({
+                            'id': uid, 'email': email, 'password': hash_password(pwd), 'role': 'promoter',
+                            'storeId': store_id or existing.get('storeId', ''),
+                            'storeName': (store.get('name', '') if store else '') or existing.get('storeName', ''),
+                            'promoterId': existing['id'], 'assignedStores': [], 'assignedRetailHeads': [],
+                            'createdAt': datetime.now(timezone.utc).isoformat(),
+                        })
+                        await db.promoters.update_one({'id': existing['id']}, {'$set': {'userId': uid, 'pendingCredentials': False}})
+
+                results['updated'] += 1
+            else:
+                # Create new
+                if not store_id:
+                    results['errors'].append({'row': row_idx, 'name': name, 'error': 'StoreId required for new'})
+                    continue
+                pid = str(uuid.uuid4())
+                uid = None
+                if email:
+                    pwd = password or '123'
+                    if not await db.users.find_one({'email': email}):
+                        uid = str(uuid.uuid4())
+                        await db.users.insert_one({
+                            'id': uid, 'email': email, 'password': hash_password(pwd), 'role': 'promoter',
+                            'storeId': store_id, 'storeName': store.get('name', '') if store else '',
+                            'promoterId': pid, 'assignedStores': [], 'assignedRetailHeads': [],
+                            'createdAt': datetime.now(timezone.utc).isoformat(),
+                        })
+                await db.promoters.insert_one({
+                    'id': pid, 'userId': uid, 'name': name, 'email': email or '', 'mobile': mobile,
+                    'brand': brand, 'storeId': store_id, 'storeName': store.get('name', '') if store else '',
+                    'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
+                    'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
+                })
+                if email:
+                    uploaded_emails.add(email)
+                results['created'] += 1
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'name': get(row, 'name'), 'error': str(e)})
+
+    # Delete promoters NOT in the uploaded file
+    all_promoters = await db.promoters.find({}, {'_id': 0, 'id': 1, 'email': 1, 'name': 1, 'userId': 1}).to_list(MAX_PAGE_SIZE)
+    for p in all_promoters:
+        if p.get('email') and p['email'] in uploaded_emails:
+            continue
+        # Not in uploaded file — delete
+        if p.get('userId'):
+            await db.users.delete_one({'id': p['userId']})
+        await db.promoters.delete_one({'id': p['id']})
+        results['deleted'] += 1
+
+    return results
+
 # ==================== PROMOTER - SELF ATTENDANCE ====================
 
 @router.get('/promoter/today')
