@@ -503,16 +503,15 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
                     results['updated'] += 1
                     continue
 
-            # Step 2: Try match by Name — for promoters without login or with corrupted login
+            # Step 2: Try match by Name + StoreId (strict — both must match)
             import re
             escaped_name = re.escape(name)
             existing_by_name = None
             if store_id:
                 existing_by_name = await db.promoters.find_one(
                     {'name': {'$regex': f'^{escaped_name}$', '$options': 'i'}, 'storeId': store_id}, {'_id': 0})
-            if not existing_by_name:
-                existing_by_name = await db.promoters.find_one(
-                    {'name': {'$regex': f'^{escaped_name}$', '$options': 'i'}}, {'_id': 0})
+
+            # NO name-only fallback — prevents false matches for common names
 
             if existing_by_name:
                 update = {}
