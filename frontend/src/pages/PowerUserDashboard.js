@@ -13,6 +13,7 @@ import AttendanceReport from '@/components/admin/AttendanceReport';
 import VisitReports from '@/components/admin/VisitReports';
 import AIAssistant from '@/components/admin/AIAssistant';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
+import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -41,6 +42,7 @@ const PowerUserDashboard = () => {
     { path: '/power/attendance', label: 'Attendance', icon: MapPin },
     { path: '/power/visit-reports', label: 'Visit Reports', icon: Store },
     { path: '/power/promoter-dashboard', label: 'Promoters', icon: UserCheck },
+    { path: '/power/promoter-log', label: 'Promoter Log', icon: UserCheck },
     { path: '/power/ai-assistant', label: 'AI Assistant', icon: Bot },
   ];
 
@@ -86,6 +88,7 @@ const PowerUserDashboard = () => {
           <Route path="/attendance" element={<AttendanceReport apiPrefix="/api/power" />} />
           <Route path="/visit-reports" element={<VisitReports apiPrefix="/api/power" />} />
           <Route path="/promoter-dashboard" element={<PromoterDashboard apiPrefix="/api/power" />} />
+          <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/power" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />
         </Routes>
       </main>

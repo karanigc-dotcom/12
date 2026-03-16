@@ -78,6 +78,22 @@ def _require_head(u):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
+async def _log_promoter_event(action, promoter_data, performed_by):
+    """Log add/delete events for audit trail."""
+    await db.promoter_audit_log.insert_one({
+        'id': str(uuid.uuid4()),
+        'action': action,  # 'added' / 'deleted' / 'master_reset'
+        'promoterName': promoter_data.get('name', ''),
+        'promoterEmail': promoter_data.get('email', ''),
+        'brand': promoter_data.get('brand', ''),
+        'storeId': promoter_data.get('storeId', ''),
+        'storeName': promoter_data.get('storeName', ''),
+        'category': promoter_data.get('category', ''),
+        'performedBy': performed_by,
+        'timestamp': datetime.now(timezone.utc).isoformat(),
+    })
+
+
 # ==================== ADMIN - BRAND MASTER ====================
 
 class BrandCreate(BaseModel):
@@ -232,7 +248,8 @@ async def create_promoter(data: PromoterCreate, current_user: User = Depends(get
     }
     await db.promoters.insert_one(doc)
     doc.pop('_id', None)
-    doc['plainPassword'] = data.password  # Return once for admin to note
+    doc['plainPassword'] = data.password
+    await _log_promoter_event('added', doc, current_user.email)
     return doc
 
 
@@ -269,8 +286,10 @@ async def reset_promoter_password(promoter_id: str, new_password: str, current_u
 async def delete_promoter(promoter_id: str, current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
-    if promoter and promoter.get('userId'):
-        await db.users.delete_one({'id': promoter['userId']})
+    if promoter:
+        await _log_promoter_event('deleted', promoter, current_user.email)
+        if promoter.get('userId'):
+            await db.users.delete_one({'id': promoter['userId']})
     await db.promoters.delete_one({'id': promoter_id})
     return {'success': True}
 
@@ -1152,4 +1171,98 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
         'allPromoters': [{'name': p.get('name', ''), 'brand': p.get('brand', ''), 'storeName': p.get('storeName', ''),
                           'mobile': p.get('mobile', ''), 'category': p.get('category', ''),
                           'weeklyOffDay': p.get('weeklyOffDay', '')} for p in promoters],
+    }
+
+
+# ==================== ADMIN - MASTER RESET ====================
+
+@router.post('/admin/promoters/master-reset')
+async def master_reset_promoters(current_user: User = Depends(get_current_user)):
+    """Delete ALL promoters, their user accounts, attendance, verifications, and requests."""
+    _require_admin(current_user)
+
+    # Log all deletions
+    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+    for p in all_promoters:
+        await _log_promoter_event('master_reset', p, current_user.email)
+
+    # Delete user accounts
+    promoter_user_ids = [p['userId'] for p in all_promoters if p.get('userId')]
+    if promoter_user_ids:
+        await db.users.delete_many({'id': {'$in': promoter_user_ids}})
+
+    # Delete all promoter-related collections
+    del_promoters = await db.promoters.delete_many({})
+    del_attendance = await db.promoter_attendance.delete_many({})
+    del_verifications = await db.promoter_verifications.delete_many({})
+    del_requests = await db.promoter_requests.delete_many({})
+    del_confirmations = await db.attendance_confirmations.delete_many({})
+
+    return {
+        'success': True,
+        'deleted': {
+            'promoters': del_promoters.deleted_count,
+            'userAccounts': len(promoter_user_ids),
+            'attendance': del_attendance.deleted_count,
+            'verifications': del_verifications.deleted_count,
+            'requests': del_requests.deleted_count,
+            'confirmations': del_confirmations.deleted_count,
+        }
+    }
+
+
+# ==================== PROMOTER AUDIT LOG / REPORTS ====================
+
+@router.get('/admin/promoter-audit-log')
+async def admin_promoter_audit_log(date_from: str = None, date_to: str = None, action: str = None,
+                                   current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    return await _get_audit_log(date_from, date_to, action)
+
+
+@router.get('/power/promoter-audit-log')
+async def power_promoter_audit_log(date_from: str = None, date_to: str = None, action: str = None,
+                                   current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Power user access required')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    store_ids = [s['storeId'] for s in stores]
+    return await _get_audit_log(date_from, date_to, action, store_ids)
+
+
+@router.get('/head/promoter-audit-log')
+async def head_promoter_audit_log(date_from: str = None, date_to: str = None, action: str = None,
+                                  current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    return await _get_audit_log(date_from, date_to, action, current_user.assignedStores)
+
+
+async def _get_audit_log(date_from, date_to, action, store_ids=None):
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    query = {}
+    if date_from or date_to:
+        tq = {}
+        if date_from:
+            tq['$gte'] = date_from + 'T00:00:00'
+        if date_to:
+            tq['$lte'] = date_to + 'T23:59:59'
+        query['timestamp'] = tq
+    else:
+        query['timestamp'] = {'$gte': (ist - timedelta(days=30)).isoformat()}
+
+    if action and action != 'all':
+        query['action'] = action
+    if store_ids is not None:
+        query['storeId'] = {'$in': store_ids}
+
+    logs = await db.promoter_audit_log.find(query, {'_id': 0}).sort('timestamp', -1).to_list(1000)
+
+    added = len([e for e in logs if e.get('action') == 'added'])
+    deleted = len([e for e in logs if e.get('action') == 'deleted'])
+    reset = len([e for e in logs if e.get('action') == 'master_reset'])
+
+    return {
+        'logs': logs,
+        'stats': {'total': len(logs), 'added': added, 'deleted': deleted, 'masterReset': reset},
     }

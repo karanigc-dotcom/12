@@ -20,6 +20,7 @@ import FailedAuditResolutions from '@/components/head/FailedAuditResolutions';
 import StoreVisitFlow from '@/components/head/StoreVisitFlow';
 import PromoterRequests from '@/components/head/PromoterRequests';
 import HeadPromoterMaster from '@/components/head/HeadPromoterMaster';
+import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import AIAssistant from '@/components/admin/AIAssistant';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import Pagination from '@/components/ui/pagination-custom';
@@ -57,6 +58,7 @@ const HeadDashboard = () => {
     { path: '/head/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
     { path: '/head/failed-audits', label: 'Failed Audits', icon: AlertTriangle },
     { path: '/head/promoters', label: 'Promoters', icon: UserCheck },
+    { path: '/head/promoter-log', label: 'Promoter Log', icon: UserCheck },
     { path: '/head/ai-assistant', label: 'AI Assistant', icon: Bot },
     { path: '/head/analytics', label: 'Analytics', icon: BarChart3 },
   ];
@@ -458,6 +460,7 @@ const HeadDashboard = () => {
           <Route path="/mobile-audit" element={<HeadMobileAudit />} />
           <Route path="/failed-audits" element={<FailedAuditResolutions />} />
           <Route path="/promoters" element={<HeadPromoterMaster />} />
+          <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/head" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />
           <Route path="/analytics" element={<DetailedAnalytics />} />
         </Routes>
