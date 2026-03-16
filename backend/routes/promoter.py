@@ -78,6 +78,16 @@ def _require_head(u):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
+def _require_promoter_incharge(u):
+    if u.role != 'promoter_incharge':
+        raise HTTPException(status_code=403, detail='Promoter Incharge access required')
+
+
+def _require_head_or_incharge(u):
+    if u.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts', 'promoter_incharge'):
+        raise HTTPException(status_code=403, detail='Access required')
+
+
 async def _log_promoter_event(action, promoter_data, performed_by):
     """Log add/delete events for audit trail."""
     await db.promoter_audit_log.insert_one({
@@ -1315,3 +1325,134 @@ async def _get_audit_log(date_from, date_to, action, store_ids=None):
         'logs': logs,
         'stats': {'total': len(logs), 'added': added, 'deleted': deleted, 'masterReset': reset},
     }
+
+
+# ==================== PROMOTER INCHARGE ====================
+
+@router.get('/incharge/promoters')
+async def incharge_get_promoters(page: int = 1, page_size: int = 50, search: str = None,
+                                 store_id: str = None, category: str = None, brand: str = None,
+                                 current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    query = {}
+    if store_id and store_id != 'all':
+        query['storeId'] = store_id
+    if category and category != 'all':
+        query['category'] = category
+    if brand and brand != 'all':
+        query['brand'] = brand
+    if search:
+        query['$or'] = [{'name': {'$regex': search, '$options': 'i'}}, {'brand': {'$regex': search, '$options': 'i'}}, {'email': {'$regex': search, '$options': 'i'}}]
+    page_size = min(page_size, 100)
+    skip = (page - 1) * page_size
+    total = await db.promoters.count_documents(query)
+    promoters = await db.promoters.find(query, {'_id': 0}).sort('name', 1).skip(skip).limit(page_size).to_list(page_size)
+    return {'promoters': promoters, 'total': total, 'page': page, 'pageSize': page_size}
+
+
+@router.get('/incharge/pending-credentials')
+async def incharge_pending_credentials(current_user: User = Depends(get_current_user)):
+    """Get all promoters that need login credentials set."""
+    _require_promoter_incharge(current_user)
+    pending = await db.promoters.find(
+        {'$or': [{'userId': None}, {'userId': {'$exists': False}}, {'pendingCredentials': True}, {'email': ''}, {'email': {'$exists': False}}]},
+        {'_id': 0}
+    ).sort('createdAt', -1).to_list(5000)
+    return {'promoters': pending, 'total': len(pending)}
+
+
+@router.post('/incharge/set-credentials/{promoter_id}')
+async def incharge_set_credentials(promoter_id: str, email: str, password: str = '123',
+                                   current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter not found')
+    if await db.users.find_one({'email': email}):
+        raise HTTPException(status_code=400, detail=f'{email} already exists')
+    if promoter.get('userId'):
+        await db.users.update_one({'id': promoter['userId']}, {'$set': {'email': email, 'password': hash_password(password)}})
+        await db.promoters.update_one({'id': promoter_id}, {'$set': {'email': email, 'pendingCredentials': False}})
+    else:
+        uid = str(uuid.uuid4())
+        await db.users.insert_one({
+            'id': uid, 'email': email, 'password': hash_password(password), 'role': 'promoter',
+            'storeId': promoter.get('storeId', ''), 'storeName': promoter.get('storeName', ''),
+            'promoterId': promoter_id, 'assignedStores': [], 'assignedRetailHeads': [],
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
+        await db.promoters.update_one({'id': promoter_id}, {'$set': {'userId': uid, 'email': email, 'pendingCredentials': False}})
+    return {'success': True, 'loginId': email}
+
+
+@router.get('/incharge/promoter-requests')
+async def incharge_promoter_requests(current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await db.promoter_requests.find({'status': 'pending'}, {'_id': 0}).sort('requestedAt', -1).to_list(500)
+
+
+@router.post('/incharge/promoter-request-review')
+async def incharge_review_request(request_id: str, action: str, current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    req = await db.promoter_requests.find_one({'id': request_id}, {'_id': 0})
+    if not req:
+        raise HTTPException(status_code=404, detail='Request not found')
+    if action not in ('approve', 'reject'):
+        raise HTTPException(status_code=400, detail='Invalid action')
+    await db.promoter_requests.update_one({'id': request_id}, {'$set': {
+        'status': 'approved' if action == 'approve' else 'rejected',
+        'reviewedBy': current_user.email, 'reviewedAt': datetime.now(timezone.utc).isoformat(),
+    }})
+    if action == 'approve' and req.get('action') == 'remove' and req.get('promoterId'):
+        promoter = await db.promoters.find_one({'id': req['promoterId']}, {'_id': 0})
+        if promoter:
+            await _log_promoter_event('deleted', promoter, current_user.email)
+            if promoter.get('userId'):
+                await db.users.delete_one({'id': promoter['userId']})
+            await db.promoters.delete_one({'id': req['promoterId']})
+    if action == 'approve' and req.get('action') == 'add':
+        store = await db.stores.find_one({'storeId': req.get('storeId', '')}, {'_id': 0, 'name': 1})
+        new_p = {
+            'id': str(uuid.uuid4()), 'userId': None, 'name': req.get('name', ''), 'email': '',
+            'mobile': req.get('mobile', ''), 'brand': req.get('brand', ''),
+            'storeId': req.get('storeId', ''), 'storeName': store.get('name', '') if store else '',
+            'category': req.get('category', 'Retail'), 'weeklyOffDay': 'Sunday',
+            'joiningDate': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+            'status': 'Active', 'pendingCredentials': True, 'createdVia': 'store_request',
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        }
+        await db.promoters.insert_one(new_p)
+        await _log_promoter_event('added', new_p, current_user.email)
+    return {'success': True}
+
+
+@router.get('/incharge/dashboard')
+async def incharge_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await _build_promoter_dashboard(brand=brand)
+
+
+@router.get('/incharge/promoter-detail-list')
+async def incharge_detail_list(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await _get_promoter_detail_list(list_type, brand=brand)
+
+
+@router.get('/incharge/promoter-audit-log')
+async def incharge_audit_log(date_from: str = None, date_to: str = None, action: str = None,
+                             current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await _get_audit_log(date_from, date_to, action)
+
+
+@router.get('/incharge/brands')
+async def incharge_brands(current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
+
+
+@router.get('/incharge/stores')
+async def incharge_stores(current_user: User = Depends(get_current_user)):
+    _require_promoter_incharge(current_user)
+    return await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).sort('name', 1).to_list(5000)
+

@@ -7,6 +7,7 @@ import ManagerDashboard from '@/pages/ManagerDashboard';
 import HeadDashboard from '@/pages/HeadDashboard';
 import PowerUserDashboard from '@/pages/PowerUserDashboard';
 import PromoterDashboardPage from '@/pages/PromoterDashboard';
+import PromoterInchargeDashboard from '@/pages/PromoterInchargeDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
@@ -79,6 +80,14 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/incharge/*"
+        element={
+          <ProtectedRoute allowedRoles={['promoter_incharge']}>
+            <PromoterInchargeDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/"
         element={
           user ? (
@@ -90,6 +99,8 @@ const AppRoutes = () => {
               <Navigate to="/power" replace />
             ) : user.role === 'promoter' ? (
               <Navigate to="/promoter" replace />
+            ) : user.role === 'promoter_incharge' ? (
+              <Navigate to="/incharge" replace />
             ) : ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(user.role) ? (
               <Navigate to="/head" replace />
             ) : (
