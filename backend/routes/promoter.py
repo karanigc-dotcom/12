@@ -1426,7 +1426,7 @@ async def incharge_review_request(request_id: str, action: str, current_user: Us
     return {'success': True}
 
 
-@router.get('/incharge/dashboard')
+@router.get('/incharge/promoter-dashboard')
 async def incharge_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
     _require_promoter_incharge(current_user)
     return await _build_promoter_dashboard(brand=brand)
