@@ -15,6 +15,8 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 const PromoterMaster = () => {
   const [promoters, setPromoters] = useState([]);
+  const [totalPromoters, setTotalPromoters] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [stores, setStores] = useState([]);
   const [brands, setBrands] = useState([]);
   const [open, setOpen] = useState(false);
@@ -33,13 +35,21 @@ const PromoterMaster = () => {
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
   });
 
-  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [filterCat, filterStore]);
+  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [filterCat, filterStore, currentPage, search]);
 
   const fetchPromoters = async () => {
     const p = new URLSearchParams();
     if (filterCat !== 'all') p.append('category', filterCat);
     if (filterStore !== 'all') p.append('store_id', filterStore);
-    try { const r = await axios.get(`${API}/admin/promoters?${p}`); setPromoters(r.data); } catch (e) { console.error(e); }
+    if (search) p.append('search', search);
+    p.append('page', currentPage);
+    p.append('page_size', '50');
+    try {
+      const r = await axios.get(`${API}/admin/promoters?${p}`);
+      const data = r.data;
+      if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
+      else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
+    } catch (e) { console.error(e); }
   };
 
   const fetchStores = async () => {
@@ -99,13 +109,13 @@ const PromoterMaster = () => {
     setEditMode(false); setCurrent(null);
   };
 
-  const filtered = promoters.filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || p.brand.toLowerCase().includes(search.toLowerCase()));
+  const filtered = promoters;
 
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <div><h2 className="text-2xl font-semibold">Promoter Master</h2>
-          <p className="text-sm text-muted-foreground">{filtered.length} promoters</p></div>
+          <p className="text-sm text-muted-foreground">{totalPromoters} promoters (page {currentPage})</p></div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={async () => {
             const r = await axios.get(`${API}/admin/export-promoters`, {responseType:'blob'});
@@ -215,12 +225,12 @@ const PromoterMaster = () => {
           <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
           <Input placeholder="Search name or brand..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
         </div>
-        <Select value={filterCat} onValueChange={setFilterCat}>
+        <Select value={filterCat} onValueChange={v => { setFilterCat(v); setCurrentPage(1); }}>
           <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All Categories</SelectItem>
             {CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
         </Select>
-        <Select value={filterStore} onValueChange={setFilterStore}>
+        <Select value={filterStore} onValueChange={v => { setFilterStore(v); setCurrentPage(1); }}>
           <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All Stores</SelectItem>
             {stores.map(s => <SelectItem key={s.id} value={s.storeId}>{s.name}</SelectItem>)}</SelectContent>
@@ -265,6 +275,18 @@ const PromoterMaster = () => {
           {filtered.length === 0 && <div className="text-center py-8 text-muted-foreground"><UserCheck className="w-10 h-10 mx-auto mb-2 opacity-50" /><p>No promoters found</p></div>}
         </CardContent>
       </Card>
+
+      {/* Pagination */}
+      {totalPromoters > 50 && (
+        <div className="flex items-center justify-between mt-4">
+          <span className="text-sm text-muted-foreground">Showing {(currentPage-1)*50+1}-{Math.min(currentPage*50, totalPromoters)} of {totalPromoters}</span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</Button>
+            <span className="text-sm self-center">Page {currentPage} of {Math.ceil(totalPromoters/50)}</span>
+            <Button variant="outline" size="sm" disabled={currentPage * 50 >= totalPromoters} onClick={() => setCurrentPage(p => p + 1)}>Next</Button>
+          </div>
+        </div>
+      )}
 
       {/* Created Credentials Dialog */}
       <Dialog open={!!createdCreds} onOpenChange={() => setCreatedCreds(null)}>

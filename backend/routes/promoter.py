@@ -220,43 +220,29 @@ async def bulk_upload_brands(file: UploadFile = File(...), current_user: User = 
         except Exception as e:
             results['errors'].append({'row': row_idx, 'error': str(e)})
     return results
-    _require_admin(current_user)
-    promoters = await db.promoters.find({}, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Promoters'
-    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    hfont = Font(color='FFFFFF', bold=True)
-    # MUST match upload template order exactly
-    headers = ['Name', 'Login ID', 'Password (leave blank for existing)', 'Mobile', 'Brand', 'StoreId', 'Category', 'Weekly Off Day', 'Joining Date']
-    for col, h in enumerate(headers, 1):
-        c = ws.cell(row=1, column=col, value=h)
-        c.fill, c.font = hf, hfont
-    for p in promoters:
-        ws.append([p.get('name', ''), p.get('email', ''), '', p.get('mobile', ''), p.get('brand', ''),
-                   p.get('storeId', ''), p.get('category', ''), p.get('weeklyOffDay', ''), p.get('joiningDate', '')])
-    for col in ws.columns:
-        ws.column_dimensions[col[0].column_letter].width = 20
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                             headers={'Content-Disposition': 'attachment; filename=promoter_master.xlsx'})
+
 
 # ==================== ADMIN - PROMOTER MASTER ====================
 
 @router.get('/admin/promoters')
 async def get_promoters(store_id: str = None, category: str = None, status: str = None,
+                        page: int = 1, page_size: int = 50, search: str = None,
                         current_user: User = Depends(get_current_user)):
     _require_admin(current_user)
     query = {}
-    if store_id:
+    if store_id and store_id != 'all':
         query['storeId'] = store_id
-    if category:
+    if category and category != 'all':
         query['category'] = category
-    if status:
+    if status and status != 'all':
         query['status'] = status
-    return await db.promoters.find(query, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
+    if search:
+        query['$or'] = [{'name': {'$regex': search, '$options': 'i'}}, {'brand': {'$regex': search, '$options': 'i'}}, {'email': {'$regex': search, '$options': 'i'}}]
+    page_size = min(page_size, 100)
+    skip = (page - 1) * page_size
+    total = await db.promoters.count_documents(query)
+    promoters = await db.promoters.find(query, {'_id': 0}).sort('name', 1).skip(skip).limit(page_size).to_list(page_size)
+    return {'promoters': promoters, 'total': total, 'page': page, 'pageSize': page_size}
 
 
 @router.post('/admin/promoters')
