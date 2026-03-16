@@ -31,7 +31,7 @@ GEOFENCE_RADIUS_METERS = 700
 
 # Pagination defaults
 DEFAULT_PAGE_SIZE = 100
-MAX_PAGE_SIZE = 500
+MAX_PAGE_SIZE = 5000
 
 # Emergent LLM Key for AI verification
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
