@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Edit, Tag, Download } from 'lucide-react';
+import { Plus, Trash2, Edit, Tag, Download, Upload } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -52,6 +52,21 @@ const BrandMaster = () => {
             const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
             a.download = 'brand_master.xlsx'; a.click(); toast.success('Downloaded');
           }}><Download className="w-3 h-3 mr-1" />Export</Button>
+          <Button variant="outline" size="sm" onClick={async () => {
+            const r = await axios.get(`${API}/admin/download-template/brands`, {responseType:'blob'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+            a.download = 'brands_template.xlsx'; a.click(); toast.success('Template downloaded');
+          }}><Download className="w-3 h-3 mr-1" />Template</Button>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              const fd = new FormData(); fd.append('file', file);
+              try { const r = await axios.post(`${API}/admin/bulk-upload-brands`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                toast.success(`${r.data.created} created, ${r.data.updated} updated, ${r.data.errors?.length || 0} errors`); fetch();
+              } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
+            }} />
+            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button>
+          </label>
           <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
             <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Brand</Button></DialogTrigger>
           <DialogContent>
