@@ -1118,101 +1118,160 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
         p_query['storeId'] = {'$in': store_ids}
     if brand and brand != 'all':
         p_query['brand'] = brand
-    promoters = await db.promoters.find(p_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    total = len(promoters)
 
-    # Get unique brands for filter dropdown
+    # Use count + aggregation instead of loading all docs
+    total = await db.promoters.count_documents(p_query)
     all_brands = await db.promoters.distinct('brand', {'status': 'Active'} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
 
     att_query = {'date': today}
     if store_ids:
         att_query['storeId'] = {'$in': store_ids}
-    today_att = await db.promoter_attendance.find(att_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    present_today = len([a for a in today_att if a.get('present') and not a.get('weekOff')])
-    absent_today = total - present_today - len([a for a in today_att if a.get('weekOff')])
-    week_off_today = len([a for a in today_att if a.get('weekOff')])
+    if brand and brand != 'all':
+        att_query['brand'] = brand
 
-    # Brand stats
-    brand_att = {}
-    for p in promoters:
-        b = p.get('brand', 'Unknown')
-        if b not in brand_att:
-            brand_att[b] = {'total': 0, 'present': 0}
-        brand_att[b]['total'] += 1
-    for a in today_att:
-        b = a.get('brand', 'Unknown')
-        if b in brand_att and a.get('present') and not a.get('weekOff'):
-            brand_att[b]['present'] += 1
-    brand_stats = [{'brand': b, 'total': v['total'], 'present': v['present'],
-                    'percentage': round(v['present'] / v['total'] * 100) if v['total'] else 0} for b, v in brand_att.items()]
+    # Attendance counts via aggregation
+    att_pipeline = [
+        {'$match': att_query},
+        {'$group': {'_id': None,
+                    'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+                    'weekOff': {'$sum': {'$cond': [{'$eq': ['$weekOff', True]}, 1, 0]}},
+                    'presentIds': {'$addToSet': {'$cond': [{'$eq': ['$present', True]}, '$promoterId', None]}},
+        }}
+    ]
+    att_agg = await db.promoter_attendance.aggregate(att_pipeline).to_list(1)
+    att_data = att_agg[0] if att_agg else {'present': 0, 'weekOff': 0, 'presentIds': []}
+    present_today = att_data['present']
+    week_off_today = att_data['weekOff']
+    absent_today = max(total - present_today - week_off_today, 0)
+
+    # Brand stats via aggregation
+    brand_pipeline = [
+        {'$match': p_query},
+        {'$group': {'_id': '$brand', 'total': {'$sum': 1}}}
+    ]
+    brand_agg = await db.promoters.aggregate(brand_pipeline).to_list(100)
+    brand_totals = {b['_id']: b['total'] for b in brand_agg}
+
+    brand_present_pipeline = [
+        {'$match': {**att_query, 'present': True, 'weekOff': {'$ne': True}}},
+        {'$group': {'_id': '$brand', 'present': {'$sum': 1}}}
+    ]
+    brand_present = await db.promoter_attendance.aggregate(brand_present_pipeline).to_list(100)
+    brand_present_map = {b['_id']: b['present'] for b in brand_present}
+
+    brand_stats = [{'brand': b, 'total': brand_totals.get(b, 0),
+                    'present': brand_present_map.get(b, 0),
+                    'percentage': round(brand_present_map.get(b, 0) / brand_totals[b] * 100) if brand_totals.get(b) else 0}
+                   for b in brand_totals]
+
+    # Frequent absent (aggregation)
+    freq_pipeline = [
+        {'$match': {'date': {'$gte': thirty_days_ago, '$lte': today}, 'present': False, 'weekOff': {'$ne': True}} | ({'storeId': {'$in': store_ids}} if store_ids else {})},
+        {'$group': {'_id': '$promoterId', 'promoterName': {'$first': '$promoterName'}, 'brand': {'$first': '$brand'},
+                    'storeName': {'$first': '$storeName'}, 'count': {'$sum': 1}}},
+        {'$match': {'count': {'$gte': 3}}},
+        {'$sort': {'count': -1}}, {'$limit': 50}
+    ]
+    frequent_absent = await db.promoter_attendance.aggregate(freq_pipeline).to_list(50)
+
+    # Verification pending count
+    ver_count = await db.promoter_verifications.count_documents({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
+    pending_ver = max(present_today - ver_count, 0)
 
     # Store gaps
-    store_gaps = {}
-    present_ids = {a['promoterId'] for a in today_att if a.get('present')}
-    for p in promoters:
-        if p['id'] not in present_ids:
-            sid = p['storeId']
-            if sid not in store_gaps:
-                store_gaps[sid] = {'storeId': sid, 'storeName': p.get('storeName', ''), 'absentCount': 0, 'absent': []}
-            store_gaps[sid]['absentCount'] += 1
-            store_gaps[sid]['absent'].append(p.get('name', ''))
-
-    # Frequent absent
-    att_30 = {'date': {'$gte': thirty_days_ago, '$lte': today}, 'present': False, 'weekOff': {'$ne': True}}
-    if store_ids:
-        att_30['storeId'] = {'$in': store_ids}
-    absent_recs = await db.promoter_attendance.find(att_30, {'_id': 0, 'promoterId': 1, 'promoterName': 1, 'brand': 1, 'storeName': 1}).to_list(5000)
-    absent_count = {}
-    for a in absent_recs:
-        pid = a.get('promoterId', '')
-        if pid not in absent_count:
-            absent_count[pid] = {'promoterName': a.get('promoterName', ''), 'brand': a.get('brand', ''), 'storeName': a.get('storeName', ''), 'count': 0}
-        absent_count[pid]['count'] += 1
-    frequent_absent = [{'promoterId': pid, **v} for pid, v in absent_count.items() if v['count'] >= 3]
-    frequent_absent.sort(key=lambda x: x['count'], reverse=True)
-
-    # Verification pending — get actual list
-    verified_ids = set()
-    ver_today = await db.promoter_verifications.find({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}), {'_id': 0, 'promoterId': 1}).to_list(MAX_PAGE_SIZE)
-    verified_ids = {v['promoterId'] for v in ver_today}
-    pending_ver_ids = present_ids - verified_ids
-
-    # Build promoter detail lists
-    promoter_map = {p['id']: p for p in promoters}
-    att_map = {a.get('promoterId'): a for a in today_att}
-
-    present_list = [{'name': promoter_map[pid].get('name', ''), 'brand': promoter_map[pid].get('brand', ''),
-                     'storeName': promoter_map[pid].get('storeName', ''), 'mobile': promoter_map[pid].get('mobile', ''),
-                     'timeIn': att_map.get(pid, {}).get('timeIn', '')}
-                    for pid in present_ids if pid in promoter_map]
-
-    absent_list = [{'name': p.get('name', ''), 'brand': p.get('brand', ''), 'storeName': p.get('storeName', ''),
-                    'mobile': p.get('mobile', ''), 'weeklyOffDay': p.get('weeklyOffDay', '')}
-                   for p in promoters if p['id'] not in present_ids and p['id'] not in {a.get('promoterId') for a in today_att if a.get('weekOff')}]
-
-    weekoff_list = [{'name': promoter_map.get(a.get('promoterId'), {}).get('name', ''),
-                     'brand': promoter_map.get(a.get('promoterId'), {}).get('brand', ''),
-                     'storeName': promoter_map.get(a.get('promoterId'), {}).get('storeName', ''),
-                     'mobile': promoter_map.get(a.get('promoterId'), {}).get('mobile', '')}
-                    for a in today_att if a.get('weekOff') and a.get('promoterId') in promoter_map]
-
-    pending_ver_list = [{'name': promoter_map[pid].get('name', ''), 'brand': promoter_map[pid].get('brand', ''),
-                         'storeName': promoter_map[pid].get('storeName', ''), 'mobile': promoter_map[pid].get('mobile', '')}
-                        for pid in pending_ver_ids if pid in promoter_map]
+    store_gaps = []
+    try:
+        gap_pipeline = [
+            {'$match': p_query},
+            {'$lookup': {'from': 'promoter_attendance', 'let': {'pid': '$id'},
+                         'pipeline': [{'$match': {'$expr': {'$and': [{'$eq': ['$promoterId', '$$pid']}, {'$eq': ['$date', today]}, {'$eq': ['$present', True]}]}}}],
+                         'as': 'att'}},
+            {'$match': {'att': {'$size': 0}}},
+            {'$group': {'_id': '$storeId', 'storeName': {'$first': '$storeName'}, 'count': {'$sum': 1}, 'names': {'$push': '$name'}}},
+            {'$limit': 50}
+        ]
+        store_gaps_raw = await db.promoters.aggregate(gap_pipeline).to_list(50)
+        store_gaps = [{'storeId': g['_id'], 'storeName': g['storeName'], 'absentCount': g['count'], 'absent': g['names'][:10]} for g in store_gaps_raw]
+    except Exception:
+        pass
 
     return {
         'date': today, 'totalPromoters': total, 'brands': sorted(all_brands),
-        'presentToday': present_today, 'absentToday': max(absent_today, 0), 'weekOffToday': week_off_today,
+        'presentToday': present_today, 'absentToday': absent_today, 'weekOffToday': week_off_today,
         'presentPercent': round(present_today / total * 100) if total else 0,
-        'absentPercent': round(max(absent_today, 0) / total * 100) if total else 0,
-        'brandStats': brand_stats, 'storeGaps': list(store_gaps.values()),
-        'frequentAbsent': frequent_absent, 'pendingVerification': len(pending_ver_ids),
-        'presentList': present_list, 'absentList': absent_list,
-        'weekOffList': weekoff_list, 'pendingVerList': pending_ver_list,
-        'allPromoters': [{'name': p.get('name', ''), 'brand': p.get('brand', ''), 'storeName': p.get('storeName', ''),
-                          'mobile': p.get('mobile', ''), 'category': p.get('category', ''),
-                          'weeklyOffDay': p.get('weeklyOffDay', '')} for p in promoters],
+        'absentPercent': round(absent_today / total * 100) if total else 0,
+        'brandStats': brand_stats, 'storeGaps': store_gaps,
+        'frequentAbsent': [{'promoterId': f['_id'], 'promoterName': f['promoterName'], 'brand': f['brand'],
+                            'storeName': f['storeName'], 'count': f['count']} for f in frequent_absent],
+        'pendingVerification': pending_ver,
     }
+
+
+@router.get('/admin/promoter-detail-list')
+async def admin_promoter_detail(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    return await _get_promoter_detail_list(list_type, brand=brand)
+
+
+@router.get('/power/promoter-detail-list')
+async def power_promoter_detail(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    return await _get_promoter_detail_list(list_type, [s['storeId'] for s in stores], brand)
+
+
+@router.get('/head/promoter-detail-list')
+async def head_promoter_detail(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    return await _get_promoter_detail_list(list_type, current_user.assignedStores, brand)
+
+
+async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    today = ist.strftime('%Y-%m-%d')
+    p_query = {'status': 'Active'}
+    if store_ids:
+        p_query['storeId'] = {'$in': store_ids}
+    if brand and brand != 'all':
+        p_query['brand'] = brand
+
+    fields = {'_id': 0, 'name': 1, 'brand': 1, 'storeName': 1, 'storeId': 1, 'mobile': 1, 'category': 1, 'weeklyOffDay': 1}
+
+    if list_type == 'total':
+        return await db.promoters.find(p_query, fields).sort('name', 1).to_list(5000)
+
+    att_query = {'date': today}
+    if store_ids:
+        att_query['storeId'] = {'$in': store_ids}
+    today_att = await db.promoter_attendance.find(att_query, {'_id': 0}).to_list(5000)
+    present_map = {a['promoterId']: a for a in today_att if a.get('present') and not a.get('weekOff')}
+    weekoff_ids = {a['promoterId'] for a in today_att if a.get('weekOff')}
+
+    if list_type == 'present':
+        promoters = await db.promoters.find({**p_query, 'id': {'$in': list(present_map.keys())}}, fields).to_list(5000)
+        for p in promoters:
+            att = present_map.get(p.get('id'))
+            p['timeIn'] = att.get('timeIn', '') if att else ''
+        return promoters
+
+    if list_type == 'absent':
+        all_present_ids = set(present_map.keys()) | weekoff_ids
+        promoters = await db.promoters.find(p_query, {**fields, 'id': 1}).to_list(5000)
+        return [p for p in promoters if p.get('id') not in all_present_ids]
+
+    if list_type == 'weekoff':
+        return await db.promoters.find({**p_query, 'id': {'$in': list(weekoff_ids)}}, fields).to_list(5000)
+
+    if list_type == 'pending':
+        ver_ids = set()
+        vers = await db.promoter_verifications.find({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}), {'_id': 0, 'promoterId': 1}).to_list(5000)
+        ver_ids = {v['promoterId'] for v in vers}
+        unverified = set(present_map.keys()) - ver_ids
+        return await db.promoters.find({**p_query, 'id': {'$in': list(unverified)}}, fields).to_list(5000)
+
+    return []
 
 
 # ==================== ADMIN - MASTER RESET ====================

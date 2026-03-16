@@ -33,6 +33,8 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
   const [loading, setLoading] = useState(true);
   const [brandFilter, setBrandFilter] = useState('all');
   const [activeTab, setActiveTab] = useState(null);
+  const [detailList, setDetailList] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => { fetch(); }, [brandFilter]);
 
@@ -46,6 +48,24 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
     finally { setLoading(false); }
   };
 
+  const handleTabClick = async (key) => {
+    if (activeTab === key) { setActiveTab(null); setDetailList(null); return; }
+    setActiveTab(key);
+    const typeMap = { total: 'total', present: 'present', absent: 'absent', weekoff: 'weekoff', pending: 'pending' };
+    if (typeMap[key]) {
+      setDetailLoading(true);
+      try {
+        const params = new URLSearchParams({ list_type: typeMap[key] });
+        if (brandFilter !== 'all') params.append('brand', brandFilter);
+        const r = await axios.get(`${base}/promoter-detail-list?${params}`);
+        setDetailList(r.data);
+      } catch (e) { setDetailList([]); }
+      finally { setDetailLoading(false); }
+    } else {
+      setDetailList(null);
+    }
+  };
+
   if (loading) return <div className="text-center py-8 text-muted-foreground">Loading...</div>;
   if (!data) return null;
 
@@ -57,13 +77,6 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
     { key: 'frequent', label: 'Absent 3+', value: data.frequentAbsent?.length || 0, color: data.frequentAbsent?.length ? 'border-yellow-200 bg-yellow-50/50' : '' },
     { key: 'pending', label: 'Verify Pending', value: data.pendingVerification, color: data.pendingVerification ? 'border-blue-200 bg-blue-50/50' : '' },
     { key: 'gaps', label: 'Store Gaps', value: data.storeGaps?.length || 0, color: '' },
-  ];
-
-  const promoCols = [
-    { key: 'name', label: 'Name' },
-    { key: 'brand', label: 'Brand' },
-    { key: 'storeName', label: 'Store' },
-    { key: 'mobile', label: 'Mobile' },
   ];
 
   return (
@@ -85,7 +98,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
         {tabs.map(t => (
           <Card key={t.key}
             className={`cursor-pointer transition-all hover:ring-2 hover:ring-primary/30 ${t.color} ${activeTab === t.key ? 'ring-2 ring-primary shadow-md' : ''}`}
-            onClick={() => setActiveTab(activeTab === t.key ? null : t.key)}>
+            onClick={() => handleTabClick(t.key)}>
             <CardContent className="pt-4">
               <p className="text-[10px] text-muted-foreground uppercase font-semibold">{t.label}</p>
               <p className="text-2xl font-bold">{t.value}</p>
@@ -95,24 +108,24 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
       </div>
 
       {/* Detail Panel */}
-      {activeTab === 'total' && (
-        <Card><CardHeader><CardTitle className="text-base">All Promoters</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.allPromoters} columns={[...promoCols, {key:'category',label:'Category'}, {key:'weeklyOffDay',label:'Off Day'}]} /></CardContent></Card>
-      )}
-
-      {activeTab === 'present' && (
-        <Card className="border-green-200"><CardHeader><CardTitle className="text-base text-green-700"><UserCheck className="w-4 h-4 inline mr-2" />Present Today</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.presentList} columns={[...promoCols, {key:'timeIn',label:'Time In'}]} emptyMsg="No one marked present yet" /></CardContent></Card>
-      )}
-
-      {activeTab === 'absent' && (
-        <Card className="border-red-200"><CardHeader><CardTitle className="text-base text-red-700"><UserX className="w-4 h-4 inline mr-2" />Absent Today</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.absentList} columns={[...promoCols, {key:'weeklyOffDay',label:'Off Day'}]} emptyMsg="No absentees" /></CardContent></Card>
-      )}
-
-      {activeTab === 'weekoff' && (
-        <Card><CardHeader><CardTitle className="text-base">Week Off Today</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.weekOffList} columns={promoCols} emptyMsg="No one on week off" /></CardContent></Card>
+      {/* Detail Panel — loaded on demand */}
+      {activeTab && ['total', 'present', 'absent', 'weekoff', 'pending'].includes(activeTab) && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">{
+            {total:'All Promoters',present:'Present Today',absent:'Absent Today',weekoff:'Week Off Today',pending:'Verification Pending'}[activeTab]
+          }</CardTitle></CardHeader>
+          <CardContent>
+            {detailLoading ? <div className="text-center py-4 text-muted-foreground">Loading...</div> :
+             !detailList?.length ? <div className="text-center py-4 text-muted-foreground">No data</div> : (
+              <DetailTable data={detailList} columns={[
+                {key:'name',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
+                {key:'mobile',label:'Mobile'}, {key:'category',label:'Category'},
+                ...(activeTab === 'present' ? [{key:'timeIn',label:'Time In'}] : []),
+                ...(activeTab !== 'present' ? [{key:'weeklyOffDay',label:'Off Day'}] : []),
+              ]} />
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {activeTab === 'frequent' && (
@@ -121,11 +134,6 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
             {key:'promoterName',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
             {key:'count',label:'Absent Days', render: r => <span className="font-bold text-red-600">{r.count}</span>}
           ]} /></CardContent></Card>
-      )}
-
-      {activeTab === 'pending' && (
-        <Card className="border-blue-200"><CardHeader><CardTitle className="text-base text-blue-700"><ShieldCheck className="w-4 h-4 inline mr-2" />Verification Pending</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.pendingVerList} columns={promoCols} emptyMsg="All verified" /></CardContent></Card>
       )}
 
       {activeTab === 'gaps' && (
