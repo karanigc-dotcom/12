@@ -575,8 +575,8 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
             return val
         return default
 
-    # Track all Login IDs/Names in the uploaded file
-    uploaded_emails = set()
+    # Track all promoter IDs that should be kept
+    kept_promoter_ids = set()
 
     # Process all rows
     for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
@@ -604,7 +604,7 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
                 store = await db.stores.find_one({'storeId': store_id}, {'_id': 0, 'name': 1})
 
             if email:
-                uploaded_emails.add(email)
+                pass  # email tracked via kept_promoter_ids
 
             # Try match by Login ID
             existing = None
@@ -618,8 +618,9 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
                     existing = await db.promoters.find_one({'name': {'$regex': f'^{escaped}$', '$options': 'i'}}, {'_id': 0})
 
             if existing:
+                kept_promoter_ids.add(existing['id'])
                 if existing.get('email'):
-                    uploaded_emails.add(existing['email'])
+                    pass
                 update = {'name': name}
                 if email:
                     update['email'] = email
@@ -676,18 +677,16 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
                     'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
                     'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
                 })
-                if email:
-                    uploaded_emails.add(email)
+                kept_promoter_ids.add(pid)
                 results['created'] += 1
         except Exception as e:
             results['errors'].append({'row': row_idx, 'name': get(row, 'name'), 'error': str(e)})
 
     # Delete promoters NOT in the uploaded file
-    all_promoters = await db.promoters.find({}, {'_id': 0, 'id': 1, 'email': 1, 'name': 1, 'userId': 1}).to_list(MAX_PAGE_SIZE)
+    all_promoters = await db.promoters.find({}, {'_id': 0, 'id': 1, 'userId': 1}).to_list(MAX_PAGE_SIZE)
     for p in all_promoters:
-        if p.get('email') and p['email'] in uploaded_emails:
+        if p['id'] in kept_promoter_ids:
             continue
-        # Not in uploaded file — delete
         if p.get('userId'):
             await db.users.delete_one({'id': p['userId']})
         await db.promoters.delete_one({'id': p['id']})
