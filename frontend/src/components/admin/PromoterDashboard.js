@@ -87,7 +87,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
           <Select value={brandFilter} onValueChange={setBrandFilter}>
             <SelectTrigger className="w-[180px]"><SelectValue placeholder="All Brands" /></SelectTrigger>
             <SelectContent><SelectItem value="all">All Brands</SelectItem>
-              {(data?.brands || []).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
+              {(data?.brands || []).filter(b => b).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
           </Select>
           <Button variant="outline" onClick={fetch}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
         </div>
