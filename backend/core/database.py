@@ -41,6 +41,14 @@ async def create_indexes():
     try:
         logger.info("Creating database indexes...")
 
+        # One-time data cleanup: fix mobile fields with category text
+        bad_mobile = await db.promoters.update_many(
+            {'mobile': {'$in': ['Retail', 'Mobile', 'Finance', 'retail', 'mobile', 'finance']}},
+            {'$set': {'mobile': ''}}
+        )
+        if bad_mobile.modified_count > 0:
+            logger.info(f"Cleaned {bad_mobile.modified_count} corrupted mobile fields")
+
         # Drop potentially conflicting old unique index
         try:
             await db.promoter_monthly_incentives.drop_index("promoterId_1_month_-1")
