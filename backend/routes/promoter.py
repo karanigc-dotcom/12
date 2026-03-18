@@ -1327,6 +1327,19 @@ async def _get_audit_log(date_from, date_to, action, store_ids=None):
     }
 
 
+
+@router.post('/admin/promoters/cleanup-data')
+async def cleanup_promoter_data(current_user: User = Depends(get_current_user)):
+    """Fix corrupted data: clear mobile fields that contain category text."""
+    _require_admin(current_user)
+    bad_values = ['Retail', 'Mobile', 'Finance', 'retail', 'mobile', 'finance']
+    result = await db.promoters.update_many(
+        {'mobile': {'$in': bad_values}},
+        {'$set': {'mobile': ''}}
+    )
+    return {'success': True, 'cleaned': result.modified_count}
+
+
 # ==================== PROMOTER INCHARGE ====================
 
 @router.get('/incharge/promoters')
