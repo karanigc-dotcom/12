@@ -428,14 +428,14 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
             col_map['email'] = i
         elif 'password' in h or 'pwd' in h:
             col_map['password'] = i
-        elif 'mobile' in h or 'phone' in h:
+        elif 'categ' in h:
+            col_map['category'] = i
+        elif ('mobile' in h or 'phone' in h) and 'categ' not in h:
             col_map['mobile'] = i
         elif 'brand' in h:
             col_map['brand'] = i
         elif 'store' in h and ('id' in h or 'code' in h):
             col_map['storeId'] = i
-        elif 'categ' in h:
-            col_map['category'] = i
         elif 'off' in h or 'weekly' in h:
             col_map['offDay'] = i
         elif 'join' in h or 'date' in h:
@@ -572,14 +572,14 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
             col_map['email'] = i
         elif 'password' in h or 'pwd' in h:
             col_map['password'] = i
-        elif 'mobile' in h or 'phone' in h:
+        elif 'categ' in h:
+            col_map['category'] = i
+        elif ('mobile' in h or 'phone' in h) and 'categ' not in h:
             col_map['mobile'] = i
         elif 'brand' in h:
             col_map['brand'] = i
         elif 'store' in h and ('id' in h or 'code' in h):
             col_map['storeId'] = i
-        elif 'categ' in h:
-            col_map['category'] = i
         elif 'off' in h or 'weekly' in h:
             col_map['offDay'] = i
         elif 'join' in h or 'date' in h:
