@@ -163,6 +163,18 @@ const PromoterMaster = () => {
             }} />
             <Button variant="outline" size="sm" className="border-red-300 text-red-700" asChild><span><Upload className="w-3 h-3 mr-1" />Overwrite All</span></Button>
           </label>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              if (!window.confirm('This will PERMANENTLY DELETE all promoters listed in this file and their login accounts.\n\nAre you sure?')) return;
+              const fd = new FormData(); fd.append('file', file);
+              try { const r = await axios.post(`${API}/admin/bulk-delete-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                toast.success(`${r.data.deleted} deleted, ${r.data.notFound} not found, ${r.data.errors?.length || 0} errors`);
+                fetchPromoters();
+              } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
+            }} />
+            <Button variant="destructive" size="sm" asChild><span><Trash2 className="w-3 h-3 mr-1" />Delete via Upload</span></Button>
+          </label>
           <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) resetForm(); }}>
             <DialogTrigger asChild><Button className="btn-primary"><Plus className="w-4 h-4 mr-2" />Add Promoter</Button></DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">

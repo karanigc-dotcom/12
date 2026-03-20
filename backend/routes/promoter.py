@@ -553,6 +553,80 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
     return results
 
 
+@router.post('/admin/bulk-delete-promoters')
+async def bulk_delete_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Delete promoters listed in the uploaded file. Matches by Login ID or Name+Store."""
+    _require_admin(current_user)
+    contents = await file.read()
+    wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
+    ws = wb_file.active
+    results = {'deleted': 0, 'notFound': 0, 'errors': [], 'total': 0}
+
+    headers = [str(c.value or '').strip().lower() for c in ws[1]]
+    col_map = {}
+    for i, h in enumerate(headers):
+        if 'name' in h and 'store' not in h and 'brand' not in h:
+            col_map['name'] = i
+        elif 'login' in h or h == 'email':
+            col_map['email'] = i
+        elif 'store' in h and ('id' in h or 'code' in h):
+            col_map['storeId'] = i
+
+    def get(row, key, default=''):
+        idx = col_map.get(key)
+        if idx is not None and idx < len(row) and row[idx] is not None:
+            val = str(row[idx]).strip()
+            if val in ('#REF!', '#N/A', '#VALUE!', 'None', 'nan'):
+                return default
+            return val
+        return default
+
+    # Pre-load for fast matching
+    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(10000)
+    email_map = {p['email']: p for p in all_promoters if p.get('email')}
+
+    to_delete = []
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            name = get(row, 'name')
+            email = get(row, 'email')
+            store_id = get(row, 'storeId')
+
+            if not name and not email:
+                results['errors'].append({'row': row_idx, 'error': 'Name or Login ID required'})
+                continue
+
+            matched = None
+            if email and email in email_map:
+                matched = email_map[email]
+            elif name:
+                for p in all_promoters:
+                    if p.get('name', '').upper() == name.upper() and (not store_id or p.get('storeId') == store_id):
+                        matched = p
+                        break
+
+            if matched:
+                to_delete.append(matched)
+            else:
+                results['notFound'] += 1
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'error': str(e)})
+
+    # Delete matched promoters + their user accounts
+    for p in to_delete:
+        if p.get('userId'):
+            await db.users.delete_one({'id': p['userId']})
+        await db.promoters.delete_one({'id': p['id']})
+        await _log_promoter_event('deleted', p, current_user.email)
+        results['deleted'] += 1
+
+    return results
+
+
+
 @router.post('/admin/bulk-overwrite-promoters')
 async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Overwrite: Upload replaces ALL promoter data. IDs not in the file are DELETED."""
