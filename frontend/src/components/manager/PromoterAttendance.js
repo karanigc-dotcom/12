@@ -136,6 +136,7 @@ const PromoterAttendance = () => {
                  <Clock className="w-4 h-4 text-gray-400" />}
                 <div>
                   <span className="font-medium">{p.name}</span>
+                  {p.email && <span className="text-[10px] text-blue-600 ml-1">({p.email})</span>}
                   <span className="text-xs text-muted-foreground ml-2">{p.brand}</span>
                   <span className={`ml-1 px-1 py-0 text-[9px] rounded ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
                 </div>
