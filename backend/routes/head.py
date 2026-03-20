@@ -27,7 +27,7 @@ def require_head(current_user: User):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
-@router.get('/submissions', response_model=List[DailySubmission])
+@router.get('/submissions')
 async def get_head_submissions(
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
@@ -57,10 +57,10 @@ async def get_head_submissions(
     if task_ids:
         query['taskTemplateId'] = {'$in': task_ids}
     else:
-        query['taskTemplateId'] = '__none__'  # No matching tasks
+        query['taskTemplateId'] = '__none__'
 
     submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    return [DailySubmission(**s) for s in submissions]
+    return submissions
 
 
 @router.post('/review')

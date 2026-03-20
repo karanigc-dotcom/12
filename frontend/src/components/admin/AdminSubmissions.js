@@ -20,6 +20,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [submissions, setSubmissions] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [loadError, setLoadError] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
@@ -85,7 +86,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
       }
     } catch (e) {
       console.error(e);
-      toast.error('Failed to load submissions');
+      setLoadError(e.response?.data?.detail || e.message || 'Failed to load'); toast.error('Failed to load submissions');
     }
   };
 

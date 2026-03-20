@@ -72,20 +72,16 @@ async def update_user(user_id: str, user_data: UserCreate, current_user: User = 
     return User(**updated_user)
 
 
-@router.get('/users', response_model=List[User])
+@router.get('/users')
 async def get_users(
     page: int = 1,
-    page_size: int = DEFAULT_PAGE_SIZE,
+    page_size: int = 5000,
     current_user: User = Depends(get_current_user)
 ):
-    """Get all users with pagination."""
+    """Get all users."""
     require_admin(current_user)
-    
-    page_size = min(page_size, MAX_PAGE_SIZE)
-    skip = (page - 1) * page_size
-    
-    users = await db.users.find({}, {'_id': 0, 'password': 0}).skip(skip).limit(page_size).to_list(page_size)
-    return [User(**u) for u in users]
+    users = await db.users.find({}, {'_id': 0, 'password': 0}).to_list(5000)
+    return users
 
 
 @router.delete('/users/{user_id}')
@@ -111,20 +107,14 @@ async def create_task(task_data: TaskTemplateCreate, current_user: User = Depend
     return task_obj
 
 
-@router.get('/tasks', response_model=List[TaskTemplate])
+@router.get('/tasks')
 async def get_tasks(
-    page: int = 1,
-    page_size: int = DEFAULT_PAGE_SIZE,
     current_user: User = Depends(get_current_user)
 ):
-    """Get all task templates with pagination."""
+    """Get all task templates."""
     require_admin(current_user)
-    
-    page_size = min(page_size, MAX_PAGE_SIZE)
-    skip = (page - 1) * page_size
-    
-    tasks = await db.task_templates.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
-    return [TaskTemplate(**t) for t in tasks]
+    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(500)
+    return tasks
 
 
 @router.put('/tasks/{task_id}', response_model=TaskTemplate)
@@ -273,20 +263,16 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
     return Store(**updated_store)
 
 
-@router.get('/stores', response_model=List[Store])
+@router.get('/stores')
 async def get_stores(
     page: int = 1,
-    page_size: int = DEFAULT_PAGE_SIZE,
+    page_size: int = 5000,
     current_user: User = Depends(get_current_user)
 ):
-    """Get all stores with pagination."""
+    """Get all stores."""
     require_admin(current_user)
-    
-    page_size = min(page_size, MAX_PAGE_SIZE)
-    skip = (page - 1) * page_size
-    
-    stores = await db.stores.find({}, {'_id': 0}).skip(skip).limit(page_size).to_list(page_size)
-    return [Store(**s) for s in stores]
+    stores = await db.stores.find({}, {'_id': 0}).to_list(5000)
+    return stores
 
 
 @router.delete('/stores/{store_id}')

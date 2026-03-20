@@ -33,7 +33,7 @@ def require_manager(current_user: User):
         raise HTTPException(status_code=403, detail='Manager access required')
 
 
-@router.get('/tasks', response_model=List[TaskTemplate])
+@router.get('/tasks', )
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
     """Get tasks for this manager type based on reviewerHeadType mapping."""
     require_manager(current_user)
@@ -60,7 +60,7 @@ async def get_manager_tasks(current_user: User = Depends(get_current_user)):
         seen = {t['id'] for t in tasks}
         tasks.extend([t for t in legacy if t['id'] not in seen])
 
-    return [TaskTemplate(**t) for t in tasks]
+    return tasks
 
 
 @router.post('/upload-image')
@@ -183,7 +183,7 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
         raise HTTPException(status_code=500, detail=f"Task submission failed: {str(e)}")
 
 
-@router.get('/submissions', response_model=List[DailySubmission])
+@router.get('/submissions', )
 async def get_manager_submissions(
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
@@ -200,7 +200,7 @@ async def get_manager_submissions(
         {'_id': 0}
     ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     
-    return [DailySubmission(**s) for s in submissions]
+    return submissions
 
 
 @router.get('/today-status')
