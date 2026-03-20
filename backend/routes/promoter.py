@@ -409,16 +409,9 @@ async def download_promoter_template(current_user: User = Depends(get_current_us
                              headers={'Content-Disposition': 'attachment; filename=promoters_template.xlsx'})
 
 
-@router.post('/admin/bulk-upload-promoters')
-async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
-    """Bulk upload promoters — optimized with batch operations."""
-    _require_admin(current_user)
-    from pymongo import UpdateOne, InsertOne
-    contents = await file.read()
-    wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
-    ws = wb_file.active
-    results = {'created': 0, 'updated': 0, 'errors': [], 'total': 0}
 
+def _parse_promoter_headers(ws):
+    """Parse Excel headers into column map."""
     headers = [str(c.value or '').strip().lower() for c in ws[1]]
     col_map = {}
     for i, h in enumerate(headers):
@@ -440,23 +433,107 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
             col_map['offDay'] = i
         elif 'join' in h or 'date' in h:
             col_map['joining'] = i
+    return col_map
 
-    def get(row, key, default=''):
-        idx = col_map.get(key)
-        if idx is not None and idx < len(row) and row[idx] is not None:
-            val = str(row[idx]).strip()
-            if val in ('#REF!', '#N/A', '#VALUE!', '#NAME?', '#NULL!', '#DIV/0!', 'None', 'nan'):
-                return default
-            return val
-        return default
 
-    # Pre-load ALL data in 3 fast queries
+def _get_cell(row, col_map, key, default=''):
+    idx = col_map.get(key)
+    if idx is not None and idx < len(row) and row[idx] is not None:
+        val = str(row[idx]).strip()
+        if val in ('#REF!', '#N/A', '#VALUE!', '#NAME?', '#NULL!', '#DIV/0!', 'None', 'nan'):
+            return default
+        return val
+    return default
+
+
+@router.post('/admin/bulk-add-promoters')
+async def bulk_add_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Add NEW promoters only. Skips if Login ID already exists."""
+    _require_admin(current_user)
+    from pymongo import InsertOne
+    contents = await file.read()
+    ws = openpyxl.load_workbook(io.BytesIO(contents), data_only=True).active
+    col_map = _parse_promoter_headers(ws)
+    results = {'created': 0, 'skipped': 0, 'errors': [], 'total': 0}
+
+    store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
+    existing_emails = {p['email'] for p in await db.promoters.find({'email': {'$ne': ''}}, {'_id': 0, 'email': 1}).to_list(10000)}
+    existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(10000)}
+    promoter_ops = []
+    user_ops = []
+
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            name = _get_cell(row, col_map, 'name')
+            email = _get_cell(row, col_map, 'email')
+            password = _get_cell(row, col_map, 'password')
+            mobile = _get_cell(row, col_map, 'mobile')
+            brand = _get_cell(row, col_map, 'brand')
+            store_id = _get_cell(row, col_map, 'storeId')
+            category = _get_cell(row, col_map, 'category', 'Retail')
+            off_day = _get_cell(row, col_map, 'offDay', 'Sunday')
+            joining = _get_cell(row, col_map, 'joining')
+
+            if not name:
+                results['errors'].append({'row': row_idx, 'name': '', 'error': 'Name required'})
+                continue
+            if not store_id:
+                results['errors'].append({'row': row_idx, 'name': name, 'error': 'StoreId required'})
+                continue
+            if email and email in existing_emails:
+                results['skipped'] += 1
+                continue
+
+            pid = str(uuid.uuid4())
+            uid = None
+            sn = store_names.get(store_id, '')
+
+            if email and email not in existing_users:
+                uid = str(uuid.uuid4())
+                user_ops.append(InsertOne({
+                    'id': uid, 'email': email, 'password': hash_password(password or '123'),
+                    'role': 'promoter', 'storeId': store_id, 'storeName': sn,
+                    'promoterId': pid, 'assignedStores': [], 'assignedRetailHeads': [],
+                    'createdAt': datetime.now(timezone.utc).isoformat(),
+                }))
+                existing_users.add(email)
+                existing_emails.add(email)
+
+            promoter_ops.append(InsertOne({
+                'id': pid, 'userId': uid, 'name': name, 'email': email or '', 'mobile': mobile,
+                'brand': brand, 'storeId': store_id, 'storeName': sn,
+                'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
+                'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
+            }))
+            results['created'] += 1
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'name': _get_cell(row, col_map, 'name'), 'error': str(e)})
+
+    if promoter_ops:
+        await db.promoters.bulk_write(promoter_ops, ordered=False)
+    if user_ops:
+        await db.users.insert_many([op._doc for op in user_ops], ordered=False)
+
+    return results
+
+
+@router.post('/admin/bulk-update-promoters')
+async def bulk_update_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Update EXISTING promoters only. Matches by Login ID. Skips if not found."""
+    _require_admin(current_user)
+    from pymongo import UpdateOne
+    contents = await file.read()
+    ws = openpyxl.load_workbook(io.BytesIO(contents), data_only=True).active
+    col_map = _parse_promoter_headers(ws)
+    results = {'updated': 0, 'notFound': 0, 'credentialsCreated': 0, 'errors': [], 'total': 0}
+
     all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(10000)
     email_map = {p['email']: p for p in all_promoters if p.get('email')}
     store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
     existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(10000)}
-
-    # Collect batch operations
     promoter_ops = []
     user_inserts = []
 
@@ -465,92 +542,73 @@ async def bulk_upload_promoters(file: UploadFile = File(...), current_user: User
             continue
         results['total'] += 1
         try:
-            name = get(row, 'name')
-            email = get(row, 'email')
-            password = get(row, 'password')
-            mobile = get(row, 'mobile')
-            brand = get(row, 'brand')
-            store_id = get(row, 'storeId')
-            category = get(row, 'category', 'Retail')
-            off_day = get(row, 'offDay', 'Sunday')
-            joining = get(row, 'joining')
+            name = _get_cell(row, col_map, 'name')
+            email = _get_cell(row, col_map, 'email')
+            password = _get_cell(row, col_map, 'password')
+            mobile = _get_cell(row, col_map, 'mobile')
+            brand = _get_cell(row, col_map, 'brand')
+            store_id = _get_cell(row, col_map, 'storeId')
+            category = _get_cell(row, col_map, 'category')
+            off_day = _get_cell(row, col_map, 'offDay')
+            joining = _get_cell(row, col_map, 'joining')
 
-            if not name:
-                results['errors'].append({'row': row_idx, 'name': '', 'error': 'Name required'})
+            if not email:
+                results['errors'].append({'row': row_idx, 'name': name, 'error': 'Login ID required for update'})
                 continue
 
-            sn = store_names.get(store_id, '')
+            if email not in email_map:
+                results['notFound'] += 1
+                continue
 
-            if email and email in email_map:
-                # Update existing
-                update = {'name': name}
-                if mobile:
-                    update['mobile'] = mobile
-                if brand:
-                    update['brand'] = brand
-                if store_id:
-                    update['storeId'] = store_id
-                    update['storeName'] = sn
-                if category:
-                    update['category'] = category
-                if off_day:
-                    update['weeklyOffDay'] = off_day
-                if joining:
-                    update['joiningDate'] = joining
+            existing = email_map[email]
+            update = {}
+            if name:
+                update['name'] = name
+            if mobile:
+                update['mobile'] = mobile
+            if brand:
+                update['brand'] = brand
+            if store_id:
+                update['storeId'] = store_id
+                update['storeName'] = store_names.get(store_id, '')
+            if category:
+                update['category'] = category
+            if off_day:
+                update['weeklyOffDay'] = off_day
+            if joining:
+                update['joiningDate'] = joining
+
+            if update:
                 promoter_ops.append(UpdateOne({'email': email}, {'$set': update}))
 
-                existing = email_map[email]
-                if not existing.get('userId') and email not in existing_users:
-                    uid = str(uuid.uuid4())
-                    user_inserts.append({
-                        'id': uid, 'email': email, 'password': hash_password(password or '123'),
-                        'role': 'promoter', 'storeId': store_id or existing.get('storeId', ''),
-                        'storeName': sn, 'promoterId': existing['id'],
-                        'assignedStores': [], 'assignedRetailHeads': [],
-                        'createdAt': datetime.now(timezone.utc).isoformat(),
-                    })
-                    promoter_ops.append(UpdateOne({'email': email}, {'$set': {'userId': uid, 'pendingCredentials': False}}))
-                    existing_users.add(email)
-                results['updated'] += 1
-                continue
-
-            # Create new
-            if not store_id:
-                results['errors'].append({'row': row_idx, 'name': name, 'error': 'StoreId required'})
-                continue
-
-            pid = str(uuid.uuid4())
-            uid = None
-            if email and email not in existing_users:
+            # Create user account if needed
+            if not existing.get('userId') and email not in existing_users:
                 uid = str(uuid.uuid4())
                 user_inserts.append({
                     'id': uid, 'email': email, 'password': hash_password(password or '123'),
-                    'role': 'promoter', 'storeId': store_id, 'storeName': sn,
-                    'promoterId': pid, 'assignedStores': [], 'assignedRetailHeads': [],
+                    'role': 'promoter', 'storeId': store_id or existing.get('storeId', ''),
+                    'storeName': store_names.get(store_id, '') if store_id else existing.get('storeName', ''),
+                    'promoterId': existing['id'], 'assignedStores': [], 'assignedRetailHeads': [],
                     'createdAt': datetime.now(timezone.utc).isoformat(),
                 })
+                promoter_ops.append(UpdateOne({'email': email}, {'$set': {'userId': uid, 'pendingCredentials': False}}))
                 existing_users.add(email)
+                results['credentialsCreated'] += 1
+            elif password and existing.get('userId'):
+                from pymongo import UpdateOne as UO
+                await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password)}})
 
-            new_doc = {
-                'id': pid, 'userId': uid, 'name': name, 'email': email or '', 'mobile': mobile,
-                'brand': brand, 'storeId': store_id, 'storeName': sn,
-                'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
-                'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
-            }
-            promoter_ops.append(InsertOne(new_doc))
-            if email:
-                email_map[email] = new_doc
-            results['created'] += 1
+            results['updated'] += 1
         except Exception as e:
-            results['errors'].append({'row': row_idx, 'name': get(row, 'name'), 'error': str(e)})
+            results['errors'].append({'row': row_idx, 'name': _get_cell(row, col_map, 'name'), 'error': str(e)})
 
-    # Execute batch operations
     if promoter_ops:
         await db.promoters.bulk_write(promoter_ops, ordered=False)
     if user_inserts:
         await db.users.insert_many(user_inserts, ordered=False)
 
     return results
+
 
 
 @router.post('/admin/bulk-delete-promoters')

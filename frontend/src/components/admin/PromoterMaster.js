@@ -132,19 +132,28 @@ const PromoterMaster = () => {
             <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
               const file = e.target.files?.[0]; if (!file) return;
               const fd = new FormData(); fd.append('file', file);
-              try { const r = await axios.post(`${API}/admin/bulk-upload-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
-                const msg = `${r.data.created || 0} created, ${r.data.updated || 0} updated, ${r.data.errors?.length || 0} errors`;
+              try { const r = await axios.post(`${API}/admin/bulk-add-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                const msg = `${r.data.created} added, ${r.data.skipped} skipped (existing), ${r.data.errors?.length || 0} errors`;
                 if (r.data.errors?.length > 0) {
                   toast.error(msg);
                   const errList = r.data.errors.slice(0, 10).map(e => `Row ${e.row}: ${e.name || ''} — ${e.error}`).join('\n');
-                  alert(`Upload Errors:\n\n${errList}${r.data.errors.length > 10 ? `\n...and ${r.data.errors.length - 10} more` : ''}`);
-                } else {
-                  toast.success(msg);
-                }
+                  alert(`Errors:\n${errList}`);
+                } else { toast.success(msg); }
                 fetchPromoters();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
-            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Add/Update</span></Button>
+            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Add New</span></Button>
+          </label>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              const fd = new FormData(); fd.append('file', file);
+              try { const r = await axios.post(`${API}/admin/bulk-update-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
+                const msg = `${r.data.updated} updated, ${r.data.notFound} not found, ${r.data.credentialsCreated || 0} logins created`;
+                toast.success(msg); fetchPromoters();
+              } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
+            }} />
+            <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Update Existing</span></Button>
           </label>
           <label className="cursor-pointer">
             <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {
