@@ -30,7 +30,7 @@ async def _login() -> bool:
     }
 
     try:
-        async with httpx.AsyncClient(verify=False, timeout=30) as client:
+        async with httpx.AsyncClient(verify=True, timeout=30) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code == 200:
                 # SAP returns session in B1SESSION cookie
@@ -61,7 +61,7 @@ async def _get(endpoint: str, params: dict = None) -> Optional[dict]:
     headers = {"Cookie": f"B1SESSION={_session_cookie}", "Prefer": "odata.maxpagesize=500"}
 
     try:
-        async with httpx.AsyncClient(verify=False, timeout=60) as client:
+        async with httpx.AsyncClient(verify=True, timeout=60) as client:
             resp = await client.get(url, params=params, headers=headers)
             if resp.status_code == 401:
                 # Session expired, re-login
@@ -189,7 +189,7 @@ async def test_sap_connection() -> dict:
         return {"connected": False, "error": "SAP Service Layer URL not configured"}
 
     try:
-        async with httpx.AsyncClient(verify=False, timeout=15) as client:
+        async with httpx.AsyncClient(verify=True, timeout=15) as client:
             resp = await client.post(
                 f"{SAP_SERVICE_LAYER_URL}/Login",
                 json={

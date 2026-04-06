@@ -582,12 +582,44 @@ async def get_yesterday_summary(
     end_date: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    """Get detailed summary of task completion by store for a given date or date range.
-    Query params:
-    - date: Single date (YYYY-MM-DD). Defaults to yesterday.
-    - start_date + end_date: Date range (YYYY-MM-DD). Overrides 'date' param.
-    """
+    """Get detailed summary of task completion by store for a given date or date range."""
     require_admin(current_user)
+    return await _build_task_summary(date, start_date, end_date)
+
+
+def _check_on_time(submission: dict, task: dict) -> bool:
+    """Check if a submission was made before the task deadline."""
+    if not (task.get('hasDeadline') and task.get('deadlineTime')):
+        return True
+    try:
+        submitted_time = submission.get('submittedAt', '')
+        if isinstance(submitted_time, str):
+            submitted_dt = datetime.fromisoformat(submitted_time.replace('Z', '+00:00')) if 'T' in submitted_time else datetime.strptime(submitted_time, '%Y-%m-%d %H:%M:%S')
+        else:
+            submitted_dt = submitted_time
+        dh, dm = map(int, task.get('deadlineTime', '23:59').split(':'))
+        return (submitted_dt.hour < dh) or (submitted_dt.hour == dh and submitted_dt.minute <= dm)
+    except Exception:
+        return True
+
+
+def _is_green(submission: dict, task: dict) -> bool:
+    """Return True if a submission qualifies as green."""
+    if not submission:
+        return False
+    approved = submission.get('status') == 'approved'
+    return (approved and _check_on_time(submission, task)) if task.get('hasDeadline') else approved
+
+
+def _audit_verified_count(audit: dict) -> int:
+    """Count verified images in an audit."""
+    if not audit:
+        return 0
+    return sum(1 for img in audit.get('submittedImages', [])
+               if img.get('verification', {}).get('status') == 'verified' or img.get('verification', {}).get('manuallyApproved'))
+
+
+async def _build_task_summary(date: str = None, start_date: str = None, end_date: str = None) -> dict:
 
     is_range = bool(start_date and end_date)
 
@@ -614,45 +646,6 @@ async def get_yesterday_summary(
     date_query = {'date': query_start} if not is_range else {'date': {'$gte': query_start, '$lte': query_end}}
     submissions = await db.submissions.find(date_query, {'_id': 0}).to_list(10000)
     mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0}).to_list(2000)
-
-    def _check_on_time(submission, task):
-        """Check if a submission was made before the task deadline."""
-        if not (task.get('hasDeadline') and task.get('deadlineTime')):
-            return True
-        try:
-            submitted_time = submission.get('submittedAt', '')
-            if isinstance(submitted_time, str):
-                if 'T' in submitted_time:
-                    submitted_dt = datetime.fromisoformat(submitted_time.replace('Z', '+00:00'))
-                else:
-                    submitted_dt = datetime.strptime(submitted_time, '%Y-%m-%d %H:%M:%S')
-            else:
-                submitted_dt = submitted_time
-            deadline_time = task.get('deadlineTime', '23:59')
-            dh, dm = map(int, deadline_time.split(':'))
-            return (submitted_dt.hour < dh) or (submitted_dt.hour == dh and submitted_dt.minute <= dm)
-        except Exception:
-            return True
-
-    def _is_green(submission, task):
-        """Return True if a submission qualifies as green for this task."""
-        if not submission:
-            return False
-        approved = submission.get('status') == 'approved'
-        if task.get('hasDeadline'):
-            return approved and _check_on_time(submission, task)
-        return approved
-
-    def _audit_verified_count(audit):
-        """Count how many images in an audit are verified/approved."""
-        if not audit:
-            return 0
-        count = 0
-        for img in audit.get('submittedImages', []):
-            v = img.get('verification', {})
-            if v.get('status') == 'verified' or v.get('manuallyApproved'):
-                count += 1
-        return count
 
     # ─── Single-date mode (same format as before) ───
     if not is_range:

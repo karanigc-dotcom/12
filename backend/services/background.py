@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 PHOTO_RETENTION_DAYS = 14
 
 
-async def cleanup_old_photos():
+async def cleanup_old_photos() -> None:
     """Remove images from all submissions older than 40 days."""
     while True:
         try:
@@ -92,7 +92,7 @@ async def cleanup_old_photos():
         await asyncio.sleep(86400)
 
 
-async def daily_sap_sync():
+async def daily_sap_sync() -> None:
     """Auto-sync SAP inventory daily at 6:00 AM IST (00:30 UTC)."""
     from datetime import timedelta as td
     while True:
@@ -115,7 +115,7 @@ async def daily_sap_sync():
         await asyncio.sleep(60)
 
 
-async def close_incomplete_audits():
+async def close_incomplete_audits() -> None:
     """At 9 PM IST daily, move any in-progress/pending audit mobiles to failed resolutions."""
     import uuid
     while True:
@@ -185,7 +185,7 @@ async def close_incomplete_audits():
         await asyncio.sleep(60)
 
 
-async def start_background_tasks():
+async def start_background_tasks() -> None:
     """Start all background tasks."""
     asyncio.create_task(cleanup_old_photos())
     asyncio.create_task(check_deadline_notifications())

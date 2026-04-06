@@ -36,7 +36,7 @@ client = AsyncIOMotorClient(
 db = client[DB_NAME]
 
 
-async def create_indexes():
+async def create_indexes() -> None:
     """Create database indexes for optimized query performance."""
     try:
         logger.info("Creating database indexes...")
@@ -138,13 +138,13 @@ async def create_indexes():
         logger.warning(f"Error creating indexes (may already exist): {e}")
 
 
-async def close_db_connection():
+async def close_db_connection() -> None:
     """Close the database connection."""
     logger.info("Closing database connection...")
     client.close()
 
 
-async def check_db_health():
+async def check_db_health() -> bool:
     """Check database connection health."""
     try:
         await client.admin.command('ping')

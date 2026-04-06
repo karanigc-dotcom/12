@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
@@ -23,16 +23,16 @@ const PowerUserDashboard = () => {
   const location = useLocation();
   const [stats, setStats] = useState(null);
 
-  useEffect(() => { fetchStats(); }, []);
-
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/power/analytics`);
       setStats(response.data);
     } catch (error) {
       console.error('Failed to fetch stats:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => { fetchStats(); }, [fetchStats]);
 
   const navItems = [
     { path: '/power', label: 'Overview', icon: BarChart3 },
