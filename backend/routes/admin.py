@@ -985,6 +985,40 @@ async def admin_review_failed_audit(
     }
 
 
+@router.post('/failed-audits/approve-all')
+async def approve_all_failed_audits(current_user: User = Depends(get_current_user)):
+    """Approve ALL unresolved failed audits at once."""
+    require_admin(current_user)
+    now = datetime.now(timezone.utc).isoformat()
+    resolutions = await db.failed_audit_resolutions.find(
+        {'status': {'$in': ['pending', 'resolution_submitted']}}, {'_id': 0}
+    ).to_list(5000)
+
+    approved = 0
+    for res in resolutions:
+        await db.failed_audit_resolutions.update_one({'id': res['id']}, {'$set': {
+            'status': 'approved', 'reviewedBy': current_user.id,
+            'reviewedByEmail': current_user.email, 'reviewedAt': now,
+            'reviewNote': 'Bulk approved by admin', 'approvalType': 'admin_bulk_approve',
+            'updatedAt': now,
+        }})
+        await db.mobile_audit_tasks.update_one(
+            {'storeId': res.get('storeId'), 'date': res.get('auditDate'),
+             'submittedImages.mobileId': res.get('mobileId')},
+            {'$set': {
+                'submittedImages.$.verification.status': 'verified',
+                'submittedImages.$.verification.manuallyApproved': True,
+                'submittedImages.$.verification.approvedBy': current_user.id,
+                'submittedImages.$.verification.approvedAt': now,
+                'submittedImages.$.verification.approvalType': 'admin_bulk_approve',
+            }}
+        )
+        approved += 1
+
+    return {'success': True, 'approved': approved}
+
+
+
 # ==================== SAP INTEGRATION ====================
 
 @router.post('/sap/test-connection')

@@ -455,9 +455,22 @@ const MobileInventoryManagement = () => {
                 </CardDescription>
               </div>
               {failedAudits.failedAudits?.length > 0 && (
-                <Button variant="outline" size="sm" onClick={handleExportFailedAudits} data-testid="export-failed-audits">
-                  <FileDown className="w-4 h-4 mr-2" />Export to Excel
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={handleExportFailedAudits} data-testid="export-failed-audits">
+                    <FileDown className="w-4 h-4 mr-2" />Export
+                  </Button>
+                  <Button size="sm" className="bg-green-600 hover:bg-green-700" data-testid="approve-all-audits"
+                    onClick={async () => {
+                      if (!window.confirm(`Approve ALL ${failedAudits.failedAudits.length} unresolved audits?`)) return;
+                      try {
+                        const r = await axios.post(`${API}/admin/failed-audits/approve-all`);
+                        toast.success(`${r.data.approved} audits approved`);
+                        fetchData();
+                      } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+                    }}>
+                    <CheckCircle className="w-4 h-4 mr-2" />Approve All
+                  </Button>
+                </div>
               )}
             </div>
           </CardHeader>
