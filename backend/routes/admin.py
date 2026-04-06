@@ -376,7 +376,20 @@ async def get_submission_detail(submission_id: str, current_user: User = Depends
 async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     """Get detailed analytics using MongoDB aggregation (production-optimized)."""
     require_admin(current_user)
+    try:
+        return await _get_detailed_analytics()
+    except Exception as e:
+        logger.error(f"Detailed analytics error: {e}")
+        return {
+            'storeSummary': {}, 'chartData': [], 'monthlyChartData': [],
+            'totalSubmissions': 0, 'approvedSubmissions': 0, 'rejectedSubmissions': 0, 'pendingSubmissions': 0,
+            'mobileAuditAnalytics': {'weekly': {'totalAudits': 0, 'verifiedAudits': 0, 'needsReviewAudits': 0, 'failedAudits': 0, 'correctPercentage': 0},
+                                     'monthly': {'totalAudits': 0, 'verifiedAudits': 0, 'needsReviewAudits': 0, 'failedAudits': 0, 'correctPercentage': 0}},
+            'error': str(e)[:200],
+        }
 
+
+async def _get_detailed_analytics():
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     weekly_start = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
@@ -655,10 +668,10 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
-    # Fetch submissions and audits for the date range
+    # Fetch submissions and audits for the date range (EXCLUDE images for speed)
     date_query = {'date': query_start} if not is_range else {'date': {'$gte': query_start, '$lte': query_end}}
-    submissions = await db.submissions.find(date_query, {'_id': 0}).to_list(10000)
-    mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0}).to_list(2000)
+    submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(10000)
+    mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0, 'storefrontPhoto': 0}).to_list(2000)
 
     # ─── Single-date mode (same format as before) ───
     if not is_range:
