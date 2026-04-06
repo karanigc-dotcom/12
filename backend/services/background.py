@@ -9,7 +9,7 @@ from .notifications import check_deadline_notifications, check_location_ping_rem
 logger = logging.getLogger(__name__)
 
 # Photo retention period in days
-PHOTO_RETENTION_DAYS = 40
+PHOTO_RETENTION_DAYS = 14
 
 
 async def cleanup_old_photos():

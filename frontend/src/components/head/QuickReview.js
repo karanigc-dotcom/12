@@ -29,12 +29,24 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
   const [selectedRating, setSelectedRating] = useState(5);
   const [showRatingPicker, setShowRatingPicker] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
+  const [loadedImages, setLoadedImages] = useState({});
 
   // Filter only pending submissions
   const pendingSubmissions = submissions.filter(s => s.status === 'pending');
   const currentSubmission = pendingSubmissions[currentIndex];
   const totalPending = pendingSubmissions.length;
   const progress = totalPending > 0 ? ((reviewedCount / totalPending) * 100) : 0;
+
+  // Load images for current submission
+  useEffect(() => {
+    if (currentSubmission && !loadedImages[currentSubmission.id]) {
+      axios.get(`${API}/head/submission/${currentSubmission.id}`)
+        .then(r => setLoadedImages(prev => ({ ...prev, [currentSubmission.id]: r.data.images || [] })))
+        .catch(() => setLoadedImages(prev => ({ ...prev, [currentSubmission.id]: [] })));
+    }
+  }, [currentIndex, currentSubmission]);
+
+  const currentImages = currentSubmission ? (loadedImages[currentSubmission.id] || currentSubmission.images || []) : [];
 
   // Reset state when dialog opens
   useEffect(() => {
@@ -269,9 +281,9 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
               </p>
 
               {/* Images */}
-              {currentSubmission?.images && currentSubmission.images.length > 0 ? (
+              {currentImages.length > 0 ? (
                 <div className="grid grid-cols-3 gap-3">
-                  {currentSubmission.images.map((img, idx) => (
+                  {currentImages.map((img, idx) => (
                     <div 
                       key={idx} 
                       className="aspect-square rounded-lg overflow-hidden border bg-gray-100 cursor-pointer hover:ring-2 hover:ring-primary transition-all"

@@ -293,7 +293,14 @@ const HeadDashboard = () => {
               <Card
                 key={submission.id}
                 className="card-hover cursor-pointer"
-                onClick={() => setSelectedSubmission(submission)}
+                onClick={async () => {
+                  try {
+                    const r = await axios.get(`${API}/head/submission/${submission.id}`);
+                    setSelectedSubmission(r.data);
+                  } catch {
+                    setSelectedSubmission(submission);
+                  }
+                }}
                 data-testid={`pending-submission-${submission.id}`}
               >
                 <CardHeader>

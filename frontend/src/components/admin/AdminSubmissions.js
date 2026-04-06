@@ -198,7 +198,14 @@ const AdminSubmissions = ({ apiPrefix }) => {
       </div>
 
       {/* Submissions Grid */}
-      <SubmissionGrid submissions={submissions} onSelect={setSelectedSubmission} />
+      <SubmissionGrid submissions={submissions} onSelect={async (sub) => {
+        try {
+          const r = await axios.get(`${base}/submission/${sub.id}`);
+          setSelectedSubmission(r.data);
+        } catch {
+          setSelectedSubmission(sub);
+        }
+      }} />
 
       {/* Pagination */}
       <Pagination

@@ -59,8 +59,19 @@ async def get_head_submissions(
     else:
         query['taskTemplateId'] = '__none__'
 
-    submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     return submissions
+
+
+
+@router.get('/submission/{submission_id}')
+async def get_submission_detail(submission_id: str, current_user: User = Depends(get_current_user)):
+    """Get full submission detail including images."""
+    require_head(current_user)
+    submission = await db.submissions.find_one({'id': submission_id}, {'_id': 0})
+    if not submission:
+        raise HTTPException(status_code=404, detail='Submission not found')
+    return submission
 
 
 @router.post('/review')
