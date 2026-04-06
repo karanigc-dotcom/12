@@ -20,7 +20,7 @@ const PromoterAttendance = () => {
   const [removeTarget, setRemoveTarget] = useState(null);
   const [removeReason, setRemoveReason] = useState('');
   const [editTarget, setEditTarget] = useState(null);
-  const [editForm, setEditForm] = useState({ weeklyOffDay: '', mobile: '' });
+  const [editForm, setEditForm] = useState({ weeklyOffDay: '', mobile: '', brand: '' });
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
@@ -65,9 +65,15 @@ const PromoterAttendance = () => {
     setSubmitting(true);
     try {
       await axios.put(`${API}/manager/promoter-update/${editTarget.id}`, {
-        weeklyOffDay: editForm.weeklyOffDay || null, mobile: editForm.mobile || null,
+        weeklyOffDay: editForm.weeklyOffDay || null,
+        mobile: editForm.mobile || null,
+        brand: editForm.brand || null,
       });
-      toast.success('Updated'); setEditTarget(null); fetch();
+      toast.success('Updated');
+      if (editForm.brand && editForm.brand !== editTarget.brand) {
+        toast.info('Brand change sent for review');
+      }
+      setEditTarget(null); fetch();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -144,7 +150,7 @@ const PromoterAttendance = () => {
               <div className="flex items-center gap-1">
                 {p.attendance?.timeIn && <span className="text-xs text-muted-foreground">{p.attendance.timeIn}</span>}
                 <span className="text-[10px] text-muted-foreground">{p.weeklyOffDay?.slice(0, 3)}</span>
-                <Button variant="ghost" size="sm" className="h-6 px-1" onClick={() => { setEditTarget(p); setEditForm({ weeklyOffDay: p.weeklyOffDay || '', mobile: p.mobile || '' }); }} title="Edit"><Edit className="w-3 h-3 text-blue-500" /></Button>
+                <Button variant="ghost" size="sm" className="h-6 px-1" onClick={() => { setEditTarget(p); setEditForm({ weeklyOffDay: p.weeklyOffDay || '', mobile: p.mobile || '', brand: p.brand || '' }); }} title="Edit"><Edit className="w-3 h-3 text-blue-500" /></Button>
                 <Button variant="ghost" size="sm" className="h-6 px-1" onClick={() => setRemoveTarget(p)} title="Remove"><UserMinus className="w-3 h-3 text-red-500" /></Button>
               </div>
             </div>
@@ -183,15 +189,28 @@ const PromoterAttendance = () => {
             <DialogDescription>Update weekly off day and mobile number</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <div>
+              <Label className="flex items-center gap-1"><Phone className="w-3 h-3" /> Mobile Number</Label>
+              <Input value={editForm.mobile} onChange={e => setEditForm({...editForm, mobile: e.target.value})} placeholder="Enter mobile number" />
+            </div>
+            <div>
+              <Label>Brand</Label>
+              <Select value={editForm.brand} onValueChange={v => {
+                const b = brands.find(br => br.name === v);
+                setEditForm({...editForm, brand: v});
+              }}>
+                <SelectTrigger><SelectValue placeholder="Select brand" /></SelectTrigger>
+                <SelectContent>{brands.map(b => <SelectItem key={b.id} value={b.name}>{b.name} ({b.category})</SelectItem>)}</SelectContent>
+              </Select>
+              {editTarget && editForm.brand && editForm.brand !== editTarget.brand && (
+                <p className="text-xs text-yellow-600 mt-1">Brand change will be sent to retail head for review</p>
+              )}
+            </div>
+            <div>
               <Label className="flex items-center gap-1"><CalendarDays className="w-3 h-3" /> Weekly Off Day</Label>
               <Select value={editForm.weeklyOffDay} onValueChange={v => setEditForm({...editForm, weeklyOffDay: v})}>
                 <SelectTrigger><SelectValue placeholder="Select day" /></SelectTrigger>
                 <SelectContent>{WEEKDAYS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
               </Select>
-            </div>
-            <div>
-              <Label className="flex items-center gap-1"><Phone className="w-3 h-3" /> Mobile Number</Label>
-              <Input value={editForm.mobile} onChange={e => setEditForm({...editForm, mobile: e.target.value})} placeholder="Enter mobile number" />
             </div>
             <Button onClick={handleEditSave} disabled={submitting} className="w-full btn-primary">{submitting ? 'Saving...' : 'Save Changes'}</Button>
           </div>

@@ -962,11 +962,12 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
 class PromoterQuickUpdate(BaseModel):
     weeklyOffDay: Optional[str] = None
     mobile: Optional[str] = None
+    brand: Optional[str] = None
 
 
 @router.put('/manager/promoter-update/{promoter_id}')
 async def manager_update_promoter(promoter_id: str, data: PromoterQuickUpdate, current_user: User = Depends(get_current_user)):
-    """Manager can update promoter's weekly off day and mobile number."""
+    """Manager can update promoter's weekly off day, mobile, and brand (brand change needs approval)."""
     _require_manager(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if not promoter or promoter.get('storeId') != current_user.storeId:
@@ -976,6 +977,30 @@ async def manager_update_promoter(promoter_id: str, data: PromoterQuickUpdate, c
         update['weeklyOffDay'] = data.weeklyOffDay
     if data.mobile:
         update['mobile'] = data.mobile
+
+    # Brand change goes through approval
+    if data.brand and data.brand != promoter.get('brand', ''):
+        review_head_type = 'head'
+        brand_doc = await db.brands.find_one({'name': data.brand}, {'_id': 0})
+        if brand_doc and brand_doc.get('category') == 'Mobile':
+            review_head_type = 'head_mobile'
+        await db.promoter_requests.insert_one({
+            'id': str(uuid.uuid4()),
+            'action': 'brand_change',
+            'storeId': current_user.storeId,
+            'storeName': current_user.storeName or '',
+            'promoterId': promoter_id,
+            'name': promoter.get('name', ''),
+            'brand': data.brand,
+            'oldBrand': promoter.get('brand', ''),
+            'category': brand_doc.get('category', 'Retail') if brand_doc else promoter.get('category', 'Retail'),
+            'reviewHeadType': review_head_type,
+            'requestedBy': current_user.email,
+            'requestedAt': datetime.now(timezone.utc).isoformat(),
+            'status': 'pending',
+            'reason': f'Brand change: {promoter.get("brand", "")} → {data.brand}',
+        })
+
     if update:
         await db.promoters.update_one({'id': promoter_id}, {'$set': update})
     return await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
@@ -1123,6 +1148,15 @@ async def review_promoter_request(request_id: str, action: str, current_user: Us
             'approvedBy': current_user.email,
             'createdAt': datetime.now(timezone.utc).isoformat(),
         })
+
+    # If approved brand change, update the promoter's brand
+    if action == 'approve' and req.get('action') == 'brand_change' and req.get('promoterId'):
+        new_brand = req.get('brand', '')
+        new_cat = req.get('category', '')
+        update_fields = {'brand': new_brand}
+        if new_cat:
+            update_fields['category'] = new_cat
+        await db.promoters.update_one({'id': req['promoterId']}, {'$set': update_fields})
 
     return {'success': True, 'message': f'Request {action}d'}
 
@@ -1568,6 +1602,11 @@ async def incharge_review_request(request_id: str, action: str, current_user: Us
         }
         await db.promoters.insert_one(new_p)
         await _log_promoter_event('added', new_p, current_user.email)
+    if action == 'approve' and req.get('action') == 'brand_change' and req.get('promoterId'):
+        update_fields = {'brand': req.get('brand', '')}
+        if req.get('category'):
+            update_fields['category'] = req['category']
+        await db.promoters.update_one({'id': req['promoterId']}, {'$set': update_fields})
     return {'success': True}
 
 
