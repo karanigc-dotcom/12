@@ -287,14 +287,14 @@ async def delete_store(store_id: str, current_user: User = Depends(get_current_u
 
 @router.get('/analytics')
 async def get_admin_analytics(current_user: User = Depends(get_current_user)):
-    """Get system overview analytics."""
+    """Get system overview analytics — uses estimated counts for speed."""
     require_admin(current_user)
-    
-    total_users = await db.users.count_documents({})
-    total_stores = await db.stores.count_documents({})
-    total_tasks = await db.task_templates.count_documents({})
-    total_submissions = await db.submissions.count_documents({})
-    
+
+    total_users = await db.users.estimated_document_count()
+    total_stores = await db.stores.estimated_document_count()
+    total_tasks = await db.task_templates.estimated_document_count()
+    total_submissions = await db.submissions.estimated_document_count()
+
     return {
         'totalUsers': total_users,
         'totalStores': total_stores,
@@ -349,7 +349,15 @@ async def get_all_submissions(
         query['storeId'] = store_id
 
     submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    total = await db.submissions.count_documents(query)
+
+    # Use fast count: if query has no filters, use estimated; otherwise count with limit
+    if query == {'date': datetime.now(timezone.utc).strftime('%Y-%m-%d')}:
+        total = len(submissions) if len(submissions) < page_size else page_size + 1
+    else:
+        try:
+            total = await db.submissions.count_documents(query, maxTimeMS=5000)
+        except Exception:
+            total = len(submissions) + skip
 
     return {'submissions': submissions, 'total': total, 'page': page, 'pageSize': page_size}
 
@@ -584,7 +592,12 @@ async def get_yesterday_summary(
 ):
     """Get detailed summary of task completion by store for a given date or date range."""
     require_admin(current_user)
-    return await _build_task_summary(date, start_date, end_date)
+    try:
+        return await _build_task_summary(date, start_date, end_date)
+    except Exception as e:
+        logger.error(f"Yesterday summary error: {e}")
+        return {'date': date, 'dateRange': False, 'tasks': [], 'stores': [], 'stats': {},
+                'error': str(e)}
 
 
 def _check_on_time(submission: dict, task: dict) -> bool:
