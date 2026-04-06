@@ -17,10 +17,14 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(sessionStorage.getItem('token'));
+  const [token, setToken] = useState(() => {
+    // Check sessionStorage first, fallback to localStorage for migration
+    return sessionStorage.getItem('token') || localStorage.getItem('token');
+  });
 
   const logout = useCallback(() => {
     sessionStorage.removeItem('token');
+    localStorage.removeItem('token');
     setToken(null);
     setUser(null);
     delete axios.defaults.headers.common['Authorization'];
@@ -62,6 +66,7 @@ export const AuthProvider = ({ children }) => {
     const response = await axios.post(`${API}/auth/login`, { email, password });
     const data = response.data;
     sessionStorage.setItem('token', data.token);
+    localStorage.setItem('token', data.token);
     setToken(data.token);
     setUser(data.user);
     axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`;
