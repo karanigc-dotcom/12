@@ -315,12 +315,12 @@ const SubmissionGrid = ({ submissions, onSelect }) => {
           {sub.images?.length > 0 ? (
             <CardContent>
               <div className="grid grid-cols-3 gap-2">
-                {sub.images.slice(0, 3).map((img, idx) => (
+                {(sub.images || []).slice(0, 3).map((img, idx) => (
                   <div key={idx} className="image-preview aspect-square"><img src={img} alt={`Photo ${idx + 1}`} /></div>
                 ))}
               </div>
               <div className="flex items-center justify-center mt-2 text-xs text-muted-foreground">
-                <ImageIcon className="w-3 h-3 mr-1" />{sub.images.length} photo{sub.images.length !== 1 ? 's' : ''}
+                <ImageIcon className="w-3 h-3 mr-1" />{(sub.images || []).length} photo{(sub.images || []).length !== 1 ? 's' : ''}
               </div>
             </CardContent>
           ) : (

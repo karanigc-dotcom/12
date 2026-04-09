@@ -312,10 +312,10 @@ const HeadDashboard = () => {
                     {format(new Date(submission.submittedAt), 'MMM d, yyyy - h:mm a')}
                   </CardDescription>
                 </CardHeader>
-                {submission.images.length > 0 && (
+                {submission.images && submission.images.length > 0 && (
                   <CardContent>
                     <div className="grid grid-cols-3 gap-2">
-                      {submission.images.slice(0, 3).map((img, idx) => (
+                      {(submission.images || []).slice(0, 3).map((img, idx) => (
                         <div key={idx} className="image-preview aspect-square">
                           <img src={img} alt={`Submission ${idx + 1}`} />
                         </div>
