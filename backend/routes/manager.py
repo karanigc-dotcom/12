@@ -35,31 +35,32 @@ def require_manager(current_user: User):
 
 @router.get('/tasks', )
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
-    """Get tasks for this manager type based on reviewerHeadType mapping."""
+    """Get tasks assigned to this manager type."""
     require_manager(current_user)
 
-    # Determine which head types this manager handles
-    head_types = MANAGER_ROLE_TO_HEAD_TYPES.get(current_user.role, ['head'])
+    # Direct match by assignedManagerType
+    query = {'$or': [
+        {'assignedManagerType': current_user.role},
+        {'assignedManagerType': {'$exists': False}},  # legacy tasks → default to regular manager
+    ]}
 
-    # Check if the store has the specialized manager assigned
-    # If not, regular manager gets those tasks too (fallback)
+    # Fallback: regular manager also gets tasks for missing specialized managers
     if current_user.role == 'manager' and current_user.storeId:
         store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
         if store:
+            extra_types = []
             if not store.get('storeManagerMobileId'):
-                head_types.append('head_mobile')
+                extra_types.append('manager_mobile')
             if not store.get('storeAccountsId'):
-                head_types.append('head_accounts')
+                extra_types.append('manager_accounts')
+            if extra_types:
+                query = {'$or': [
+                    {'assignedManagerType': current_user.role},
+                    {'assignedManagerType': {'$in': extra_types}},
+                    {'assignedManagerType': {'$exists': False}},
+                ]}
 
-    query = {'reviewerHeadType': {'$in': head_types}}
-    tasks = await db.task_templates.find(query, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
-
-    # Also include legacy tasks (no reviewerHeadType) for regular manager
-    if current_user.role == 'manager':
-        legacy = await db.task_templates.find({'reviewerHeadType': {'$exists': False}}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
-        seen = {t['id'] for t in tasks}
-        tasks.extend([t for t in legacy if t['id'] not in seen])
-
+    tasks = await db.task_templates.find(query, {'_id': 0}).to_list(500)
     return tasks
 
 
@@ -210,18 +211,26 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
-    # Get tasks relevant to this manager type (same logic as /tasks)
-    head_types = list(MANAGER_ROLE_TO_HEAD_TYPES.get(current_user.role, ['head']))
+    # Same filtering as /tasks endpoint
+    task_query = {'$or': [
+        {'assignedManagerType': current_user.role},
+        {'assignedManagerType': {'$exists': False}},
+    ]}
     if current_user.role == 'manager' and current_user.storeId:
         store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
         if store:
+            extra = []
             if not store.get('storeManagerMobileId'):
-                head_types.append('head_mobile')
+                extra.append('manager_mobile')
             if not store.get('storeAccountsId'):
-                head_types.append('head_accounts')
-
-    task_query = {'$or': [{'reviewerHeadType': {'$in': head_types}}, {'reviewerHeadType': {'$exists': False}}]} if current_user.role == 'manager' else {'reviewerHeadType': {'$in': head_types}}
-    tasks = await db.task_templates.find(task_query, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+                extra.append('manager_accounts')
+            if extra:
+                task_query = {'$or': [
+                    {'assignedManagerType': current_user.role},
+                    {'assignedManagerType': {'$in': extra}},
+                    {'assignedManagerType': {'$exists': False}},
+                ]}
+    tasks = await db.task_templates.find(task_query, {'_id': 0}).to_list(500)
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id, 'date': today},
         {'_id': 0}

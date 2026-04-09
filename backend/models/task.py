@@ -32,6 +32,7 @@ class TaskTemplate(BaseModel):
     maxImages: int = 3
     requiresText: bool = False
     textPrompt: Optional[str] = None
+    assignedManagerType: str = 'manager'  # manager | manager_mobile | manager_accounts
     reviewerHeadType: str = 'head'  # head | head_mobile | head_marketing | head_accounts
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None
@@ -47,6 +48,7 @@ class TaskTemplateCreate(BaseModel):
     maxImages: int = 3
     requiresText: bool = False
     textPrompt: Optional[str] = None
+    assignedManagerType: str = 'manager'
     reviewerHeadType: str = 'head'
     hasDeadline: bool = False
     deadlineTime: Optional[str] = None

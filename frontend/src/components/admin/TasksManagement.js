@@ -27,6 +27,7 @@ const TasksManagement = () => {
     requiresText: false,
     textPrompt: '',
     reviewerHeadType: 'head',
+    assignedManagerType: 'manager',
     hasDeadline: false,
     deadlineTime: '',
     hasStartTime: false,
@@ -73,6 +74,7 @@ const TasksManagement = () => {
       requiresText: task.requiresText || false,
       textPrompt: task.textPrompt || '',
       reviewerHeadType: task.reviewerHeadType || 'head',
+      assignedManagerType: task.assignedManagerType || 'manager',
       hasDeadline: task.hasDeadline,
       deadlineTime: task.deadlineTime || '',
       hasStartTime: task.hasStartTime || false,
@@ -102,6 +104,7 @@ const TasksManagement = () => {
       requiresText: false,
       textPrompt: '',
       reviewerHeadType: 'head',
+    assignedManagerType: 'manager',
       hasDeadline: false,
       deadlineTime: '',
       hasStartTime: false,
@@ -195,7 +198,20 @@ const TasksManagement = () => {
                 </div>
               )}
               <div>
-                <Label>Reviewed By</Label>
+                <Label>Assigned To (Manager)</Label>
+                <Select value={formData.assignedManagerType} onValueChange={(v) => setFormData({ ...formData, assignedManagerType: v })}>
+                  <SelectTrigger className="mt-1" data-testid="task-manager-type-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="manager">Store Manager</SelectItem>
+                    <SelectItem value="manager_mobile">SM Mobile</SelectItem>
+                    <SelectItem value="manager_accounts">SM Accounts</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Reviewed By (Head)</Label>
                 <Select value={formData.reviewerHeadType} onValueChange={(v) => setFormData({ ...formData, reviewerHeadType: v })}>
                   <SelectTrigger className="mt-1" data-testid="task-reviewer-select">
                     <SelectValue />
@@ -294,6 +310,7 @@ const TasksManagement = () => {
                 {task.requiresText && (
                   <p>• Text input: {task.textPrompt ? task.textPrompt.substring(0, 50) + (task.textPrompt.length > 50 ? '...' : '') : 'Yes'}</p>
                 )}
+                <p>• Assigned: {{ manager: 'Store Manager', manager_mobile: 'SM Mobile', manager_accounts: 'SM Accounts' }[task.assignedManagerType] || 'Store Manager'}</p>
                 <p>• Reviewer: {{ head: 'Retail Head', head_mobile: 'RH Mobile', head_marketing: 'Marketing Head', head_accounts: 'Accounts Head' }[task.reviewerHeadType] || 'Retail Head'}</p>
                 {task.hasStartTime && task.startTime && (
                   <p>• Starts at: {task.startTime}</p>
