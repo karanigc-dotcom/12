@@ -66,8 +66,8 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
 
       setResults(response.data);
       
-      if (response.data.success.length > 0) {
-        toast.success(`${response.data.success.length} users created successfully`);
+      if (response.data.created > 0) {
+        toast.success(`${response.data.created} created, ${response.data.skipped || 0} skipped`);
         onUploadComplete?.();
       }
       

@@ -23,85 +23,102 @@ def require_admin(current_user: User):
 
 @router.post('/bulk-upload-users')
 async def bulk_upload_users(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
-    """Bulk upload users from Excel file."""
+    """Bulk upload users — supports all 11 roles. Header-aware."""
     require_admin(current_user)
-    
+
+    VALID_ROLES = {'admin', 'power_user', 'head', 'head_mobile', 'head_marketing', 'head_accounts',
+                   'manager', 'manager_mobile', 'manager_accounts', 'promoter_incharge', 'promoter'}
+    MANAGER_ROLES = {'manager', 'manager_mobile', 'manager_accounts'}
+
     if not file.filename.endswith(('.xlsx', '.xls')):
         raise HTTPException(status_code=400, detail='Only Excel files are supported')
-    
+
     try:
         contents = await file.read()
-        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        wb = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
         ws = wb.active
-        
-        results = {
-            'success': [],
-            'errors': [],
-            'total': 0
-        }
-        
-        # Expected columns: Email, Password, Role, StoreId, StoreName
-        # headers = [cell.value for cell in ws[1]]  # Available for validation if needed
-        
+        results = {'created': 0, 'skipped': 0, 'errors': [], 'total': 0}
+
+        # Header-aware column mapping
+        headers = [str(c.value or '').strip().lower() for c in ws[1]]
+        col_map = {}
+        for i, h in enumerate(headers):
+            if 'login' in h or 'email' in h:
+                col_map['email'] = i
+            elif 'password' in h or 'pwd' in h:
+                col_map['password'] = i
+            elif 'role' in h:
+                col_map['role'] = i
+            elif 'store' in h and ('id' in h or 'code' in h):
+                col_map['storeId'] = i
+
+        def get(row, key, default=''):
+            idx = col_map.get(key)
+            if idx is not None and idx < len(row) and row[idx] is not None:
+                val = str(row[idx]).strip()
+                if val in ('None', 'nan', '#REF!', '#N/A'):
+                    return default
+                return val
+            return default
+
+        # Pre-load existing emails for fast dupe check
+        existing_emails = {u['email'] for u in await db.users.find({}, {'_id': 0, 'email': 1}).to_list(10000)}
+        store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
+
+        from pymongo import InsertOne
+        user_ops = []
+
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
-            
             results['total'] += 1
-            
             try:
-                email = str(row[0]).strip() if row[0] else None
-                password = str(row[1]).strip() if row[1] else None
-                role = str(row[2]).strip().lower() if row[2] else 'manager'
-                store_id = str(row[3]).strip() if row[3] and len(row) > 3 else None
-                store_name = str(row[4]).strip() if row[4] and len(row) > 4 else None
-                
+                email = get(row, 'email')
+                password = get(row, 'password')
+                role = get(row, 'role', 'manager').lower()
+                store_id = get(row, 'storeId')
+
                 if not email or not password:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'email': email or 'N/A',
-                        'error': 'Email and password are required'
-                    })
+                    results['errors'].append({'row': row_idx, 'email': email or 'N/A', 'error': 'Login ID and Password required'})
                     continue
-                
-                existing = await db.users.find_one({'email': email})
-                if existing:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'email': email,
-                        'error': 'User already exists'
-                    })
+
+                if role not in VALID_ROLES:
+                    results['errors'].append({'row': row_idx, 'email': email, 'error': f'Invalid role: {role}. Valid: {", ".join(sorted(VALID_ROLES))}'})
                     continue
-                
-                user_dict = {
+
+                if role in MANAGER_ROLES and not store_id:
+                    results['errors'].append({'row': row_idx, 'email': email, 'error': f'{role} requires StoreId'})
+                    continue
+
+                if email in existing_emails:
+                    results['skipped'] += 1
+                    continue
+
+                user_doc = {
+                    'id': str(uuid.uuid4()),
                     'email': email,
                     'password': hash_password(password),
                     'role': role,
-                    'storeId': store_id,
-                    'storeName': store_name,
+                    'storeId': store_id if role in MANAGER_ROLES else None,
+                    'storeName': store_names.get(store_id, '') if store_id else None,
                     'assignedStores': [],
-                    'id': str(uuid.uuid4()),
-                    'createdAt': datetime.now(timezone.utc).isoformat()
+                    'assignedRetailHeads': [],
+                    'createdAt': datetime.now(timezone.utc).isoformat(),
                 }
-                
-                await db.users.insert_one(user_dict)
-                results['success'].append({
-                    'row': row_idx,
-                    'email': email,
-                    'role': role
-                })
-                
+                user_ops.append(InsertOne(user_doc))
+                existing_emails.add(email)
+                results['created'] += 1
+
             except Exception as e:
-                results['errors'].append({
-                    'row': row_idx,
-                    'email': str(row[0]) if row[0] else 'N/A',
-                    'error': str(e)
-                })
-        
+                results['errors'].append({'row': row_idx, 'email': get(row, 'email', 'N/A'), 'error': str(e)})
+
+        if user_ops:
+            await db.users.bulk_write(user_ops, ordered=False)
+
         return results
-        
+
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+        raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
 
 
 @router.post('/bulk-upload-stores')
@@ -400,11 +417,23 @@ async def download_template(template_type: str, current_user: User = Depends(get
     
     if template_type == 'users':
         ws.title = 'Users Template'
-        headers = ['Email', 'Password', 'Role', 'StoreId', 'StoreName']
+        headers = ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Notes']
         ws.append(headers)
-        ws.append(['manager1@store.com', 'password123', 'manager', 'STR001', 'Downtown Store'])
-        ws.append(['manager2@store.com', 'password123', 'manager', 'STR002', 'Uptown Store'])
-        ws.append(['head1@store.com', 'password123', 'head', '', ''])
+        ws.append(['admin2@vp.com', 'pass123', 'admin', '', 'Admin — full access'])
+        ws.append(['power1@vp.com', 'pass123', 'power_user', '', 'Power User — read-only admin view'])
+        ws.append(['head1@vp.com', 'pass123', 'head', '', 'Retail Head — stores assigned separately'])
+        ws.append(['headmobile1@vp.com', 'pass123', 'head_mobile', '', 'Retail Head Mobile'])
+        ws.append(['headmktg1@vp.com', 'pass123', 'head_marketing', '', 'Marketing Head'])
+        ws.append(['headacc1@vp.com', 'pass123', 'head_accounts', '', 'Accounts Head'])
+        ws.append(['mgr1@vp.com', 'pass123', 'manager', 'STR001', 'Store Manager — needs StoreId'])
+        ws.append(['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', 'SM Mobile — needs StoreId'])
+        ws.append(['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', 'SM Accounts — needs StoreId'])
+        ws.append(['incharge1@vp.com', 'pass123', 'promoter_incharge', '', 'Promoter Incharge'])
+        nf = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
+        nr = ws.max_row + 2
+        ws.cell(row=nr, column=1, value='VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.')
+        ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=5)
+        ws.cell(row=nr, column=1).fill = nf
         
     elif template_type == 'stores':
         ws.title = 'Stores Template'
