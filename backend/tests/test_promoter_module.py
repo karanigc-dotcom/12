@@ -38,13 +38,13 @@ class TestPromoterModule:
     
     @pytest.fixture(scope="class")
     def admin_token(self):
-        token = get_token("admin@retailflow.com", "admin123")
+        token = get_token("admin@retailflow.com", os.environ.get("TEST_ADMIN_PASSWORD", "admin123"))
         assert token, "Admin login failed"
         return token
     
     @pytest.fixture(scope="class")
     def manager_token(self):
-        token = get_token("manager@retailflow.com", "manager123")
+        token = get_token("manager@retailflow.com", os.environ.get("TEST_MANAGER_PASSWORD", "manager123"))
         assert token, "Manager login failed"
         return token
     
@@ -412,7 +412,7 @@ class TestColumnMappingBugFix:
     
     @pytest.fixture(scope="class")
     def admin_token(self):
-        token = get_token("admin@retailflow.com", "admin123")
+        token = get_token("admin@retailflow.com", os.environ.get("TEST_ADMIN_PASSWORD", "admin123"))
         assert token, "Admin login failed"
         return token
     

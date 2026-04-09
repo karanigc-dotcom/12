@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
@@ -32,13 +32,13 @@ const InchargePromoterMaster = () => {
   useEffect(() => { fetch(); }, [page, search, storeFilter]);
 
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (e) {}
+    try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (e) { console.error('Fetch error:', e); }
   };
   const fetch = async () => {
     const p = new URLSearchParams({ page, page_size: 50 });
     if (search) p.append('search', search);
     if (storeFilter !== 'all') p.append('store_id', storeFilter);
-    try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (e) {}
+    try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (e) { console.error('Fetch error:', e); }
   };
   const handleSetCred = async () => {
     if (!credEmail) { toast.error('Login ID required'); return; }
@@ -116,7 +116,7 @@ const PendingCredentials = () => {
 
   useEffect(() => { fetch(); }, []);
   const fetch = async () => {
-    try { const r = await axios.get(`${API}/incharge/pending-credentials`); setData(r.data); } catch (e) {}
+    try { const r = await axios.get(`${API}/incharge/pending-credentials`); setData(r.data); } catch (e) { console.error('Fetch error:', e); }
   };
   const handleSet = async (p) => {
     if (!loginId) { toast.error('Enter login ID'); return; }
@@ -169,7 +169,7 @@ const InchargeRequests = () => {
 
   useEffect(() => { fetch(); }, []);
   const fetch = async () => {
-    try { const r = await axios.get(`${API}/incharge/promoter-requests`); setRequests(r.data); } catch (e) {}
+    try { const r = await axios.get(`${API}/incharge/promoter-requests`); setRequests(r.data); } catch (e) { console.error('Fetch error:', e); }
   };
   const handleReview = async (id, action) => {
     setProcessing(id);

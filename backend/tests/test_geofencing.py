@@ -14,9 +14,9 @@ BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 
 # Test credentials
 ADMIN_EMAIL = "admin@retailflow.com"
-ADMIN_PASSWORD = "admin123"
+ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "admin123")
 MANAGER_EMAIL = "manager@retailflow.com"
-MANAGER_PASSWORD = "manager123"
+MANAGER_PASSWORD = os.environ.get("TEST_MANAGER_PASSWORD", "manager123")
 
 # Store STR001 coordinates (Lucknow, India)
 STORE_LAT = 26.8467

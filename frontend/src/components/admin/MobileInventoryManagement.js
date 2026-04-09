@@ -398,7 +398,7 @@ const MobileInventoryManagement = () => {
                             {task.assignedMobiles.map((mobile, idx) => {
                               const submission = task.submittedImages?.find(s => s.mobileId === mobile.id);
                               return (
-                                <div key={idx} className="text-xs flex items-center gap-2">
+                                <div key={mobile?.id || idx} className="text-xs flex items-center gap-2">
                                   <span className="font-medium">{mobile.modelName}</span>
                                   <span className="text-muted-foreground">SN: {mobile.serialNumber}</span>
                                   {submission && getVerificationBadge(submission.verification)}

@@ -15,9 +15,9 @@ class TestMobileAuditAnalytics:
     def setup(self):
         """Setup test fixtures"""
         self.admin_email = "admin@retailflow.com"
-        self.admin_password = "admin123"
+        self.admin_password = os.environ.get("TEST_ADMIN_PASSWORD", "admin123")
         self.head_email = "head@retailflow.com"
-        self.head_password = "head123"
+        self.head_password = os.environ.get("TEST_HEAD_PASSWORD", "head123")
         self.session = requests.Session()
         self.session.headers.update({"Content-Type": "application/json"})
     

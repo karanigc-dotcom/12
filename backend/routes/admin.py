@@ -646,100 +646,91 @@ def _audit_verified_count(audit: dict) -> int:
 
 
 async def _build_task_summary(date: str = None, start_date: str = None, end_date: str = None) -> dict:
-
     is_range = bool(start_date and end_date)
-
     if is_range:
-        query_start = start_date
-        query_end = end_date
+        query_start, query_end = start_date, end_date
     else:
         target_date = date or (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
-        query_start = target_date
-        query_end = target_date
+        query_start = query_end = target_date
 
-    # Count days in range
     start_dt = datetime.strptime(query_start, '%Y-%m-%d')
     end_dt = datetime.strptime(query_end, '%Y-%m-%d')
     total_days = (end_dt - start_dt).days + 1
-    # Generate list of all dates in range
     date_list = [(start_dt + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(total_days)]
 
-    # Get all stores and tasks
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-
-    # Fetch submissions and audits for the date range (EXCLUDE images for speed)
     date_query = {'date': query_start} if not is_range else {'date': {'$gte': query_start, '$lte': query_end}}
     submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(10000)
     mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0, 'storefrontPhoto': 0}).to_list(2000)
 
-    # ─── Single-date mode (same format as before) ───
     if not is_range:
-        store_summaries = []
-        for store in stores:
-            sid = store.get('storeId')
-            store_subs = [s for s in submissions if s.get('storeId') == sid]
-            store_audit = next((a for a in mobile_audits if a.get('storeId') == sid), None)
+        return _build_single_day_summary(query_start, stores, tasks, submissions, mobile_audits)
+    return _build_range_summary(query_start, query_end, total_days, date_list, stores, tasks, submissions, mobile_audits)
 
-            task_statuses = []
-            for task in tasks:
-                sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id')), None)
-                on_time = _check_on_time(sub, task) if sub else False
-                green = _is_green(sub, task)
-                task_statuses.append({
-                    'taskId': task.get('id'),
-                    'taskTitle': task.get('title', ''),
-                    'hasDeadline': task.get('hasDeadline', False),
-                    'deadlineTime': task.get('deadlineTime'),
-                    'submitted': sub is not None,
-                    'approved': sub.get('status') == 'approved' if sub else False,
-                    'onTime': on_time,
-                    'isGreen': green,
-                    'submittedAt': sub.get('submittedAt', '') if sub else '',
-                    'status': sub.get('status', 'pending') if sub else '',
-                })
 
-            vc = _audit_verified_count(store_audit)
-            mobile_audit_status = {
-                'hasAudit': store_audit is not None,
-                'totalRequired': 3,
-                'verified': vc,
-                'totalSubmitted': len(store_audit.get('submittedImages', [])) if store_audit else 0,
-                'manuallyApproved': 0,
-                'isGreen': vc >= 3,
-            }
+def _build_store_task_status(store_subs: list, task: dict) -> dict:
+    """Build status for a single store-task cell."""
+    sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id')), None)
+    on_time = _check_on_time(sub, task) if sub else False
+    return {
+        'taskId': task.get('id'), 'taskTitle': task.get('title', ''),
+        'hasDeadline': task.get('hasDeadline', False), 'deadlineTime': task.get('deadlineTime'),
+        'submitted': sub is not None,
+        'approved': sub.get('status') == 'approved' if sub else False,
+        'onTime': on_time, 'isGreen': _is_green(sub, task),
+        'submittedAt': sub.get('submittedAt', '') if sub else '',
+        'status': sub.get('status', 'pending') if sub else '',
+    }
 
-            store_summaries.append({
-                'storeId': sid,
-                'storeName': store.get('name', 'Unknown'),
-                'retailHeadId': store.get('retailHeadId', ''),
-                'retailHeadName': store.get('retailHeadName', 'Unknown'),
-                'retailHeadEmail': store.get('retailHeadEmail', ''),
-                'tasks': task_statuses,
-                'mobileAudit': mobile_audit_status,
-            })
 
-        total_green = sum(sum(1 for t in s['tasks'] if t['isGreen']) for s in store_summaries)
-        total_possible = len(stores) * len(tasks)
-        audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
+def _build_audit_status(store_audit: dict) -> dict:
+    """Build mobile audit status for a store."""
+    vc = _audit_verified_count(store_audit)
+    return {
+        'hasAudit': store_audit is not None, 'totalRequired': 3, 'verified': vc,
+        'totalSubmitted': len(store_audit.get('submittedImages', [])) if store_audit else 0,
+        'manuallyApproved': 0, 'isGreen': vc >= 3,
+    }
 
-        return {
-            'date': query_start,
-            'dateRange': False,
-            'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
-            'stores': store_summaries,
-            'stats': {
-                'totalStores': len(stores),
-                'totalTasks': len(tasks),
-                'completedTasks': total_green,
-                'totalPossible': total_possible,
-                'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
-                'mobileAuditCompleted': audit_green,
-                'mobileAuditRate': round((audit_green / len(stores) * 100) if stores else 0, 1),
-            },
-        }
 
-    # ─── Date-range mode (aggregated across days) ───
+def _format_stats(stores: list, tasks: list, store_summaries: list) -> dict:
+    """Calculate completion stats."""
+    total_green = sum(sum(1 for t in s['tasks'] if t['isGreen']) for s in store_summaries)
+    total_possible = len(stores) * len(tasks)
+    audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
+    return {
+        'totalStores': len(stores), 'totalTasks': len(tasks),
+        'completedTasks': total_green, 'totalPossible': total_possible,
+        'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
+        'mobileAuditCompleted': audit_green,
+        'mobileAuditRate': round((audit_green / len(stores) * 100) if stores else 0, 1),
+    }
+
+
+def _build_single_day_summary(query_date, stores, tasks, submissions, mobile_audits) -> dict:
+    store_summaries = []
+    for store in stores:
+        sid = store.get('storeId')
+        store_subs = [s for s in submissions if s.get('storeId') == sid]
+        store_audit = next((a for a in mobile_audits if a.get('storeId') == sid), None)
+        store_summaries.append({
+            'storeId': sid, 'storeName': store.get('name', 'Unknown'),
+            'retailHeadId': store.get('retailHeadId', ''),
+            'retailHeadName': store.get('retailHeadName', 'Unknown'),
+            'retailHeadEmail': store.get('retailHeadEmail', ''),
+            'tasks': [_build_store_task_status(store_subs, task) for task in tasks],
+            'mobileAudit': _build_audit_status(store_audit),
+        })
+    return {
+        'date': query_date, 'dateRange': False,
+        'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
+        'stores': store_summaries,
+        'stats': _format_stats(stores, tasks, store_summaries),
+    }
+
+
+def _build_range_summary(query_start, query_end, total_days, date_list, stores, tasks, submissions, mobile_audits) -> dict:
     store_summaries = []
     for store in stores:
         sid = store.get('storeId')
