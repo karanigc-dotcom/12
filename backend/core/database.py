@@ -49,6 +49,40 @@ async def create_indexes() -> None:
         if bad_mobile.modified_count > 0:
             logger.info(f"Cleaned {bad_mobile.modified_count} corrupted mobile fields")
 
+        # One-time migration: normalize submission date field from Date objects to strings
+        # Find submissions where 'date' is NOT a string (it's a Date object)
+        try:
+            cursor = db.submissions.find({'date': {'$type': 'date'}}, {'_id': 1, 'date': 1}).limit(50000)
+            batch_ops = []
+            async for doc in cursor:
+                date_val = doc['date']
+                if hasattr(date_val, 'strftime'):
+                    date_str = date_val.strftime('%Y-%m-%d')
+                else:
+                    date_str = str(date_val)[:10]
+                from pymongo import UpdateOne
+                batch_ops.append(UpdateOne({'_id': doc['_id']}, {'$set': {'date': date_str}}))
+            if batch_ops:
+                result = await db.submissions.bulk_write(batch_ops, ordered=False)
+                logger.info(f"Migrated {result.modified_count} submission dates from Date to string")
+        except Exception as e:
+            logger.warning(f"Date migration skipped: {e}")
+
+        # Same for mobile_audit_tasks
+        try:
+            cursor = db.mobile_audit_tasks.find({'date': {'$type': 'date'}}, {'_id': 1, 'date': 1}).limit(50000)
+            batch_ops = []
+            async for doc in cursor:
+                date_val = doc['date']
+                date_str = date_val.strftime('%Y-%m-%d') if hasattr(date_val, 'strftime') else str(date_val)[:10]
+                from pymongo import UpdateOne
+                batch_ops.append(UpdateOne({'_id': doc['_id']}, {'$set': {'date': date_str}}))
+            if batch_ops:
+                result = await db.mobile_audit_tasks.bulk_write(batch_ops, ordered=False)
+                logger.info(f"Migrated {result.modified_count} audit dates from Date to string")
+        except Exception as e:
+            logger.warning(f"Audit date migration skipped: {e}")
+
         # Drop potentially conflicting old unique index
         try:
             await db.promoter_monthly_incentives.drop_index("promoterId_1_month_-1")
