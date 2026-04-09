@@ -925,14 +925,24 @@ async def promoter_mark_attendance(data: PromoterSelfAttendance, current_user: U
 
 @router.get('/manager/store-promoters')
 async def get_manager_store_promoters(current_user: User = Depends(get_current_user)):
-    """Store manager sees promoters at their store with today's attendance."""
+    """Store manager sees promoters at their store filtered by manager type."""
     _require_manager(current_user)
+
+    # manager_accounts should not see promoters
+    if current_user.role == 'manager_accounts':
+        return {'promoters': [], 'date': '', 'pendingRequests': [], 'attendanceConfirmed': False, 'confirmedAt': None}
+
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
-    promoters = await db.promoters.find(
-        {'storeId': current_user.storeId, 'status': 'Active'}, {'_id': 0}
-    ).sort('name', 1).to_list(200)
+    # Filter by category based on manager type
+    p_query = {'storeId': current_user.storeId, 'status': 'Active'}
+    if current_user.role == 'manager_mobile':
+        p_query['category'] = 'Mobile'
+    elif current_user.role == 'manager':
+        p_query['category'] = {'$in': ['Retail', 'Finance']}
+
+    promoters = await db.promoters.find(p_query, {'_id': 0}).sort('name', 1).to_list(5000)
 
     attendance = await db.promoter_attendance.find(
         {'storeId': current_user.storeId, 'date': today}, {'_id': 0}
