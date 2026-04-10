@@ -12,6 +12,7 @@ from core.security import User, get_current_user
 from models.submission import DailySubmission, ReviewSubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from routes.utils import build_date_filter, normalize_date_value
 
 logger = logging.getLogger(__name__)
 
@@ -175,10 +176,11 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         {'_id': 0}
     ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
 
-    # Filter submissions to only those for this head's tasks
+    # Filter submissions to only those for this head's tasks — supports both string and Date type dates
+    date_filter = build_date_filter(start_date, end_date)
     sub_query = {
         'storeId': {'$in': current_user.assignedStores or []},
-        'date': {'$gte': start_date, '$lte': end_date}
+        **date_filter,
     }
     if task_ids:
         sub_query['taskTemplateId'] = {'$in': task_ids}
@@ -189,15 +191,24 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         sub_query,
         {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'taskTemplateId': 1, 'rating': 1, 'submittedAt': 1, 'storeManagerId': 1}
     ).to_list(5000)
+
+    # Normalize date fields for in-memory comparison
+    for s in submissions:
+        s['date'] = normalize_date_value(s.get('date'))
     
-    # Mobile Audit Analytics
+    # Mobile Audit Analytics — supports both date types
+    audit_date_filter = build_date_filter(start_date, end_date)
     monthly_audit_tasks = await db.mobile_audit_tasks.find(
         {
             'storeId': {'$in': current_user.assignedStores or []},
-            'date': {'$gte': start_date, '$lte': end_date}
+            **audit_date_filter,
         },
         {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'submittedImages.verificationStatus': 1}
     ).to_list(5000)
+
+    # Normalize audit date fields  
+    for t in monthly_audit_tasks:
+        t['date'] = normalize_date_value(t.get('date'))
     
     weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
     
@@ -330,9 +341,10 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     
     task_ids = await get_head_task_ids(current_user.role)
+    date_filter = build_date_filter(start_date, end_date)
     export_query = {
         'storeId': {'$in': current_user.assignedStores or []},
-        'date': {'$gte': start_date, '$lte': end_date}
+        **date_filter,
     }
     if task_ids:
         export_query['taskTemplateId'] = {'$in': task_ids}

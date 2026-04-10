@@ -20,6 +20,7 @@ from models.submission import DailySubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from routes.excel_helpers import create_styled_workbook, apply_status_style, set_column_widths, workbook_to_response
+from routes.utils import build_date_filter, normalize_date_expr
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -321,19 +322,10 @@ async def get_all_submissions(
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
 
-    query = {}
-    if date_from or date_to:
-        date_q = {}
-        if date_from:
-            date_q['$gte'] = date_from
-        if date_to:
-            date_q['$lte'] = date_to
-        query['date'] = date_q
-    else:
-        query['date'] = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-
+    # Build non-date part of query
+    extra = {}
     if status and status != 'all':
-        query['status'] = status
+        extra['status'] = status
 
     # Retail head filter: find all stores for that head, then filter submissions
     if retail_head_id and retail_head_id != 'all':
@@ -342,17 +334,28 @@ async def get_all_submissions(
         ).to_list(MAX_PAGE_SIZE)
         head_store_ids = [s['storeId'] for s in head_stores]
         if store_id and store_id != 'all':
-            # Both filters: intersect
-            query['storeId'] = store_id if store_id in head_store_ids else '__none__'
+            extra['storeId'] = store_id if store_id in head_store_ids else '__none__'
         else:
-            query['storeId'] = {'$in': head_store_ids} if head_store_ids else '__none__'
+            extra['storeId'] = {'$in': head_store_ids} if head_store_ids else '__none__'
     elif store_id and store_id != 'all':
-        query['storeId'] = store_id
+        extra['storeId'] = store_id
+
+    # Build date filter that handles both string and BSON Date types
+    if date_from or date_to:
+        from_str = date_from or '2020-01-01'
+        to_str = date_to or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_f = build_date_filter(from_str, to_str)
+    else:
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_f = build_date_filter(today, today)
+
+    query = {'$and': [date_f, extra]} if extra else date_f
 
     submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
 
-    # Use fast count: if query has no filters, use estimated; otherwise count with limit
-    if query == {'date': datetime.now(timezone.utc).strftime('%Y-%m-%d')}:
+    # Use fast count
+    is_default_today = not date_from and not date_to and not extra
+    if is_default_today:
         total = len(submissions) if len(submissions) < page_size else page_size + 1
     else:
         try:
@@ -374,11 +377,17 @@ async def get_submission_detail(submission_id: str, current_user: User = Depends
 
 
 @router.get('/detailed-analytics')
-async def get_admin_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
+async def get_admin_detailed_analytics(
+    period: str = 'monthly',
+    start_date: str = None,
+    end_date: str = None,
+    store_id: str = None,
+    current_user: User = Depends(get_current_user),
+):
     """Get detailed analytics using MongoDB aggregation (production-optimized)."""
     require_admin(current_user)
     try:
-        return await _get_detailed_analytics()
+        return await _get_detailed_analytics(period, start_date, end_date, store_id)
     except Exception as e:
         logger.error(f"Detailed analytics error: {e}")
         return {
@@ -390,15 +399,32 @@ async def get_admin_detailed_analytics(period: str = 'monthly', current_user: Us
         }
 
 
-async def _get_detailed_analytics():
-    end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    weekly_start = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
-    date_filter = {'date': {'$gte': start_date, '$lte': end_date}}
+async def _get_detailed_analytics(period='monthly', custom_start=None, custom_end=None, store_id=None):
+    now_utc = datetime.now(timezone.utc)
+    end_date_str = now_utc.strftime('%Y-%m-%d')
+
+    # Determine date range based on period or custom dates
+    if custom_start and custom_end:
+        start_date_str = custom_start
+        end_date_str = custom_end
+    elif period == 'daily':
+        start_date_str = end_date_str
+    else:
+        start_date_str = (now_utc - timedelta(days=30)).strftime('%Y-%m-%d')
+
+    weekly_start = (now_utc - timedelta(days=7)).strftime('%Y-%m-%d')
+    date_filter = build_date_filter(start_date_str, end_date_str)
+
+    # Optional store filter
+    store_filter = {'storeId': store_id} if store_id and store_id != 'all' else {}
+
+    # Normalized date expression for grouping
+    date_norm = normalize_date_expr()
 
     # Use aggregation instead of loading all docs into memory
+    match_stage = {'$match': {**date_filter, **store_filter}}
     status_pipeline = [
-        {'$match': date_filter},
+        match_stage,
         {'$group': {'_id': '$status', 'count': {'$sum': 1}}}
     ]
     status_agg = await db.submissions.aggregate(status_pipeline).to_list(10)
@@ -407,7 +433,7 @@ async def _get_detailed_analytics():
 
     # Store-wise summary via aggregation
     store_pipeline = [
-        {'$match': date_filter},
+        match_stage,
         {'$group': {
             '_id': '$storeId',
             'total': {'$sum': 1},
@@ -434,11 +460,13 @@ async def _get_detailed_analytics():
             'approvedTasks': sa['approved'], 'rejectedTasks': sa['rejected'], 'pendingTasks': sa['pending'],
         }
 
-    # Daily chart via aggregation
+    # Daily chart via aggregation — always last 7 days for the chart
+    daily_range_start = (now_utc - timedelta(days=6)).strftime('%Y-%m-%d')
+    daily_date_filter = build_date_filter(daily_range_start, end_date_str)
     daily_pipeline = [
-        {'$match': {'date': {'$gte': (datetime.now(timezone.utc) - timedelta(days=6)).strftime('%Y-%m-%d'), '$lte': end_date}}},
+        {'$match': {**daily_date_filter, **store_filter}},
         {'$group': {
-            '_id': '$date',
+            '_id': date_norm,
             'completed': {'$sum': {'$cond': [{'$in': ['$status', ['approved', 'rejected']]}, 1, 0]}},
             'pending': {'$sum': {'$cond': [{'$eq': ['$status', 'pending']}, 1, 0]}},
             'total': {'$sum': 1},
@@ -449,15 +477,17 @@ async def _get_detailed_analytics():
 
     daily_chart_data = []
     for i in range(7):
-        d = (datetime.now(timezone.utc) - timedelta(days=6 - i)).strftime('%Y-%m-%d')
+        d = (now_utc - timedelta(days=6 - i)).strftime('%Y-%m-%d')
         dd = daily_map.get(d, {})
         daily_chart_data.append({'date': d, 'completed': dd.get('completed', 0), 'pending': dd.get('pending', 0)})
 
-    # Monthly chart via aggregation
+    # Monthly chart via aggregation — always last 30 days for the chart
+    monthly_range_start = (now_utc - timedelta(days=29)).strftime('%Y-%m-%d')
+    monthly_date_filter = build_date_filter(monthly_range_start, end_date_str)
     monthly_pipeline = [
-        {'$match': date_filter},
+        {'$match': {**monthly_date_filter, **store_filter}},
         {'$group': {
-            '_id': '$date',
+            '_id': date_norm,
             'completed': {'$sum': {'$cond': [{'$in': ['$status', ['approved', 'rejected']]}, 1, 0]}},
             'pending': {'$sum': {'$cond': [{'$eq': ['$status', 'pending']}, 1, 0]}},
             'total': {'$sum': 1},
@@ -468,14 +498,15 @@ async def _get_detailed_analytics():
 
     monthly_chart_data = []
     for i in range(30):
-        d = (datetime.now(timezone.utc) - timedelta(days=29 - i)).strftime('%Y-%m-%d')
+        d = (now_utc - timedelta(days=29 - i)).strftime('%Y-%m-%d')
         dd = monthly_map.get(d, {})
         monthly_chart_data.append({'date': d, 'completed': dd.get('completed', 0), 'pending': dd.get('pending', 0), 'total': dd.get('total', 0)})
 
     # Mobile Audit Analytics via aggregation
-    async def audit_stats(date_from):
+    async def audit_stats(date_from_str):
+        audit_date_filter = build_date_filter(date_from_str, end_date_str)
         pipeline = [
-            {'$match': {'date': {'$gte': date_from, '$lte': end_date}}},
+            {'$match': {**audit_date_filter, **store_filter}},
             {'$unwind': {'path': '$submittedImages', 'preserveNullAndEmptyArrays': False}},
             {'$group': {
                 '_id': None,
@@ -500,7 +531,7 @@ async def _get_detailed_analytics():
         'pendingSubmissions': status_map.get('pending', 0),
         'mobileAuditAnalytics': {
             'weekly': await audit_stats(weekly_start),
-            'monthly': await audit_stats(start_date),
+            'monthly': await audit_stats(start_date_str),
         }
     }
 
@@ -518,7 +549,7 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     
     submissions = await db.submissions.find(
-        {'date': {'$gte': start_date, '$lte': end_date}},
+        build_date_filter(start_date, end_date),
         {'_id': 0}
     ).sort('date', -1).to_list(5000)
     
@@ -631,9 +662,16 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
 
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    date_query = {'date': query_start} if not is_range else {'date': {'$gte': query_start, '$lte': query_end}}
+    date_query = build_date_filter(query_start, query_start) if not is_range else build_date_filter(query_start, query_end)
     submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(10000)
     mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0, 'storefrontPhoto': 0}).to_list(2000)
+
+    # Normalize date values for in-memory comparison
+    from routes.utils import normalize_date_value
+    for s in submissions:
+        s['date'] = normalize_date_value(s.get('date'))
+    for a in mobile_audits:
+        a['date'] = normalize_date_value(a.get('date'))
 
     if not is_range:
         return _build_single_day_summary(query_start, stores, tasks, submissions, mobile_audits)

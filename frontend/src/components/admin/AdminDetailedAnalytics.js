@@ -44,7 +44,11 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await axios.get(`${base}/detailed-analytics?period=${period}`);
+      const params = new URLSearchParams({ period });
+      if (filters.startDate) params.append('start_date', filters.startDate);
+      if (filters.endDate) params.append('end_date', filters.endDate);
+      if (filters.storeId && filters.storeId !== 'all') params.append('store_id', filters.storeId);
+      const response = await axios.get(`${base}/detailed-analytics?${params.toString()}`);
       setAnalytics(response.data);
     } catch (error) {
       console.error('Failed to fetch analytics:', error);
