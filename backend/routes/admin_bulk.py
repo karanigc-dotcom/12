@@ -109,6 +109,12 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
                 existing_emails.add(email)
                 results['created'] += 1
 
+                # Link specialized managers to their store
+                if store_id and role == 'manager_mobile':
+                    await db.stores.update_one({'storeId': store_id}, {'$set': {'storeManagerMobileId': user_doc['id'], 'storeManagerMobileName': email}})
+                elif store_id and role == 'manager_accounts':
+                    await db.stores.update_one({'storeId': store_id}, {'$set': {'storeAccountsId': user_doc['id'], 'storeAccountsName': email}})
+
             except Exception as e:
                 results['errors'].append({'row': row_idx, 'email': get(row, 'email', 'N/A'), 'error': str(e)})
 

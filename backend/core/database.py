@@ -83,6 +83,21 @@ async def create_indexes() -> None:
         except Exception as e:
             logger.warning(f"Audit date migration skipped: {e}")
 
+        # Fix: link manager_mobile and manager_accounts users to their stores
+        try:
+            for role, store_field, name_field in [
+                ('manager_mobile', 'storeManagerMobileId', 'storeManagerMobileName'),
+                ('manager_accounts', 'storeAccountsId', 'storeAccountsName'),
+            ]:
+                users = await db.users.find({'role': role, 'storeId': {'$exists': True, '$ne': None}}, {'_id': 0, 'id': 1, 'email': 1, 'storeId': 1}).to_list(5000)
+                for u in users:
+                    store = await db.stores.find_one({'storeId': u['storeId']}, {'_id': 0, store_field: 1})
+                    if store and not store.get(store_field):
+                        await db.stores.update_one({'storeId': u['storeId']}, {'$set': {store_field: u['id'], name_field: u['email']}})
+                        logger.info(f"Linked {role} {u['email']} to store {u['storeId']}")
+        except Exception as e:
+            logger.warning(f"Manager-store linking skipped: {e}")
+
         # Drop potentially conflicting old unique index
         try:
             await db.promoter_monthly_incentives.drop_index("promoterId_1_month_-1")
