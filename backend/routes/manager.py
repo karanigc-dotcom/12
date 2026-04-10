@@ -38,27 +38,25 @@ async def get_manager_tasks(current_user: User = Depends(get_current_user)):
     """Get tasks assigned to this manager type."""
     require_manager(current_user)
 
-    # Direct match by assignedManagerType
-    query = {'$or': [
-        {'assignedManagerType': current_user.role},
-        {'assignedManagerType': {'$exists': False}},  # legacy tasks → default to regular manager
-    ]}
-
-    # Fallback: regular manager also gets tasks for missing specialized managers
-    if current_user.role == 'manager' and current_user.storeId:
-        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
-        if store:
-            extra_types = []
-            if not store.get('storeManagerMobileId'):
-                extra_types.append('manager_mobile')
-            if not store.get('storeAccountsId'):
-                extra_types.append('manager_accounts')
-            if extra_types:
-                query = {'$or': [
-                    {'assignedManagerType': current_user.role},
-                    {'assignedManagerType': {'$in': extra_types}},
-                    {'assignedManagerType': {'$exists': False}},
-                ]}
+    if current_user.role == 'manager':
+        # Regular manager: gets own tasks + legacy tasks + fallback for missing specialized managers
+        query = {'$or': [
+            {'assignedManagerType': 'manager'},
+            {'assignedManagerType': {'$exists': False}},  # legacy tasks
+        ]}
+        if current_user.storeId:
+            store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+            if store:
+                extra_types = []
+                if not store.get('storeManagerMobileId'):
+                    extra_types.append('manager_mobile')
+                if not store.get('storeAccountsId'):
+                    extra_types.append('manager_accounts')
+                if extra_types:
+                    query['$or'].append({'assignedManagerType': {'$in': extra_types}})
+    else:
+        # Specialized managers: ONLY see tasks explicitly assigned to them
+        query = {'assignedManagerType': current_user.role}
 
     tasks = await db.task_templates.find(query, {'_id': 0}).to_list(500)
     return tasks
@@ -211,25 +209,23 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
-    # Same filtering as /tasks endpoint
-    task_query = {'$or': [
-        {'assignedManagerType': current_user.role},
-        {'assignedManagerType': {'$exists': False}},
-    ]}
-    if current_user.role == 'manager' and current_user.storeId:
-        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
-        if store:
-            extra = []
-            if not store.get('storeManagerMobileId'):
-                extra.append('manager_mobile')
-            if not store.get('storeAccountsId'):
-                extra.append('manager_accounts')
-            if extra:
-                task_query = {'$or': [
-                    {'assignedManagerType': current_user.role},
-                    {'assignedManagerType': {'$in': extra}},
-                    {'assignedManagerType': {'$exists': False}},
-                ]}
+    if current_user.role == 'manager':
+        task_query = {'$or': [
+            {'assignedManagerType': 'manager'},
+            {'assignedManagerType': {'$exists': False}},
+        ]}
+        if current_user.storeId:
+            store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+            if store:
+                extra = []
+                if not store.get('storeManagerMobileId'):
+                    extra.append('manager_mobile')
+                if not store.get('storeAccountsId'):
+                    extra.append('manager_accounts')
+                if extra:
+                    task_query['$or'].append({'assignedManagerType': {'$in': extra}})
+    else:
+        task_query = {'assignedManagerType': current_user.role}
     tasks = await db.task_templates.find(task_query, {'_id': 0}).to_list(500)
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id, 'date': today},
