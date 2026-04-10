@@ -5,7 +5,7 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 
 ## Tech Stack
 - **Frontend**: React 18 (PWA), Shadcn/UI, Recharts, date-fns
-- **Backend**: FastAPI, Motor (async MongoDB), PyWebPush
+- **Backend**: FastAPI, Motor (async MongoDB), PyWebPush, ReportLab (PDF)
 - **Database**: MongoDB
 - **AI**: OpenAI GPT-4o (Emergent LLM Key) for IMEI OCR + AI Retail Assistant
 - **External**: SAP B1 HANA push integration, Web Push Notifications
@@ -16,24 +16,20 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 ├── backend/
 │   ├── core/         # config, database, security
 │   ├── models/       # store, task, user, submission
-│   ├── routes/       # admin, admin_bulk, ai_assistant, audit, auth, head, incentive, manager, newsflash, power, promoter, store_visit
-│   └── services/     # ai_verification, background, notifications, sap_integration
+│   ├── routes/       # admin, admin_bulk, ai_assistant, audit, auth, head, incentive, manager, newsflash, pdf_routes, power, promoter, store_visit
+│   └── services/     # ai_verification, background, notifications, pdf_service, sap_integration
 ├── frontend/
 │   ├── public/       # manifest.json, sw.js (PWA)
 │   └── src/
 │       ├── components/
 │       │   ├── admin/   # AuditUploadDialog, AuditStatsCards, TodayAuditTable, FailedAuditsTable, AdminAuditReviewDialog, AnalyticsSummaryCards, MobileAuditAnalyticsCard, AnalyticsCharts, StorePerformanceTable, + others
 │       │   ├── head/    # HeadSubmissionsView, SubmissionReviewDialog, + others
-│       │   ├── manager/ # Manager components
-│       │   ├── promoter/ # Promoter components
-│       │   ├── shared/  # Shared components
+│       │   ├── shared/  # PdfDownloadButton, NewsflashBanner
 │       │   └── ui/      # Shadcn UI components
 │       ├── contexts/   # AuthContext
-│       ├── hooks/      # usePushNotifications
 │       ├── pages/      # Dashboards for 11 distinct roles
 │       └── utils/      # imageCompression
 └── memory/
-    └── PRD.md
 ```
 
 ## Implemented Features (All Complete)
@@ -50,29 +46,28 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - Bulk upload engine for promoters, users, brands, incentives
 - PWA support
 - Admin manual review for failed audits
-- Date picker / date range filters for analytics
-- Power User role and dashboard
 
-## Bug Fixes (Apr 10, 2026)
-### Head Type Data Isolation
-- Fixed: All head types (head, head_mobile, head_marketing, head_accounts) were seeing ALL submissions/metrics
-- Root cause: `/head/analytics`, `/head/detailed-analytics`, `/head/export-report` had no `reviewerHeadType` filter
-- Fix: Added `get_head_task_ids()` shared helper to filter tasks by head role. Applied to all 4 head endpoints
-- Verified: head sees 9 tasks, head_mobile sees 1 task (correct isolation)
+## Recent Changes (Apr 10, 2026)
 
-## Refactoring Completed (Apr 10, 2026)
-### MobileInventoryManagement.js: 674 → 120 lines
-- Extracted: AuditUploadDialog, AuditStatsCards, TodayAuditTable, FailedAuditsTable, AdminAuditReviewDialog
+### PDF Export for All MIS Reports
+4 report types across 3 roles (12 endpoints total):
+- **Task Summary PDF**: Admin, Head (filtered by reviewerHeadType), Manager (own store)
+- **Analytics PDF**: Admin (all stores), Head (filtered by role)
+- **Attendance PDF**: Admin, Head, Manager — promoter attendance with summary cards
+- **Audit PDF**: Admin, Head — mobile audit results + failed audits
 
-### AdminDetailedAnalytics.js: 486 → 212 lines
-- Extracted: AnalyticsSummaryCards, MobileAuditAnalyticsCard, AnalyticsCharts, StorePerformanceTable
+Frontend buttons added to: Admin Overview, Admin Analytics, Admin Mobile Audit, Admin Promoter Dashboard, Head Analytics, Head Mobile Audit, Manager Dashboard
 
-### HeadDashboard.js: 599 → 222 lines
-- Extracted: HeadSubmissionsView, SubmissionReviewDialog
+### Head Type Data Isolation Bug Fix
+Fixed: `/head/analytics`, `/head/detailed-analytics`, `/head/export-report` now filter by `reviewerHeadType`
+
+### Component Refactoring
+- MobileInventoryManagement: 674 → 120 lines (5 sub-components)
+- AdminDetailedAnalytics: 486 → 212 lines (4 sub-components)
+- HeadDashboard: 599 → 222 lines (2 sub-components)
 
 ## Upcoming Tasks (Prioritized)
 ### P1
-- PDF export for all MIS reports (task summary, analytics, attendance, audit)
 - Native mobile app (React Native/Flutter) for true background location
 - Multi-language support (Hindi/regional)
 
