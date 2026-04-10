@@ -9,16 +9,33 @@
 - Email: power@retailflow.com
 - Password: power123
 
-## Retail Heads
-- Email: head@retailflow.com / Password: head123
-- Email: mobile.head@retailflow.com / Password: head123
-- Email: mktg.head@retailflow.com / Password: head123
-- Email: acct.head@retailflow.com / Password: head123
+## Retail Head (General)
+- Email: head@retailflow.com
+- Password: head123
 
-## Store Managers
-- Email: manager@retailflow.com / Password: manager123
-- Email: sm.mobile@retailflow.com / Password: manager123
-- Email: sm.acct@retailflow.com / Password: manager123
+## Retail Head (Mobile)
+- Email: mobile.head@retailflow.com
+- Password: head123
+
+## Marketing Head
+- Email: mktg.head@retailflow.com
+- Password: head123
+
+## Accounts Head
+- Email: acct.head@retailflow.com
+- Password: head123
+
+## Store Manager (General)
+- Email: manager@retailflow.com
+- Password: manager123
+
+## Store Manager (Mobile)
+- Email: sm.mobile@retailflow.com
+- Password: manager123
+
+## Store Manager (Accounts)
+- Email: sm.acct@retailflow.com
+- Password: manager123
 
 ## Promoter Incharge
 - Email: incharge@retailflow.com

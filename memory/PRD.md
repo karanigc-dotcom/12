@@ -1,83 +1,75 @@
-# VALUE PLUS - Store Manager Reporting System
+# VALUE PLUS - Store Manager Reporting System PRD
 
 ## Original Problem Statement
-Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily store operations, AI-powered mobile inventory audits, store visits, and promoter attendance/incentives. Supports 11 distinct user roles across 350+ stores with SAP B1 HANA integration.
+Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily store operations, AI-powered mobile inventory audits, store visits, promoter attendance & incentives. Supports 11 distinct user roles across 350+ stores with SAP B1 HANA integration.
 
-## Tech Stack
-- **Frontend**: React 18 (PWA), Shadcn/UI, Recharts, date-fns
-- **Backend**: FastAPI, Motor (async MongoDB), PyWebPush, ReportLab (PDF)
-- **Database**: MongoDB
-- **AI**: OpenAI GPT-4o (Emergent LLM Key) for IMEI OCR + AI Retail Assistant
-- **External**: SAP B1 HANA push integration, Web Push Notifications
+## Core Architecture
+- **Frontend**: React 18 (PWA) with Shadcn/UI
+- **Backend**: FastAPI with Motor (async MongoDB)
+- **Database**: MongoDB Atlas
+- **Integrations**: OpenAI GPT-4o (Emergent LLM Key), SAP B1 HANA (Push API), Web Push (VAPID)
 
-## Architecture
-```
-/app/
-├── backend/
-│   ├── core/         # config, database, security
-│   ├── models/       # store, task, user, submission
-│   ├── routes/       # admin, admin_bulk, ai_assistant, audit, auth, head, incentive, manager, newsflash, pdf_routes, power, promoter, store_visit
-│   └── services/     # ai_verification, background, notifications, pdf_service, sap_integration
-├── frontend/
-│   ├── public/       # manifest.json, sw.js (PWA)
-│   └── src/
-│       ├── components/
-│       │   ├── admin/   # AuditUploadDialog, AuditStatsCards, TodayAuditTable, FailedAuditsTable, AdminAuditReviewDialog, AnalyticsSummaryCards, MobileAuditAnalyticsCard, AnalyticsCharts, StorePerformanceTable, + others
-│       │   ├── head/    # HeadSubmissionsView, SubmissionReviewDialog, + others
-│       │   ├── shared/  # PdfDownloadButton, NewsflashBanner
-│       │   └── ui/      # Shadcn UI components
-│       ├── contexts/   # AuthContext
-│       ├── pages/      # Dashboards for 11 distinct roles
-│       └── utils/      # imageCompression
-└── memory/
-```
+## User Roles (11)
+Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manager (General/Mobile/Accounts), Promoter Incharge, Promoter
 
-## Implemented Features (All Complete)
-- 11 user roles with strict data partitioning
-- AI-powered mobile IMEI verification (GPT-4o)
-- Hourly background location tracking & push notifications
-- Complete Promoter Management module
-- Complex Incentive Engine (Per unit/Slab, Flat/%, MOP conditions)
-- Store Visit module (geo-verified check-in/checkout, checklist ratings)
-- Camera-only capture with date/time watermarks
+## What's Been Implemented (Complete)
+- Full role-based authentication and routing for 11 roles
+- Task template management (CRUD, deadlines, text-input tasks)
+- Store management (CRUD, multi-head assignments, geo-coordinates)
+- Submission workflow (photo capture with timestamp watermarks, review/approve/reject)
+- AI-powered mobile IMEI verification (GPT-4o OCR)
+- Mobile audit no-repeat algorithm
+- Admin manual review for failed audits (direct approval)
+- Store Visit module (geo-verified check-in/checkout, checklists)
+- Hourly location tracking & push notifications
 - SAP B1 HANA push integration (Inventory + Sales)
-- AI Retail Assistant chatbot
+- Promoter module (self-attendance, manager requests, head approvals, bulk ops)
+- Incentive calculation engine (per_unit/slab, flat/%, MOP1/MOP3 conditions)
+- Bulk upload engine (Users, Stores, Promoters, Brands, Incentives, Sales)
+- PWA support (manifest.json, service workers)
+- AI Retail Assistant chatbot (natural language queries)
 - Newsflash alert broadcasting
-- Bulk upload engine for promoters, users, brands, incentives
-- PWA support
-- Admin manual review for failed audits
+- System-wide PDF export (Task Summary, Analytics, Audit, Attendance)
+- Head data isolation by reviewerHeadType
+- Power User dashboard (read-only admin view)
+- Date picker and date range filters for analytics
 
-## Recent Changes (Apr 10, 2026)
+## Code Quality Improvements (April 2026)
+- **Security**: Removed hardcoded secrets, improved AuthContext token handling
+- **React Performance**: Added useMemo/useCallback hooks to FailedAuditResolutions.js
+- **Anti-patterns Fixed**: Replaced `is True` with `== True` in Python tests, converted nested ternaries to helper functions across PromoterDashboard, PromoterAttendance, IncentiveManagement
+- **Refactored database.py**: Split monolithic `create_indexes` (200+ lines) into 5 focused helpers: `_cleanup_corrupted_mobile_fields`, `_migrate_date_fields`, `_link_managers_to_stores`, `_create_collection_indexes`, `_seed_default_incentive_rules`
+- **Extracted shared Excel helpers**: Created `/app/backend/routes/excel_helpers.py` with `create_styled_workbook`, `apply_status_style`, `set_column_widths`, `auto_column_widths`, `workbook_to_response` — used across admin.py and admin_bulk.py
+- **Frontend component extraction**: Extracted `SystemOverviewCards` and `TaskSummaryFilters` from AdminAnalytics.js (reduced from 542 to ~350 lines)
+- **Bug fix**: Removed stray `ulkUploadStores;` reference causing runtime crash in BulkUploadStores.js
+- **Stable keys**: Fixed React array index keys across components
+- **Hook dependencies**: Fixed exhaustive dependency warnings
 
-### PDF Export for All MIS Reports
-4 report types across 3 roles (12 endpoints total):
-- **Task Summary PDF**: Admin, Head (filtered by reviewerHeadType), Manager (own store)
-- **Analytics PDF**: Admin (all stores), Head (filtered by role)
-- **Attendance PDF**: Admin, Head, Manager — promoter attendance with summary cards
-- **Audit PDF**: Admin, Head — mobile audit results + failed audits
-
-Frontend buttons added to: Admin Overview, Admin Analytics, Admin Mobile Audit, Admin Promoter Dashboard, Head Analytics, Head Mobile Audit, Manager Dashboard
-
-### Head Type Data Isolation Bug Fix
-Fixed: `/head/analytics`, `/head/detailed-analytics`, `/head/export-report` now filter by `reviewerHeadType`
-
-### Component Refactoring
-- MobileInventoryManagement: 674 → 120 lines (5 sub-components)
-- AdminDetailedAnalytics: 486 → 212 lines (4 sub-components)
-- HeadDashboard: 599 → 222 lines (2 sub-components)
-
-## Upcoming Tasks (Prioritized)
-### P1
-- Native mobile app (React Native/Flutter) for true background location
+## Pending / Backlog
+### P1 - Upcoming
+- Native mobile app (React Native/Flutter) for true background location tracking
 - Multi-language support (Hindi/regional)
 
 ### P2
 - Advanced Analytics (trend analysis, predictive insights)
-- Customer Communication (WhatsApp/SMS for billing notifications)
+- Auto-email digest for scheduled PDF reports
+
+### P3 - Future
+- Customer Communication (WhatsApp/SMS)
 - Dealer Management & Order Tracking
 - Display Matrix Monitoring
 
-## Key Credentials
+## Key API Endpoints
+- `POST /api/auth/login` — JWT authentication
+- `GET /api/admin/analytics` — System overview stats
+- `GET /api/admin/detailed-analytics` — Aggregated analytics
+- `GET /api/admin/yesterday-summary` — Task summary report
+- `GET /api/admin/export-report` — Excel export
+- `GET /api/pdf/task-summary`, `/analytics`, `/audit`, `/attendance` — PDF exports
+- `POST /api/admin/sap/push-inventory`, `/push-sales` — SAP webhooks
+- `POST /api/ai/chat` — AI retail assistant
+
+## Test Credentials
 - Admin: admin@retailflow.com / admin123
 - Power User: power@retailflow.com / power123
 - Head: head@retailflow.com / head123
