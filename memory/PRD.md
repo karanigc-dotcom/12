@@ -14,36 +14,38 @@ Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manage
 
 ## What's Been Implemented (Complete)
 - Full role-based authentication and routing for 11 roles
-- Task template management (CRUD, deadlines, text-input tasks)
-- Store management (CRUD, multi-head assignments, geo-coordinates)
-- Submission workflow (photo capture with timestamp watermarks, review/approve/reject)
+- Task template management, Store management, Submission workflow
 - AI-powered mobile IMEI verification (GPT-4o OCR)
-- Mobile audit no-repeat algorithm
-- Admin manual review for failed audits (direct approval)
-- Store Visit module (geo-verified check-in/checkout, checklists)
-- Hourly location tracking & push notifications
+- Store Visit module, Hourly location tracking & push notifications
 - SAP B1 HANA push integration (Inventory + Sales)
-- Promoter module (self-attendance, manager requests, head approvals, bulk ops)
-- Incentive calculation engine (per_unit/slab, flat/%, MOP1/MOP3 conditions)
+- Promoter module (self-attendance, requests, approvals, bulk ops)
+- Incentive calculation engine
 - Bulk upload engine (Users, Stores, Promoters, Brands, Incentives, Sales)
-- PWA support (manifest.json, service workers)
-- AI Retail Assistant chatbot (natural language queries)
-- Newsflash alert broadcasting
-- System-wide PDF export (Task Summary, Analytics, Audit, Attendance)
+- PWA support, AI Retail Assistant chatbot, Newsflash alerts
+- System-wide PDF export
 - Head data isolation by reviewerHeadType
-- Power User dashboard (read-only admin view)
-- Date picker and date range filters for analytics
+- Power User dashboard, Date picker/range filters
+
+## Recent Bug Fixes (April 2026)
+- **Analytics Zero Data Bug (CRITICAL)**: Fixed date queries across the entire app that used string-only comparison (`$gte`/`$lte` with 'YYYY-MM-DD' strings). This couldn't match BSON Date objects stored in production MongoDB. Created `build_date_filter()` in `/app/backend/routes/utils.py` using `$or` for both types. Applied to:
+  - `/api/admin/detailed-analytics` (now also accepts period, start_date, end_date, store_id params)
+  - `/api/admin/all-submissions` 
+  - `/api/admin/yesterday-summary`
+  - `/api/admin/export-report`
+  - `/api/head/detailed-analytics`
+  - `/api/head/export-report`
+- Frontend `AdminDetailedAnalytics.js` now sends start_date/end_date/store_id query params to backend
+- Daily button now correctly filters to today; Monthly to last 30 days
 
 ## Code Quality Improvements (April 2026)
-- **Security**: Removed hardcoded secrets, improved AuthContext token handling
-- **React Performance**: Added useMemo/useCallback hooks to FailedAuditResolutions.js
-- **Anti-patterns Fixed**: Replaced `is True` with `== True` in Python tests, converted nested ternaries to helper functions across PromoterDashboard, PromoterAttendance, IncentiveManagement
-- **Refactored database.py**: Split monolithic `create_indexes` (200+ lines) into 5 focused helpers: `_cleanup_corrupted_mobile_fields`, `_migrate_date_fields`, `_link_managers_to_stores`, `_create_collection_indexes`, `_seed_default_incentive_rules`
-- **Extracted shared Excel helpers**: Created `/app/backend/routes/excel_helpers.py` with `create_styled_workbook`, `apply_status_style`, `set_column_widths`, `auto_column_widths`, `workbook_to_response` — used across admin.py and admin_bulk.py
-- **Frontend component extraction**: Extracted `SystemOverviewCards` and `TaskSummaryFilters` from AdminAnalytics.js (reduced from 542 to ~350 lines)
-- **Bug fix**: Removed stray `ulkUploadStores;` reference causing runtime crash in BulkUploadStores.js
-- **Stable keys**: Fixed React array index keys across components
-- **Hook dependencies**: Fixed exhaustive dependency warnings
+- Removed hardcoded secrets, improved AuthContext token handling
+- Added useMemo/useCallback hooks to FailedAuditResolutions.js
+- Replaced `is True` with `== True` in Python tests
+- Converted nested ternaries to helper functions
+- Refactored database.py `create_indexes` into 5 helpers
+- Extracted shared Excel helpers module (`excel_helpers.py`)
+- Extracted SystemOverviewCards and TaskSummaryFilters from AdminAnalytics.js
+- Fixed BulkUploadStores.js runtime crash (stray reference)
 
 ## Pending / Backlog
 ### P1 - Upcoming
@@ -58,16 +60,6 @@ Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manage
 - Customer Communication (WhatsApp/SMS)
 - Dealer Management & Order Tracking
 - Display Matrix Monitoring
-
-## Key API Endpoints
-- `POST /api/auth/login` — JWT authentication
-- `GET /api/admin/analytics` — System overview stats
-- `GET /api/admin/detailed-analytics` — Aggregated analytics
-- `GET /api/admin/yesterday-summary` — Task summary report
-- `GET /api/admin/export-report` — Excel export
-- `GET /api/pdf/task-summary`, `/analytics`, `/audit`, `/attendance` — PDF exports
-- `POST /api/admin/sap/push-inventory`, `/push-sales` — SAP webhooks
-- `POST /api/ai/chat` — AI retail assistant
 
 ## Test Credentials
 - Admin: admin@retailflow.com / admin123
