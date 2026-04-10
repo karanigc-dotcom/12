@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -126,6 +127,12 @@ const DetailedAnalytics = () => {
             <Download className="w-4 h-4 mr-2" />
             {exporting ? 'Exporting...' : 'Export Excel'}
           </Button>
+          <PdfDownloadButton
+            endpoint={`/head/export-analytics-pdf?period=${period}`}
+            filename={`ValuePlus_Analytics_${period}_${new Date().toISOString().split('T')[0]}.pdf`}
+            label="PDF"
+            testId="head-analytics-pdf-btn"
+          />
         </div>
       </div>
 

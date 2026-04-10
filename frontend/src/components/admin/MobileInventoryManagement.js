@@ -8,6 +8,7 @@ import AuditStatsCards from './AuditStatsCards';
 import TodayAuditTable from './TodayAuditTable';
 import FailedAuditsTable from './FailedAuditsTable';
 import AdminAuditReviewDialog from './AdminAuditReviewDialog';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -81,6 +82,12 @@ const MobileInventoryManagement = () => {
           <Button variant="outline" size="sm" onClick={fetchData}>
             <RefreshCw className="w-4 h-4 mr-1" />Refresh
           </Button>
+          <PdfDownloadButton
+            endpoint="/admin/export-audit-pdf"
+            filename={`ValuePlus_AuditReport_${new Date().toISOString().split('T')[0]}.pdf`}
+            label="PDF Report"
+            testId="audit-pdf-btn"
+          />
           <Button className="btn-primary" onClick={() => setUploadOpen(true)} data-testid="upload-inventory-button">
             <Upload className="w-4 h-4 mr-2" />Upload Stock Sheet
           </Button>

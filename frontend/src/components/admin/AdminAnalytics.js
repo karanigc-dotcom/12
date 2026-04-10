@@ -11,6 +11,7 @@ import {
   Clock, Smartphone, Calendar as CalendarIcon, Filter, CalendarRange
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -317,6 +318,14 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* PDF Export */}
+              <PdfDownloadButton
+                endpoint={`${apiPrefix || '/admin'}/export-task-summary-pdf?date=${dateMode === 'single' ? format(selectedDate, 'yyyy-MM-dd') : format(rangeFrom, 'yyyy-MM-dd')}`}
+                filename={`ValuePlus_TaskSummary_${format(selectedDate, 'yyyy-MM-dd')}.pdf`}
+                label="Download PDF"
+                testId="task-summary-pdf-btn"
+              />
             </div>
           </div>
         </CardHeader>

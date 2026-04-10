@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Smartphone, CheckCircle, XCircle, AlertTriangle, Eye, RefreshCw, Calendar, Store } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { format } from 'date-fns';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -122,6 +123,12 @@ const HeadMobileAudit = () => {
             <RefreshCw className="w-4 h-4 mr-2" />
             Refresh
           </Button>
+          <PdfDownloadButton
+            endpoint="/head/export-audit-pdf"
+            filename={`ValuePlus_AuditReport_${selectedDate}.pdf`}
+            label="PDF"
+            testId="head-audit-pdf-btn"
+          />
         </div>
       </div>
 

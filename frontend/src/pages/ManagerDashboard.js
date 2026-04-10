@@ -19,6 +19,7 @@ import LocationTracker from '@/components/manager/LocationTracker';
 import PromoterAttendance from '@/components/manager/PromoterAttendance';
 import ManagerIncentives from '@/components/manager/ManagerIncentives';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -200,6 +201,12 @@ const ManagerDashboard = () => {
             </div>
             <div className="flex items-center gap-3">
               <LocationTracker />
+              <PdfDownloadButton
+                endpoint={`/manager/export-task-summary-pdf`}
+                filename={`ValuePlus_MyTasks_${new Date().toISOString().split('T')[0]}.pdf`}
+                label="PDF"
+                testId="manager-pdf-btn"
+              />
               <Button
                 variant="outline"
                 size="sm"

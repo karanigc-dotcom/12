@@ -11,6 +11,7 @@ import AnalyticsSummaryCards from './AnalyticsSummaryCards';
 import MobileAuditAnalyticsCard from './MobileAuditAnalyticsCard';
 import AnalyticsCharts from './AnalyticsCharts';
 import StorePerformanceTable from './StorePerformanceTable';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -142,6 +143,12 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
             <Download className="w-4 h-4 mr-2" />
             {exporting ? 'Exporting...' : 'Export Excel'}
           </Button>
+          <PdfDownloadButton
+            endpoint={`${apiPrefix || '/admin'}/export-analytics-pdf?period=${period}`}
+            filename={`ValuePlus_Analytics_${period}_${new Date().toISOString().split('T')[0]}.pdf`}
+            label="PDF"
+            testId="analytics-pdf-btn"
+          />
         </div>
       </div>
 

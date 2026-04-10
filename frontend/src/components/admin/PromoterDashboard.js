@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UserCheck, UserX, AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
+import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -90,6 +91,12 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
               {(data?.brands || []).filter(b => b).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
           </Select>
           <Button variant="outline" onClick={fetch}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
+          <PdfDownloadButton
+            endpoint={`${(apiPrefix || '/api/admin').replace('/api', '')}/export-attendance-pdf${brandFilter !== 'all' ? `?brand=${brandFilter}` : ''}`}
+            filename={`ValuePlus_Attendance_${new Date().toISOString().split('T')[0]}.pdf`}
+            label="Attendance PDF"
+            testId="attendance-pdf-btn"
+          />
         </div>
       </div>
 
