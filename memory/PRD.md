@@ -53,11 +53,18 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - Date picker / date range filters for analytics
 - Power User role and dashboard
 
+## Bug Fixes (Apr 10, 2026)
+### Head Type Data Isolation
+- Fixed: All head types (head, head_mobile, head_marketing, head_accounts) were seeing ALL submissions/metrics
+- Root cause: `/head/analytics`, `/head/detailed-analytics`, `/head/export-report` had no `reviewerHeadType` filter
+- Fix: Added `get_head_task_ids()` shared helper to filter tasks by head role. Applied to all 4 head endpoints
+- Verified: head sees 9 tasks, head_mobile sees 1 task (correct isolation)
+
 ## Refactoring Completed (Apr 10, 2026)
 ### MobileInventoryManagement.js: 674 → 120 lines
 - Extracted: AuditUploadDialog, AuditStatsCards, TodayAuditTable, FailedAuditsTable, AdminAuditReviewDialog
 
-### AdminDetailedAnalytics.js: 486 → 212 lines  
+### AdminDetailedAnalytics.js: 486 → 212 lines
 - Extracted: AnalyticsSummaryCards, MobileAuditAnalyticsCard, AnalyticsCharts, StorePerformanceTable
 
 ### HeadDashboard.js: 599 → 222 lines
