@@ -1,165 +1,158 @@
-<analysis>**original_problem_statement:**
-The user wants to build a comprehensive reporting application for a retail chain named VALUE PLUS. The app needs to support three roles: Admin, Retail Head, and Store Manager.
+<analysis>**original_problem_statement**: 
+The user is building a comprehensive reporting application for a retail chain named VALUE PLUS. The app tracks daily store operations, conducts AI-powered mobile inventory audits, manages store visits, and handles promoter attendance and incentives. The system must support a complex hierarchy of 11 distinct user roles (Admin, Power User, Retail Heads [General, Mobile, Marketing, Accounts], Store Managers [General, Mobile, Accounts], Promoters, and Promoter Incharge) across 350+ stores, with SAP B1 HANA integration for sales and inventory data.
 
-**PRODUCT REQUIREMENTS:**
-*   **Store Manager Role**:
-    *   Complete daily mandatory tasks, including uploading photos directly from their mobile camera.
-    *   Receive browser push notifications as 30-minute reminders for tasks with deadlines.
-    *   Submissions must be made within a specific radius of the store's geo-tagged location (geo-fencing).
-    *   Perform a daily Mobile Audit task, which requires photographing 3 randomly selected mobile phones to verify their serial numbers.
-*   **Retail Head Role**:
-    *   Review, approve/reject, rate (1-5), and comment on submissions from their assigned store managers.
-    *   View daily and monthly analytics charts for task completion.
-    *   View a dedicated dashboard for Mobile Audit results, with items needing manual review highlighted.
-    *   Export detailed analytics to Excel.
-*   **Admin Role**:
-    *   Full CRUD capabilities for users, stores, and tasks.
-    *   Ability to create other admin users.
-    *   Map stores to Retail Heads.
-    *   Upload a daily stock sheet (Store Code, Model, Serial Number) to generate the Mobile Audit tasks.
-    *   Bulk upload/update users and stores (including geo-coordinates) via Excel.
-*   **General Features**:
-    *   Photos submitted by managers should be viewable by Admins and Retail Heads.
-    *   All submitted photos are automatically deleted from the system after 30 days.
-    *   AI-powered image verification to automatically check if the serial number in an uploaded audit photo matches the expected serial number.
+**User's preferred language**: English (INSTRUCT next agent to respond in English only)
 
-**User's preferred language**: English
+**what currently exists?** 
+A mature, production-ready React + FastAPI + MongoDB application configured as a Progressive Web App (PWA). It features:
+- AI-powered mobile IMEI verification using GPT-4o.
+- 11 distinct user roles with strict data partitioning.
+- Hourly background location tracking and push notifications.
+- Complete Promoter Management module (self-attendance, dashboards, bulk operations).
+- Complex Incentive Engine (Per unit/Slab, Flat/%, MOP1/MOP3 price conditions, SKU > Brand > Category priority).
+- Store Visit capabilities with geo-verified check-in/checkout and checklist ratings.
+- Push-based SAP B1 HANA integration for Inventory and Sales.
+- Natural Language AI Retail Assistant querying operations data.
+- Newsflash alert broadcasting system.
 
-**what currently exists?**
-A full-stack application with a React frontend and FastAPI backend using MongoDB. It has a functional role-based access system for Admins, Retail Heads, and Store Managers. Key features include task management, analytics dashboards, an AI-powered Mobile Audit for serial number verification, a Quick Review mode for retail heads, and a newly implemented Failed Audit Resolution workflow to persistently track and resolve failed audits. The mobile UI for the Retail Head has been significantly optimized for performance and usability. The previously critical production database timeout issue has been resolved.
-
-**Last working item**:
-- **Last item agent was working:** The user requested that after a mobile audit is completed and the image is successfully verified by the AI, the uploaded photo should be deleted from the server to save space, while keeping the verification metadata.
-- **Status**: NOT STARTED
-- **Agent Testing Done**: N
-- **Which testing method agent to use?**: Backend testing agent. The agent should test the mobile audit submission endpoint (). After a successful submission with a matching serial number, the agent must query the database to confirm that the  field (or equivalent field holding the image data) within the corresponding  document's submission array is set to null or deleted, while the  object remains.
-- **User Testing Done**: N
+**Last working item**: 
+- **Last item agent was working**: Fixing a bug where Bulk-Created  and  users were assigned a  but were not being linked back to the  collection's  and  fields.
+- **Status**: RESOLVED
+- **Agent Testing Done**: Y
+- **Which testing method agent to use?**: manual testing by python -c
+- **User Testing Done**: N (User verification pending on production)
 
 **All Pending/In progress Issue list**:
--   **Issue 1**: **(P1) AI Verification Logic Consistency**
-    -   **Description**: A bug was fixed where the AI verification status was incorrectly displayed on the frontend due to a mismatch in status strings ( vs. ). While this is fixed and verified via screenshots, the core AI verification flow has been a recurring source of minor bugs. A thorough regression test is needed.
-    -   **Next debug checklist**:
-        1.  Use the testing agent to create a dedicated test suite for the Mobile Audit feature.
-        2.  Test with a positive case: an image containing the correct serial number.
-        3.  Test with a negative case: an image containing an incorrect serial number.
-        4.  Test with a failed case: a blank or irrelevant image.
-        5.  Verify that the submission status in the database and the UI correctly reflects 'verified', 'needs_review', and 'failed' respectively.
-    -   **Why fix this issue and what will be achieved with the fix?**: To ensure the reliability of the most critical, AI-driven feature of the application.
-    -   **Status**: USER VERIFICATION PENDING
-    -   **Is recurring issue?**: Y
-    -   **Should Test frontend/backend/both after fix?**: Both
+  - Issue 1: **Production Data Timeouts / Memory Limits**
+     - Attempted fixes: Replaced memory-heavy  queries with MongoDB aggregations. Used  instead of . Removed Base64  from all list API responses. Dropped strict Pydantic  on production lists to prevent schema mismatch crashes.
+     - Next debug checklist: Monitor production performance on  and . Ensure no new list APIs pull Base64 images.
+     - Why fix this issue and what will be achieved with the fix?: Prevents 500 Internal Server Errors and 60-second timeouts when scanning 17,000+ submissions.
+     - Status: RESOLVED (Requires ongoing monitoring)
+     - Is recurring issue? Y (Data scales rapidly)
+     - Should Test frontend/backend/both after fix?: Both
 
 **In progress Task List**:
--   None.
+- None currently. Phase 1 of Promoters and Incentives is fully completed.
 
 **Upcoming and Future Tasks**
--   **P0: Implement Image Deletion after AI Verification**: This is the immediate next task from the user. Modify the  endpoint in  to delete the image data from the submission object after a successful AI verification.
--   **P1: Create Admin Training Video Script**: A script for the Admin role, covering user/store management, task creation, and bulk uploads. This was postponed due to critical bugs.
--   **P2: Implement Geo-fencing for Submissions**: As per original requirements, prevent task submissions if the user is not within a specific radius of the store.
--   **P2: Implement Push Notification Reminders**: As per original requirements, send browser push notifications 30 minutes before task deadlines.
--   **P2: Verify DB Optimizations under Load**: The database optimizations (pooling, indexes) were added to mitigate the timeout issue. Now that the underlying issue is fixed, these optimizations should be load-tested.
--   **P3: Automatic 30-day Deletion of All Photos**: Implement a background job (e.g., using ) to delete all submission photos older than 30 days.
+  Upcoming Tasks:
+  - P1: Native mobile app (React Native/Flutter) for true background location tracking (currently web app pauses background tracking when closed).
+  - P1: Multi-language support (Hindi/regional).
+  - P1: PDF export for MIS reports.
+  - P2: Advanced Analytics (trend analysis, predictive insights).
+  
+  Future Tasks:
+  - Customer Communication (WhatsApp/SMS integration for billing notifications).
+  - Dealer Management & Order Tracking.
+  - Display Matrix Monitoring.
 
 **Completed work in this session**
--   **Resolved Production DB Timeout**: Confirmed with the user that the critical database timeout issue was fixed by Emergent Support, making the production app usable again.
--   **Implemented Quick Review Mode**: Added a new, highly-requested feature for Retail Heads allowing them to approve/reject submissions rapidly from a dedicated modal with keyboard shortcuts and progress tracking. Verified with the testing agent.
--   **Optimized Retail Head Mobile UI**:
-    -   Fixed mobile responsiveness for the Quick Review button.
-    -   Added a mobile-first top navigation bar for Submissions, Mobile Audit, and Analytics.
-    -   Replaced the slow-loading list of pending submissions on mobile with a fast, performance-focused Quick Review call-to-action card.
--   **Implemented Failed Audit Resolution System**: Built a persistent workflow for failed mobile audits. When AI verification fails, a resolution task is created for the Retail Head, which remains until manually reviewed and approved. This involved new backend models, API endpoints, and frontend components for both Retail Heads and Store Managers.
--   **Fixed AI Verification Display Bug**: Corrected an issue where submissions with mismatched serial numbers were incorrectly shown as verified. The fix involved aligning status strings () between the frontend and backend and improving the confidence score display.
--   **Made Submission Comments Optional**: Completed the task to make the comment field optional when a Retail Head approves or rejects a submission. Verified with the testing agent.
+- Date picker and date range filters for Admin Analytics (DONE)
+- Admin manual review and direct approval for failed audits (DONE)
+- Task Start Time logic and blocking (DONE)
+- Power User Role and Dashboard (DONE)
+- Hourly Attendance Location Tracking & Push Notifications (DONE)
+- Mobile Audit no-repeat algorithm logic (DONE)
+- Store Visit Module (Geo-fencing, Check-in/out, Checklists per head type) (DONE)
+- Camera-only capture enforcement with Date/Time Timestamp Watermarks (DONE)
+- Text-input task type creation (DONE)
+- SAP B1 Integration via API Push mechanism (Inventory + Sales) (DONE)
+- Massive Promoter Module (Promoter App, Attendance, Manager Requests, Head Approvals) (DONE)
+- Bulk Upload Engine for Promoters, Users, Brands, Incentives (Header-aware, Overwrite support) (DONE)
+- Incentive Calculation Engine (MOP1/MOP3 conditions, Flat/Percent, Store Manager vs Promoter separation) (DONE)
+- Multi-Head / Multi-Manager architecture (, , etc.) (DONE)
+- PWA Support (, Service Workers) (DONE)
+- AI Retail Assistant Chatbot (DONE)
+- Newsflash Alert Broadcasting Center (DONE)
+- Code Review Fixes (SSL verification, Env Vars, Hook Dependencies, Array Index Keys) (DONE)
 
 **Earlier issues found/mentioned but not fixed**
--   **Issue 1**: The deployment agent sometimes reports missing  files as a false positive. This is a low-priority known quirk of the platform that can be ignored unless a deployment actually fails.
-    -   **Debug checklist**: If deployment fails, check  file paths and read permissions.
-    -   **Why to solve this issue and what will be achieved with this?**: Ensures a smooth and predictable deployment process.
-    -   **Should Test frontend/backend/both after fix**: N/A (Platform issue)
-    -   **Is recurring issue?**: N
+   Issue 1: 
+   - Debug checklist: Code review suggested splitting massive frontend components (, ) which are 600+ lines long.
+   - Why to solve this issue and what will be achieved with this?: Improves maintainability. Agent intentionally skipped this to avoid regressions while production was actively breaking.
+   - Should Test frontend/backend/both after fix: Frontend
+   - Is recurring issue? N
 
 **Known issue recurrence from previous fork**
--   None.
+  - Issue recurrence in previous fork: MongoDB Atlas Read Timeouts
+  - Recurrence count: 3
+  - Status: RESOLVED (Aggressively mitigated via  aggregations and  query projections).
+  Note: Never write  or  on  or  without projecting out heavy arrays or filtering strict dates.
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
-*   **Frontend**: React, Tailwind CSS, , , Service Workers, Geolocation API.
-*   **Backend**: FastAPI, Pydantic, , JWT, .
-*   **Database**: MongoDB.
-*   **AI Integration**: OpenAI GPT-4o via  for Serial Number OCR.
-*   **Deployment**: Emergent-native containerized deployment.
+React 18 frontend (PWA), FastAPI backend, MongoDB (Motor Async),  (LLMs), PyWebPush (Notifications), OpenPyXL (Bulk Excel processing).
 
 **key DB schema**
-*   **users**: 
-*   **stores**: 
-*   **tasks**: 
-*   **submissions**: 
-*   **mobile_audit_tasks**: 
-*   **failed_audit_resolutions**:  
+  - users: {email, role, storeId, assignedStores, assignedRetailHeads}
+  - stores: {storeId, retailHeadId, retailHeadMobileId, marketingHeadId, accountsHeadId, storeManagerMobileId, storeAccountsId, lat, lng}
+  - task_templates: {requiresText, reviewerHeadType, assignedManagerType, startTime, deadlineTime}
+  - submissions: {storeId, date, images, status, textResponse}
+  - promoters: {name, email, brand, storeId, category, status, pendingCredentials}
+  - promoter_attendance: {promoterId, date, present, timeIn, photo, selfMarked}
+  - incentive_rules: {rateType, incentiveType, applicableTo, category/brand/sku, priceCondition, active}
+  - sales_transactions: {billNo, sku, brand, salesValue, mop1, mop3}
+  - store_visits: {retailHeadId, status, ratings, timeSpentMinutes, remoteCheckout}
+  - newsflash_messages: {title, severity, targetRoles, requiresAcknowledgement}
 
 **changes in tech stack**
-*   None.
+  - Converted React frontend to a Progressive Web App (PWA) with Service Workers.
+  - JWT Storage shifted from exclusively  to  AND  fallback.
 
-**All files of reference**
-*   : **(Recently Modified)** Added logic to create  on verification failure and added new endpoints to manage them.
-*   : **(Recently Modified)** Added the  Pydantic model.
-*   : **(Recently Modified)** Updated review submission model to make comments optional.
-*   : **(Heavily Modified)** Integrated Quick Review, added mobile-only view, and added navigation to Failed Audits page.
-*   : **(Recently Modified)** Fixed verification status display logic () and confidence score format.
-*   : **(New File)** Component for the Quick Review feature.
-*   : **(New File)** Component for Retail Heads to manage failed audits.
-*   : **(New File)** Component for Store Managers to respond to failed audit requests.
-*   : **(Recently Modified)** Integrated the  component.
+**All files of reference** 
+-  &  (Crucial logic for bulk uploads and massive aggregations).
+-  &  (Massive newly built engines for promoters and payout calculations).
+-  (Contains startup migrations fixing bad historical date schemas and indexing).
+-  &  (Routing matrix for 11 distinct roles).
+-  (Generated detailed technical architecture document).
 
-**Areas that need refactoring**:
-*   None identified.
+**Areas that need refactoring**: 
+- , , and  are extremely large and violate line-count best practices.
 
 **key api endpoints**
-*   : Submits mobile audit; triggers AI verification. **(Needs modification for image deletion)**.
-*   : GETs all pending and resolved failed audits for a Retail Head.
-*   : Approves a failed audit resolution.
-*   : GETs pending resolutions requiring action from a Store Manager.
-*   : Submits a new photo to resolve a failed audit.
+-  &  (Webhooks for SAP).
+-  (Aggregated dashboard data).
+-  (Natural language retail queries).
+-  (Master sync for promoter base).
 
 **Critical Info for New Agent**
-*   The user's most recent request is to **delete the image from the database after a mobile audit is successfully AI-verified**. This should be the immediate next task.
-*   A new, robust Failed Audit Resolution workflow has been implemented. When an AI verification fails, a persistent task is created for the Retail Head to resolve. This was a critical user requirement.
-*   The Retail Head dashboard on mobile is now highly optimized for performance by replacing the full submission list with a Quick Review call-to-action. Ensure any future changes respect this mobile-first optimization.
-*   The critical production database issue is resolved. You can proceed with feature development and deployment.
+- **Dynamic IP Constraint:** The deployment IP is dynamic, so SAP B1 HANA cannot use a pull method. All SAP integrations are PUSH methods () authenticated via . 
+- **Production Data Quirks:** Old  stored Fri Apr 10 04:35:04 UTC 2026 as a MongoDB  object, while new ones use . A migration in  fixes this on boot. Do not assume perfectly clean data types on historical documents.
+- **Pydantic Validation Crash:** DO NOT use  on GET requests fetching thousands of historical documents. If one old document is missing a newly added field, Pydantic will throw a 500 error and crash the entire production dashboard. Return raw dictionaries instead.
+- **Role Assignments:** The app now strictly relies on the manager's  to filter tasks. The fallback query  was removed so legacy tasks don't accidentally leak to specialized roles like .
 
-**documents and test reports created in this job**
-*    (Generated after testing the optional comments feature).
-*    (Generated after testing the Quick Review feature).
+**documents and test reports created in this job** 
+  - /app/memory/TECHNICAL_DOCUMENTATION.md
+  - /app/test_reports/iteration_12.json to iteration_20.json
 
-**Last 10 User Messages and any pending HUMAN messages**
-1.  **user**:  - **NOT STARTED**. This is the next task.
-2.  **user**:  - **COMPLETED**. Agent built the Failed Audit Resolution system in response.
-3.  **user**:  - **COMPLETED**. Agent fixed responsive breakpoint classes ( to ) to correctly hide the list on mobile.
-4.  **user**:  - **COMPLETED**. Agent implemented this UI optimization, hiding the submission list on mobile.
-5.  **user**:  - **COMPLETED**. Agent fixed a bug where the frontend was checking for the wrong status string ( vs. ).
-6.  **user**:  - **COMPLETED**. Agent added a responsive top navigation bar for mobile users.
-7.  **user**:  - **COMPLETED**. Agent fixed the responsive styling of the button and reset test data to make it visible.
-8.  **user**:  - **COMPLETED**. Agent implemented the Quick Review feature.
+**Last 10 User Messages and any pending HUMAN messages** 
+1. **User**: requested fixing Manager Accounts seeing wrong tasks. -> **Completed**. Removed  fallback logic.
+2. **User**: noticed bulk created SM Accounts were not linking to stores. -> **Completed**. Fixed the upload linking logic and ran a database migration to link existing orphaned users. 
 
 **Project Health Check:**
-*   **Broken**: No. The application is stable in preview, and the production-blocking issue has been resolved.
-*   **Mocked**: None.
+- Broken: None
+- Mocked: None
 
-**3rd Party Integrations**
-*   **OpenAI GPT-4o**: Used for AI-powered serial number OCR via . Uses the Emergent LLM Key.
+**3rd Party Integrations** 
+  • OpenAI GPT-4o — uses Emergent LLM Key (Used for Serial Number OCR + AI Retail Assistant Bot)
+  • SAP Business One HANA — uses Custom API Key ( in )
+  • Web Push API — uses VAPID Keys
 
 **Testing status**
-- **Testing agent used after significant changes**: YES. The testing agent was used twice to verify the Optional Comments and Quick Review features.
-- **Troubleshoot agent used after agent stuck in loop**: NO
-- **Test files created**: None. Test reports were generated at .
-- **Known regressions**: None. The previous AI verification regression was fixed in this session.
+  - Testing agent used after significant changes: YES
+  - Troubleshoot agent used after agent stuck in loop: YES (Used for diagnosing frontend dashboard config).
+  - Test files created: None
+  - Known regressions: None
 
 **Credentials to test flow:**
-*   **Admin**:  / 
-*   **Retail Head**:  / 
-*   **Store Manager**:  / 
+- Admin: admin@retailflow.com / admin123  ||  karan.igc@gmail.com / KKMpass123
+- Power User: power@retailflow.com / power123
+- Head: head@retailflow.com / head123 (Also: mobile.head@ / mktg.head@ / acct.head@)
+- Manager: manager@retailflow.com / manager123 (Also: sm.mobile@ / sm.acct@)
+- Promoter Incharge: incharge@retailflow.com / incharge123
+- Promoter: promoter@test.com / 123
 
 **What agent forgot to execute**
-*   Nothing was forgotten. The agent successfully addressed a chain of user requests, fixes, and new features. The next step is to implement the latest user request for image deletion.</analysis>
+- The agent was advised by the code reviewer to refactor and split massive React components (, ), but intentionally skipped this to avoid regressions during active production debugging.</analysis>

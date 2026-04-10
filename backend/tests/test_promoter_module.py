@@ -18,7 +18,7 @@ import random
 import string
 import time
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://task-manager-pro-24.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://value-plus-admin.preview.emergentagent.com').rstrip('/')
 
 
 def get_token(email, password):

@@ -143,8 +143,8 @@ python seed_test_users.py
 ```
 
 ### Access Application
-- **URL**: https://task-manager-pro-24.preview.emergentagent.com
-- **Backend API**: https://task-manager-pro-24.preview.emergentagent.com/api
+- **URL**: https://value-plus-admin.preview.emergentagent.com
+- **Backend API**: https://value-plus-admin.preview.emergentagent.com/api
 
 ## 📝 Notes
 

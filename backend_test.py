@@ -5,7 +5,7 @@ import json
 import base64
 
 class RetailFlowAPITester:
-    def __init__(self, base_url="https://task-manager-pro-24.preview.emergentagent.com"):
+    def __init__(self, base_url="https://value-plus-admin.preview.emergentagent.com"):
         self.base_url = base_url
         self.api_url = f"{base_url}/api"
         self.admin_token = None
