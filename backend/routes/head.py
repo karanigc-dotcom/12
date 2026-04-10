@@ -27,6 +27,22 @@ def require_head(current_user: User):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
+async def get_head_task_ids(role: str):
+    """Get task template IDs that this head type is responsible for reviewing."""
+    task_query = {'reviewerHeadType': role}
+    tasks = await db.task_templates.find(task_query, {'_id': 0, 'id': 1}).to_list(500)
+    task_ids = [t['id'] for t in tasks]
+
+    # Legacy tasks with no reviewerHeadType default to general retail head
+    if role == 'head':
+        legacy_tasks = await db.task_templates.find(
+            {'reviewerHeadType': {'$exists': False}}, {'_id': 0, 'id': 1}
+        ).to_list(500)
+        task_ids.extend([t['id'] for t in legacy_tasks])
+
+    return task_ids
+
+
 @router.get('/submissions')
 async def get_head_submissions(
     page: int = 1,
@@ -41,17 +57,7 @@ async def get_head_submissions(
 
     assigned = current_user.assignedStores or []
 
-    # Get task IDs that this head type reviews
-    task_query = {'reviewerHeadType': current_user.role}
-    tasks = await db.task_templates.find(task_query, {'_id': 0, 'id': 1}).to_list(500)
-    task_ids = [t['id'] for t in tasks]
-
-    # Also include tasks with no reviewerHeadType set (legacy — default to retail head)
-    if current_user.role == 'head':
-        legacy_tasks = await db.task_templates.find(
-            {'reviewerHeadType': {'$exists': False}}, {'_id': 0, 'id': 1}
-        ).to_list(500)
-        task_ids.extend([t['id'] for t in legacy_tasks])
+    task_ids = await get_head_task_ids(current_user.role)
 
     query = {'storeId': {'$in': assigned}}
     if task_ids:
@@ -112,21 +118,26 @@ async def review_submission(review_data: ReviewSubmission, current_user: User = 
 
 @router.get('/analytics')
 async def get_head_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
-    """Get analytics summary."""
+    """Get analytics summary filtered to tasks this head type reviews."""
     require_head(current_user)
-    
+
+    task_ids = await get_head_task_ids(current_user.role)
+    base_query = {'storeId': {'$in': current_user.assignedStores or []}}
+    if task_ids:
+        base_query['taskTemplateId'] = {'$in': task_ids}
+    else:
+        base_query['taskTemplateId'] = '__none__'
+
     if period == 'daily':
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        submissions = await db.submissions.find(
-            {'storeId': {'$in': current_user.assignedStores or []}, 'date': today},
-            {'_id': 0}
-        ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+        base_query['date'] = today
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-        submissions = await db.submissions.find(
-            {'storeId': {'$in': current_user.assignedStores or []}, 'date': {'$gte': start_date}},
-            {'_id': 0}
-        ).limit(5000).to_list(5000)
+        base_query['date'] = {'$gte': start_date}
+
+    submissions = await db.submissions.find(
+        base_query, {'_id': 0, 'status': 1, 'rating': 1}
+    ).limit(5000).to_list(5000)
     
     total = len(submissions)
     approved = len([s for s in submissions if s.get('status') == 'approved'])
@@ -147,7 +158,7 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
 
 @router.get('/detailed-analytics')
 async def get_head_detailed_analytics(period: str = 'daily', current_user: User = Depends(get_current_user)):
-    """Get detailed analytics with charts and mobile audit stats."""
+    """Get detailed analytics with charts and mobile audit stats, filtered to tasks this head reviews."""
     require_head(current_user)
 
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
@@ -156,14 +167,26 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     weekly_start_date = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
-    
-    tasks = await db.task_templates.find({}, {'_id': 0}).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
-    
+
+    # Get only tasks this head type reviews
+    task_ids = await get_head_task_ids(current_user.role)
+    tasks = await db.task_templates.find(
+        {'id': {'$in': task_ids}} if task_ids else {'id': '__none__'},
+        {'_id': 0}
+    ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
+
+    # Filter submissions to only those for this head's tasks
+    sub_query = {
+        'storeId': {'$in': current_user.assignedStores or []},
+        'date': {'$gte': start_date, '$lte': end_date}
+    }
+    if task_ids:
+        sub_query['taskTemplateId'] = {'$in': task_ids}
+    else:
+        sub_query['taskTemplateId'] = '__none__'
+
     submissions = await db.submissions.find(
-        {
-            'storeId': {'$in': current_user.assignedStores or []},
-            'date': {'$gte': start_date, '$lte': end_date}
-        },
+        sub_query,
         {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'taskTemplateId': 1, 'rating': 1, 'submittedAt': 1, 'storeManagerId': 1}
     ).to_list(5000)
     
@@ -296,7 +319,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
 
 @router.get('/export-report')
 async def export_head_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
-    """Export report to Excel."""
+    """Export report to Excel, filtered to tasks this head type reviews."""
     require_head(current_user)
     
     if period == 'daily':
@@ -306,12 +329,19 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
     
+    task_ids = await get_head_task_ids(current_user.role)
+    export_query = {
+        'storeId': {'$in': current_user.assignedStores or []},
+        'date': {'$gte': start_date, '$lte': end_date}
+    }
+    if task_ids:
+        export_query['taskTemplateId'] = {'$in': task_ids}
+    else:
+        export_query['taskTemplateId'] = '__none__'
+
     submissions = await db.submissions.find(
-        {
-            'storeId': {'$in': current_user.assignedStores or []},
-            'date': {'$gte': start_date, '$lte': end_date}
-        },
-        {'_id': 0}
+        export_query,
+        {'_id': 0, 'images': 0}
     ).sort('date', -1).to_list(5000)
     
     wb = Workbook()
