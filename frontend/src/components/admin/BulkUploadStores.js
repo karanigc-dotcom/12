@@ -199,4 +199,3 @@ const BulkUploadStores = ({ onUploadComplete }) => {
 };
 
 export default BulkUploadStores;
-ulkUploadStores;

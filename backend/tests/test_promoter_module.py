@@ -72,7 +72,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/admin/promoters/master-reset", headers=admin_headers)
         assert r.status_code == 200, f"Master reset failed: {r.text}"
         data = r.json()
-        assert data.get('success') is True
+        assert data.get('success') == True
         assert 'deleted' in data
         print(f"✓ Master reset successful: {data['deleted']}")
     
@@ -235,7 +235,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/manager/promoter-request", headers=manager_headers, json=payload)
         assert r.status_code == 200, f"Manager add request failed: {r.text}"
         data = r.json()
-        assert data.get('success') is True
+        assert data.get('success') == True
         print(f"✓ Manager created add request for {payload['name']}")
     
     # === TEST 5: Incharge Review Flow ===
@@ -266,7 +266,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/incharge/promoter-request-review?request_id={request_id}&action=approve", headers=incharge_headers)
         assert r.status_code == 200
         data = r.json()
-        assert data.get('success') is True
+        assert data.get('success') == True
         print(f"✓ Incharge approved request for {promoter_name}")
     
     # === TEST 6: Set Credentials Flow ===
@@ -302,7 +302,7 @@ class TestPromoterModule:
         )
         assert r.status_code == 200
         data = r.json()
-        assert data.get('success') is True
+        assert data.get('success') == True
         assert data.get('loginId') == test_email
         print(f"✓ Incharge set credentials for {promoter_name}: {test_email}")
         return test_email

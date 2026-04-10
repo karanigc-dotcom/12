@@ -13,6 +13,24 @@ import { UserCheck, UserPlus, UserMinus, CheckCircle, XCircle, Clock, Loader2, E
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+const getCategoryStyle = (category) => {
+  if (category === 'Mobile') return 'bg-blue-100 text-blue-700';
+  if (category === 'Finance') return 'bg-purple-100 text-purple-700';
+  return 'bg-green-100 text-green-700';
+};
+
+const getPresenceIcon = (present) => {
+  if (present === true) return <CheckCircle className="w-4 h-4 text-green-600" />;
+  if (present === false) return <XCircle className="w-4 h-4 text-red-500" />;
+  return <Clock className="w-4 h-4 text-gray-400" />;
+};
+
+const getPresenceStyle = (present) => {
+  if (present === true) return 'bg-green-50 border-green-200';
+  if (present === false) return 'bg-red-50 border-red-200';
+  return 'bg-gray-50';
+};
+
 const PromoterAttendance = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -135,16 +153,14 @@ const PromoterAttendance = () => {
         </CardHeader>
         <CardContent className="space-y-2">
           {data.promoters.map(p => (
-            <div key={p.id} className={`flex items-center justify-between p-2 rounded-lg border text-sm ${p.present === true ? 'bg-green-50 border-green-200' : p.present === false ? 'bg-red-50 border-red-200' : 'bg-gray-50'}`}>
+            <div key={p.id} className={`flex items-center justify-between p-2 rounded-lg border text-sm ${getPresenceStyle(p.present)}`}>
               <div className="flex items-center gap-2 flex-1">
-                {p.present === true ? <CheckCircle className="w-4 h-4 text-green-600" /> :
-                 p.present === false ? <XCircle className="w-4 h-4 text-red-500" /> :
-                 <Clock className="w-4 h-4 text-gray-400" />}
+                {getPresenceIcon(p.present)}
                 <div>
                   <span className="font-medium">{p.name}</span>
                   {p.email && <span className="text-[10px] text-blue-600 ml-1">({p.email})</span>}
                   <span className="text-xs text-muted-foreground ml-2">{p.brand}</span>
-                  <span className={`ml-1 px-1 py-0 text-[9px] rounded ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
+                  <span className={`ml-1 px-1 py-0 text-[9px] rounded ${getCategoryStyle(p.category)}`}>{p.category}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1">

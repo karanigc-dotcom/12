@@ -1,16 +1,17 @@
 """Admin bulk operations - upload users, stores, coordinates."""
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
-from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone
 import io
 import uuid
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
 
 from core.security import User, hash_password, get_current_user
 from core.database import db
 from core.config import MAX_PAGE_SIZE
+from routes.excel_helpers import (
+    create_styled_workbook, set_column_widths, auto_column_widths,
+    workbook_to_response, HEADER_FILL, HEADER_FONT, NOTE_FILL, GREEN_FILL,
+)
 
 router = APIRouter(prefix="/admin", tags=["Admin Bulk Operations"])
 
@@ -371,15 +372,8 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
     
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Store Coordinates'
-    
-    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    header_font = Font(color='FFFFFF', bold=True)
-    
     headers = ['StoreId', 'Latitude', 'Longitude', 'StoreName (Reference)']
-    ws.append(headers)
+    wb, ws = create_styled_workbook('Store Coordinates', headers)
     
     for store in stores:
         ws.append([
@@ -389,25 +383,9 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
             store.get('name', '')
         ])
     
-    for cell in ws[1]:
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal='center', vertical='center')
+    set_column_widths(ws, {'A': 15, 'B': 15, 'C': 15, 'D': 25})
     
-    ws.column_dimensions['A'].width = 15
-    ws.column_dimensions['B'].width = 15
-    ws.column_dimensions['C'].width = 15
-    ws.column_dimensions['D'].width = 25
-    
-    excel_file = io.BytesIO()
-    wb.save(excel_file)
-    excel_file.seek(0)
-    
-    return StreamingResponse(
-        excel_file,
-        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition': 'attachment; filename=stores_coordinates.xlsx'}
-    )
+    return workbook_to_response(wb, 'stores_coordinates.xlsx')
 
 
 @router.get('/download-template/{template_type}')
@@ -415,11 +393,11 @@ async def download_template(template_type: str, current_user: User = Depends(get
     """Download template for bulk upload."""
     require_admin(current_user)
     
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment
+    
     wb = Workbook()
     ws = wb.active
-    
-    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    header_font = Font(color='FFFFFF', bold=True)
     
     if template_type == 'users':
         ws.title = 'Users Template'
@@ -435,11 +413,10 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.append(['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', 'SM Mobile — needs StoreId'])
         ws.append(['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', 'SM Accounts — needs StoreId'])
         ws.append(['incharge1@vp.com', 'pass123', 'promoter_incharge', '', 'Promoter Incharge'])
-        nf = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
         nr = ws.max_row + 2
         ws.cell(row=nr, column=1, value='VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.')
         ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=5)
-        ws.cell(row=nr, column=1).fill = nf
+        ws.cell(row=nr, column=1).fill = NOTE_FILL
         
     elif template_type == 'stores':
         ws.title = 'Stores Template'
@@ -447,12 +424,10 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.append(headers)
         ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', '', '', '', '', '', 26.8467, 80.9462])
         ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 'rhmobile@store.com', 'marketing@store.com', 'accounts@store.com', 'smmobile@store.com', 'smaccounts@store.com', 26.85, 80.95])
-        # Add a note row
-        note_fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
         note_row = ws.max_row + 2
         ws.cell(row=note_row, column=1, value='NOTE: Only StoreId, Name, and RetailHeadEmail are required. All other columns are optional. Use email addresses of already-created users.')
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
-        ws.cell(row=note_row, column=1).fill = note_fill
+        ws.cell(row=note_row, column=1).fill = NOTE_FILL
     
     elif template_type == 'sales':
         ws.title = 'Sales Template'
@@ -484,38 +459,21 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.append(['Battery Per Unit', 'per_unit', 'flat', 'Battery', '', '', 250, 'none', '', '2026-01-01', '2027-12-31', 'yes'])
         ws.append(['SKU Bonus', 'per_unit', 'percent', '', 'Samsung', 'SAM-S24-256', 2.5, 'mop1_less_pct', 5, '2026-01-01', '2027-12-31', 'yes'])
         note_row = ws.max_row + 2
-        nf = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
         ws.cell(row=note_row, column=1, value='For slab rules: upload one row per slab with same Name. Slabs auto-group by Name. Rate/Amount = slab amount or %. Use "slab" type and put minQty in Rate/Amount column as "minQty:amount" format e.g., "100:15000"')
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
-        ws.cell(row=note_row, column=1).fill = nf
+        ws.cell(row=note_row, column=1).fill = NOTE_FILL
 
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
     
     for cell in ws[1]:
-        cell.fill = header_fill
-        cell.font = header_font
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
         cell.alignment = Alignment(horizontal='center', vertical='center')
     
-    for column in ws.columns:
-        max_length = 0
-        column_letter = column[0].column_letter
-        for cell in column:
-            if cell.value:
-                max_length = max(max_length, len(str(cell.value)))
-        ws.column_dimensions[column_letter].width = max_length + 2
+    auto_column_widths(ws)
     
-    excel_file = io.BytesIO()
-    wb.save(excel_file)
-    excel_file.seek(0)
-    
-    filename = f'{template_type}_template.xlsx'
-    
-    return StreamingResponse(
-        excel_file,
-        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition': f'attachment; filename={filename}'}
-    )
+    return workbook_to_response(wb, f'{template_type}_template.xlsx')
 
 
 @router.get('/export-stores-full')
@@ -525,21 +483,9 @@ async def export_stores_full(current_user: User = Depends(get_current_user)):
 
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Stores'
-
-    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    header_font = Font(color='FFFFFF', bold=True)
-    note_fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
-
     headers = ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email',
                'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude']
-    for col, h in enumerate(headers, 1):
-        c = ws.cell(row=1, column=col, value=h)
-        c.fill = header_fill
-        c.font = header_font
-        c.alignment = Alignment(horizontal='center')
+    wb, ws = create_styled_workbook('Stores', headers)
 
     for store in stores:
         ws.append([
@@ -559,20 +505,11 @@ async def export_stores_full(current_user: User = Depends(get_current_user)):
     for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=4, max_col=8):
         for cell in row:
             if not cell.value:
-                cell.fill = note_fill  # Light green = fill me
+                cell.fill = GREEN_FILL
 
-    for col_letter in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
-        ws.column_dimensions[col_letter].width = 25
+    set_column_widths(ws, {c: 25 for c in 'ABCDEFGHIJ'})
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-
-    return StreamingResponse(
-        buf,
-        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition': f'attachment; filename=stores_current_data_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'}
-    )
+    return workbook_to_response(wb, f'stores_current_data_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')
 
 
 @router.post('/bulk-update-stores')
@@ -766,15 +703,8 @@ async def export_incentive_rules(current_user: User = Depends(get_current_user))
     require_admin(current_user)
     rules = await db.incentive_rules.find({}, {'_id': 0}).sort('category', 1).to_list(500)
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Incentive Rules'
-    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    hfont = Font(color='FFFFFF', bold=True)
     headers = ['Name', 'Type', 'Rate Mode', 'Category', 'Brand', 'SKU', 'Rate/Slab (minQty:amount)', 'Price Condition', 'Price %', 'Valid From', 'Valid To', 'Active']
-    for col, h in enumerate(headers, 1):
-        c = ws.cell(row=1, column=col, value=h)
-        c.fill, c.font = hf, hfont
+    wb, ws = create_styled_workbook('Incentive Rules', headers)
 
     for r in rules:
         if r['incentiveType'] == 'slab':
@@ -787,11 +717,6 @@ async def export_incentive_rules(current_user: User = Depends(get_current_user))
                        r.get('rate', 0), r.get('priceCondition', 'none'), r.get('priceThresholdPercent', ''),
                        r.get('validFrom', ''), r.get('validTo', ''), 'yes' if r.get('active') else 'no'])
 
-    for col in ws.columns:
-        ws.column_dimensions[col[0].column_letter].width = 18
+    set_column_widths(ws, {c: 18 for c in 'ABCDEFGHIJKL'})
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                             headers={'Content-Disposition': f'attachment; filename=incentive_rules_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'})
+    return workbook_to_response(wb, f'incentive_rules_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')

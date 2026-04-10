@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -78,7 +78,7 @@ const FailedAuditResolutions = () => {
     }
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = useCallback((status) => {
     switch (status) {
       case 'pending':
         return <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-300">Awaiting Store Response</Badge>;
@@ -91,7 +91,23 @@ const FailedAuditResolutions = () => {
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
-  };
+  }, []);
+
+  const getAuditCardStyle = useCallback((status) => {
+    if (status === 'resolution_submitted') return 'border-blue-300 bg-blue-50/50';
+    if (status === 'pending') return 'border-yellow-300 bg-yellow-50/50';
+    return '';
+  }, []);
+
+  const sortedAudits = useMemo(() => {
+    return [...failedAudits].sort((a, b) => {
+      const statusOrder = { resolution_submitted: 0, pending: 1, rejected: 2 };
+      const aOrder = statusOrder[a.status] ?? 3;
+      const bOrder = statusOrder[b.status] ?? 3;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+  }, [failedAudits]);
 
   if (loading) {
     return (
@@ -178,22 +194,11 @@ const FailedAuditResolutions = () => {
           </div>
           
           {/* Priority: Show "Ready for Review" first */}
-          {failedAudits
-            .sort((a, b) => {
-              // Sort by status priority, then by date
-              const statusOrder = { resolution_submitted: 0, pending: 1, rejected: 2 };
-              const aOrder = statusOrder[a.status] ?? 3;
-              const bOrder = statusOrder[b.status] ?? 3;
-              if (aOrder !== bOrder) return aOrder - bOrder;
-              return new Date(b.createdAt) - new Date(a.createdAt);
-            })
+          {sortedAudits
             .map((audit) => (
               <Card 
                 key={audit.id}
-                className={`cursor-pointer transition-all hover:shadow-md ${
-                  audit.status === 'resolution_submitted' ? 'border-blue-300 bg-blue-50/50' :
-                  audit.status === 'pending' ? 'border-yellow-300 bg-yellow-50/50' : ''
-                }`}
+                className={`cursor-pointer transition-all hover:shadow-md ${getAuditCardStyle(audit.status)}`}
                 onClick={() => setSelectedAudit(audit)}
                 data-testid={`failed-audit-${audit.id}`}
               >

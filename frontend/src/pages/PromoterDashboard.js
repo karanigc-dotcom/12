@@ -11,6 +11,12 @@ import NewsflashBanner from '@/components/shared/NewsflashBanner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+const getCategoryStyle = (category) => {
+  if (category === 'Mobile') return 'bg-blue-100 text-blue-700';
+  if (category === 'Finance') return 'bg-purple-100 text-purple-700';
+  return 'bg-green-100 text-green-700';
+};
+
 const PromoterDashboardPage = () => {
   const { user, logout } = useAuth();
   const [data, setData] = useState(null);
@@ -85,7 +91,7 @@ const PromoterDashboardPage = () => {
               <div>
                 <div className="font-semibold">{promoter?.name}</div>
                 <div className="text-xs text-muted-foreground">{promoter?.brand} — {promoter?.storeName}</div>
-                <span className={`px-2 py-0.5 text-[10px] rounded-full ${promoter?.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : promoter?.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{promoter?.category}</span>
+                <span className={`px-2 py-0.5 text-[10px] rounded-full ${getCategoryStyle(promoter?.category)}`}>{promoter?.category}</span>
               </div>
             </div>
           </CardContent>

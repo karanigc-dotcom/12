@@ -19,6 +19,7 @@ from models.store import Store, StoreCreate
 from models.submission import DailySubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from routes.excel_helpers import create_styled_workbook, apply_status_style, set_column_widths, workbook_to_response
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -521,19 +522,8 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
         {'_id': 0}
     ).sort('date', -1).to_list(5000)
     
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'System Report'
-    
-    header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
-    header_font = Font(color='FFFFFF', bold=True)
-    
     headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Reviewed By', 'Comments']
-    for col, header in enumerate(headers, 1):
-        cell = ws.cell(row=1, column=col, value=header)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal='center', vertical='center')
+    wb, ws = create_styled_workbook('System Report', headers)
     
     for row_idx, submission in enumerate(submissions, 2):
         ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
@@ -547,32 +537,13 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
         ws.cell(row=row_idx, column=9, value=submission.get('reviewedBy', 'N/A'))
         ws.cell(row=row_idx, column=10, value=submission.get('comments', ''))
         
-        status_cell = ws.cell(row=row_idx, column=6)
-        if submission.get('status') == 'approved':
-            status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
-            status_cell.font = Font(color='10B981', bold=True)
-        elif submission.get('status') == 'rejected':
-            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
-            status_cell.font = Font(color='EF4444', bold=True)
-        else:
-            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
-            status_cell.font = Font(color='F59E0B', bold=True)
+        apply_status_style(ws.cell(row=row_idx, column=6), submission.get('status', 'pending'))
     
-    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']:
-        ws.column_dimensions[col].width = 15 if col in ['A', 'B', 'F', 'G'] else 25
+    set_column_widths(ws, {c: (15 if c in ['A', 'B', 'F', 'G'] else 25) for c in 'ABCDEFGHIJ'})
     ws.column_dimensions['J'].width = 40
     
-    excel_file = io.BytesIO()
-    wb.save(excel_file)
-    excel_file.seek(0)
-    
     filename = f'RetailFlow_System_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
-    
-    return StreamingResponse(
-        excel_file,
-        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition': f'attachment; filename={filename}'}
-    )
+    return workbook_to_response(wb, filename)
 
 
 @router.post('/cleanup-old-photos')
@@ -872,19 +843,8 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
     stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(len(store_ids) or 1)
     store_map = {s['storeId']: s for s in stores}
     
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Unresolved Failed Audits'
-    
-    header_fill = PatternFill(start_color='DC2626', end_color='DC2626', fill_type='solid')
-    header_font = Font(color='FFFFFF', bold=True)
-    
     headers = ['Date', 'Store Code', 'Store Name', 'Retail Head', 'Model Name', 'Expected IMEI', 'Found IMEIs', 'AI Confidence', 'Status', 'Manager Email', 'Created At']
-    for col, header in enumerate(headers, 1):
-        cell = ws.cell(row=1, column=col, value=header)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal='center', vertical='center')
+    wb, ws = create_styled_workbook('Unresolved Failed Audits', headers)
     
     for row_idx, audit in enumerate(failed_audits, 2):
         store = store_map.get(audit.get('storeId'), {})
@@ -900,29 +860,12 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
         ws.cell(row=row_idx, column=10, value=audit.get('managerEmail', ''))
         ws.cell(row=row_idx, column=11, value=audit.get('createdAt', ''))
         
-        # Color code status
-        status_cell = ws.cell(row=row_idx, column=9)
-        if audit.get('status') == 'pending':
-            status_cell.fill = PatternFill(start_color='FEF2F2', end_color='FEF2F2', fill_type='solid')
-            status_cell.font = Font(color='DC2626', bold=True)
-        else:
-            status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
-            status_cell.font = Font(color='F59E0B', bold=True)
+        apply_status_style(ws.cell(row=row_idx, column=9), audit.get('status', 'pending'))
     
-    for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']:
-        ws.column_dimensions[col].width = 18 if col in ['F', 'G', 'K'] else 15
-    
-    excel_file = io.BytesIO()
-    wb.save(excel_file)
-    excel_file.seek(0)
+    set_column_widths(ws, {c: (18 if c in ['F', 'G', 'K'] else 15) for c in 'ABCDEFGHIJK'})
     
     filename = f'Unresolved_Failed_Audits_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
-    
-    return StreamingResponse(
-        excel_file,
-        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition': f'attachment; filename={filename}'}
-    )
+    return workbook_to_response(wb, filename)
 
 
 @router.post('/failed-audits/review')
