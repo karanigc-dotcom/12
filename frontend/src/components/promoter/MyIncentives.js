@@ -67,7 +67,7 @@ const MyIncentives = () => {
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">Category Breakdown</h3>
           {breakdown.map((cat, i) => (
-            <Card key={i}>
+            <Card key={cat.category || i}>
               <CardContent className="py-3">
                 <div className="flex justify-between items-start mb-2">
                   <div>
@@ -144,7 +144,7 @@ const MyIncentives = () => {
           <CardHeader><CardTitle className="text-base">Payout History</CardTitle></CardHeader>
           <CardContent>
             {data.history.map((h, i) => (
-              <div key={i} className="flex justify-between items-center py-2 border-b last:border-0">
+              <div key={h.month || i} className="flex justify-between items-center py-2 border-b last:border-0">
                 <span className="text-sm">{h.month}</span>
                 <div className="text-right">
                   <span className="font-bold">₹{Math.round(h.finalAmount || 0).toLocaleString()}</span>
@@ -167,7 +167,7 @@ const MyIncentives = () => {
                 <thead><tr className="border-b"><th className="text-left py-1 px-2">Bill</th><th className="text-left py-1 px-2">Date</th>
                   <th className="text-left py-1 px-2">SKU</th><th className="text-right py-1 px-2">Qty</th><th className="text-right py-1 px-2">Value</th></tr></thead>
                 <tbody>{bills.map((b, i) => (
-                  <tr key={i} className="border-b"><td className="py-1 px-2">{b.billNo}</td><td className="py-1 px-2">{b.billDate}</td>
+                  <tr key={b.billNo || i} className="border-b"><td className="py-1 px-2">{b.billNo}</td><td className="py-1 px-2">{b.billDate}</td>
                     <td className="py-1 px-2">{b.sku}</td><td className="text-right py-1 px-2">{b.quantity}</td>
                     <td className="text-right py-1 px-2">₹{Math.round(b.salesValue).toLocaleString()}</td></tr>
                 ))}</tbody>

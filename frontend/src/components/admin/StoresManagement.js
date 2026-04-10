@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -120,6 +120,15 @@ const StoresManagement = () => {
     }
   };
 
+  const headsByRole = useMemo(() => ({
+    head: allHeads.filter(h => h.role === 'head'),
+    head_mobile: allHeads.filter(h => h.role === 'head_mobile'),
+    head_marketing: allHeads.filter(h => h.role === 'head_marketing'),
+    head_accounts: allHeads.filter(h => h.role === 'head_accounts'),
+    manager_mobile: allHeads.filter(h => h.role === 'manager_mobile'),
+    manager_accounts: allHeads.filter(h => h.role === 'manager_accounts'),
+  }), [allHeads]);
+
   return (
     <div>
       <div className="flex justify-between items-center mb-6">
@@ -171,7 +180,7 @@ const StoresManagement = () => {
                     <SelectValue placeholder="Select retail head" />
                   </SelectTrigger>
                   <SelectContent>
-                    {allHeads.filter(h => h.role === 'head').map((head) => (
+                    {headsByRole.head.map((head) => (
                       <SelectItem key={head.id} value={head.id}>{head.email}</SelectItem>
                     ))}
                   </SelectContent>
@@ -183,7 +192,7 @@ const StoresManagement = () => {
                   <SelectTrigger data-testid="store-head-mobile-select"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {allHeads.filter(h => h.role === 'head_mobile').map(h => (
+                    {headsByRole.head_mobile.map(h => (
                       <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>
@@ -195,7 +204,7 @@ const StoresManagement = () => {
                   <SelectTrigger data-testid="store-marketing-head-select"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {allHeads.filter(h => h.role === 'head_marketing').map(h => (
+                    {headsByRole.head_marketing.map(h => (
                       <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>
@@ -207,7 +216,7 @@ const StoresManagement = () => {
                   <SelectTrigger data-testid="store-accounts-head-select"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {allHeads.filter(h => h.role === 'head_accounts').map(h => (
+                    {headsByRole.head_accounts.map(h => (
                       <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>
@@ -222,7 +231,7 @@ const StoresManagement = () => {
                   <SelectTrigger data-testid="store-sm-mobile-select"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {allHeads.filter(h => h.role === 'manager_mobile').map(h => (
+                    {headsByRole.manager_mobile.map(h => (
                       <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>
@@ -234,7 +243,7 @@ const StoresManagement = () => {
                   <SelectTrigger data-testid="store-sm-accounts-select"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {allHeads.filter(h => h.role === 'manager_accounts').map(h => (
+                    {headsByRole.manager_accounts.map(h => (
                       <SelectItem key={h.id} value={h.id}>{h.email}</SelectItem>
                     ))}
                   </SelectContent>

@@ -19,14 +19,14 @@ const PromoterDashboardPage = () => {
   const [photo, setPhoto] = useState(null);
   const fileRef = useRef(null);
 
-  useEffect(() => { fetchToday(); }, []);
-
-  const fetchToday = async () => {
+  const fetchToday = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/today`); setData(r.data); }
     catch (e) { console.error(e); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => { fetchToday(); }, [fetchToday]);
 
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];

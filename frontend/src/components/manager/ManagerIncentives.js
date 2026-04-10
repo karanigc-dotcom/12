@@ -49,7 +49,7 @@ const ManagerIncentives = () => {
       </CardHeader>
       <CardContent className="space-y-3">
         {breakdown.map((cat, i) => (
-          <div key={i} className="p-2 bg-muted/50 rounded-lg">
+          <div key={cat.category || cat.matchValue || i} className="p-2 bg-muted/50 rounded-lg">
             <div className="flex justify-between items-center">
               <div>
                 <span className="font-medium text-sm">{cat.matchValue || cat.category}</span>
@@ -82,7 +82,7 @@ const ManagerIncentives = () => {
           <div className="pt-2 border-t">
             <p className="text-xs font-semibold mb-1">History</p>
             {data.history.map((h, i) => (
-              <div key={i} className="flex justify-between text-xs py-1">
+              <div key={h.month || i} className="flex justify-between text-xs py-1">
                 <span>{h.month}</span>
                 <span className="font-bold">₹{Math.round(h.finalAmount || 0).toLocaleString()}</span>
               </div>
@@ -98,7 +98,7 @@ const ManagerIncentives = () => {
                 <thead><tr className="border-b"><th className="text-left py-1 px-2">Bill</th><th className="text-left py-1 px-2">Date</th>
                   <th className="text-left py-1 px-2">SKU</th><th className="text-right py-1 px-2">Qty</th><th className="text-right py-1 px-2">Value</th></tr></thead>
                 <tbody>{bills.map((b, i) => (
-                  <tr key={i} className="border-b"><td className="py-1 px-2">{b.billNo}</td><td className="py-1 px-2">{b.billDate}</td>
+                  <tr key={b.billNo || i} className="border-b"><td className="py-1 px-2">{b.billNo}</td><td className="py-1 px-2">{b.billDate}</td>
                     <td className="py-1 px-2">{b.sku}</td><td className="text-right py-1 px-2">{b.quantity}</td>
                     <td className="text-right py-1 px-2">₹{Math.round(b.salesValue).toLocaleString()}</td></tr>
                 ))}</tbody>

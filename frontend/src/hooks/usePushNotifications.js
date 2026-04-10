@@ -27,8 +27,17 @@ export const usePushNotifications = () => {
   const [permission, setPermission] = useState('default');
   const [loading, setLoading] = useState(false);
 
+  const checkSubscription = useCallback(async () => {
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      setIsSubscribed(!!subscription);
+    } catch (error) {
+      console.error('Error checking subscription:', error);
+    }
+  }, []);
+
   useEffect(() => {
-    // Check if push notifications are supported
     const supported = 'serviceWorker' in navigator && 
                       'PushManager' in window && 
                       'Notification' in window;
@@ -38,17 +47,7 @@ export const usePushNotifications = () => {
       setPermission(Notification.permission);
       checkSubscription();
     }
-  }, []);
-
-  const checkSubscription = async () => {
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      setIsSubscribed(!!subscription);
-    } catch (error) {
-      console.error('Error checking subscription:', error);
-    }
-  };
+  }, [checkSubscription]);
 
   const registerServiceWorker = async () => {
     try {

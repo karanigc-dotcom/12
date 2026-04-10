@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -43,38 +43,38 @@ const ManagerDashboard = () => {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    fetchTasks();
-    fetchTodayStatus();
-    fetchSubmissions();
-  }, []);
-
-  const fetchTasks = async () => {
+  const fetchTasks = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/manager/tasks`);
       setTasks(response.data);
     } catch (error) {
       console.error('Failed to fetch tasks:', error);
     }
-  };
+  }, []);
 
-  const fetchTodayStatus = async () => {
+  const fetchTodayStatus = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/manager/today-status`);
       setTodayStatus(response.data);
     } catch (error) {
       console.error('Failed to fetch status:', error);
     }
-  };
+  }, []);
 
-  const fetchSubmissions = async () => {
+  const fetchSubmissions = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/manager/submissions`);
       setSubmissions(response.data);
     } catch (error) {
       console.error('Failed to fetch submissions:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchTasks();
+    fetchTodayStatus();
+    fetchSubmissions();
+  }, [fetchTasks, fetchTodayStatus, fetchSubmissions]);
 
   const handleImageUpload = async (e) => {
     const files = Array.from(e.target.files);

@@ -168,7 +168,7 @@ const BulkUploadStores = ({ onUploadComplete }) => {
               {results.errors.length > 0 && (
                 <div className="max-h-48 overflow-y-auto">
                   {results.errors.map((err, idx) => (
-                    <div key={idx} className="flex items-start space-x-2 text-xs p-2 bg-red-50 rounded mb-1">
+                    <div key={`err-${err.row}-${idx}`} className="flex items-start space-x-2 text-xs p-2 bg-red-50 rounded mb-1">
                       <XCircle className="w-3 h-3 text-red-600 mt-0.5 flex-shrink-0" />
                       <span><strong>Row {err.row}:</strong> {err.storeId} — {err.error}</span>
                     </div>
@@ -199,3 +199,4 @@ const BulkUploadStores = ({ onUploadComplete }) => {
 };
 
 export default BulkUploadStores;
+ulkUploadStores;

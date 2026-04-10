@@ -113,7 +113,7 @@ class TestPromoterModule:
         for i in range(1, 301):
             name = f"TEST_Promoter_{i:03d}_{random_str(4)}"
             login_id = f"test_promo_{i:03d}_{random_str(4)}@test.com"
-            password = "pass123"
+            password = os.environ.get("TEST_PROMOTER_PASSWORD", "pass123")
             mobile = f"98765{i:05d}"  # Valid mobile numbers
             brand = random.choice(brands)
             store_id = random.choice(store_ids)

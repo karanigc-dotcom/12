@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
@@ -39,23 +39,16 @@ const HeadDashboard = () => {
   const [quickReviewOpen, setQuickReviewOpen] = useState(false);
   const [storeVisitMode, setStoreVisitMode] = useState(false);
 
-  useEffect(() => {
-    if (location.pathname === '/head' || location.pathname === '/head/submissions') {
-      fetchSubmissions();
-      fetchAnalytics('daily');
-    }
-  }, [location]);
-
-  const fetchSubmissions = async () => {
+  const fetchSubmissions = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/head/submissions`);
       setSubmissions(response.data);
     } catch (error) {
       console.error('Failed to fetch submissions:', error);
     }
-  };
+  }, []);
 
-  const fetchAnalytics = async (selectedPeriod) => {
+  const fetchAnalytics = useCallback(async (selectedPeriod) => {
     try {
       const response = await axios.get(`${API}/head/analytics?period=${selectedPeriod}`);
       setAnalytics(response.data);
@@ -63,7 +56,14 @@ const HeadDashboard = () => {
     } catch (error) {
       console.error('Failed to fetch analytics:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname === '/head' || location.pathname === '/head/submissions') {
+      fetchSubmissions();
+      fetchAnalytics('daily');
+    }
+  }, [location, fetchSubmissions, fetchAnalytics]);
 
   const handleSubmissionClick = async (submission) => {
     try {

@@ -58,6 +58,11 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
   const today = startOfDay(new Date());
   const stats = report?.stats || {};
 
+  const monthColumns = useMemo(() => {
+    if (!report?.frequency?.length) return [];
+    return [...new Set(report.frequency.flatMap(f => Object.keys(f.months)))].sort();
+  }, [report]);
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
@@ -172,17 +177,17 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
               <table className="w-full text-sm">
                 <thead><tr className="border-b bg-muted/50">
                   <th className="text-left py-2 px-3">Head</th><th className="text-left py-2 px-3">Type</th><th className="text-left py-2 px-3">Store</th>
-                  {[...new Set(report.frequency.flatMap(f => Object.keys(f.months)))].sort().map(m => (
+                  {monthColumns.map(m => (
                     <th key={m} className="text-center py-2 px-3">{m}</th>
                   ))}
                 </tr></thead>
                 <tbody>
                   {report.frequency.map((f, i) => (
-                    <tr key={i} className="border-b">
+                    <tr key={`${f.retailHeadEmail}-${f.storeName}-${i}`} className="border-b">
                       <td className="py-2 px-3 text-xs">{f.retailHeadEmail}</td>
                       <td className="py-2 px-3 text-xs">{HEAD_LABELS[f.retailHeadRole] || f.retailHeadRole}</td>
                       <td className="py-2 px-3 text-xs font-medium">{f.storeName}</td>
-                      {[...new Set(report.frequency.flatMap(f => Object.keys(f.months)))].sort().map(m => (
+                      {monthColumns.map(m => (
                         <td key={m} className="text-center py-2 px-3 font-bold">{f.months[m] || '-'}</td>
                       ))}
                     </tr>

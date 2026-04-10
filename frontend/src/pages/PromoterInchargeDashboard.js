@@ -28,12 +28,12 @@ const InchargePromoterMaster = () => {
   const [credEmail, setCredEmail] = useState('');
   const [credPwd, setCredPwd] = useState('123');
 
-  useEffect(() => { fetchStores(); }, []);
-  useEffect(() => { fetch(); }, [page, search, storeFilter]);
-
-  const fetchStores = async () => {
+  const fetchStores = useCallback(async () => {
     try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (e) { console.error('Fetch error:', e); }
-  };
+  }, []);
+
+  useEffect(() => { fetch(); }, [page, search, storeFilter]);
+  useEffect(() => { fetchStores(); }, [fetchStores]);
   const fetch = async () => {
     const p = new URLSearchParams({ page, page_size: 50 });
     if (search) p.append('search', search);

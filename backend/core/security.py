@@ -1,6 +1,6 @@
 """Security utilities - password hashing, JWT, authentication."""
 from datetime import datetime, timezone, timedelta
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
@@ -11,10 +11,12 @@ import uuid
 from .config import JWT_SECRET, JWT_ALGORITHM
 from .database import db
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
+
+COOKIE_NAME = "vp_token"
+COOKIE_MAX_AGE = 30 * 24 * 60 * 60  # 30 days in seconds
 
 
-# Define User model here to avoid circular import
 class User(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -28,17 +30,14 @@ class User(BaseModel):
 
 
 def hash_password(password: str) -> str:
-    """Hash a password using bcrypt."""
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    """Verify a password against its hash."""
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
 def create_token(user_id: str, role: str) -> str:
-    """Create a JWT token for a user."""
     payload = {
         'user_id': user_id,
         'role': role,
@@ -47,16 +46,37 @@ def create_token(user_id: str, role: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Get the current authenticated user from JWT token."""
+def _decode_token(token: str) -> dict:
+    """Decode and validate a JWT token, raising HTTPException on failure."""
     try:
-        token = credentials.credentials
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user = await db.users.find_one({'id': payload['user_id']}, {'_id': 0, 'password': 0})
-        if not user:
-            raise HTTPException(status_code=401, detail='User not found')
-        return User(**user)
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail='Token expired')
     except Exception:
         raise HTTPException(status_code=401, detail='Invalid token')
+
+
+async def get_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+):
+    """Get current user from httpOnly cookie (preferred) or Authorization header."""
+    token = None
+
+    # 1. Try httpOnly cookie first
+    cookie_token = request.cookies.get(COOKIE_NAME)
+    if cookie_token:
+        token = cookie_token
+
+    # 2. Fallback to Authorization header
+    if not token and credentials:
+        token = credentials.credentials
+
+    if not token:
+        raise HTTPException(status_code=401, detail='Not authenticated')
+
+    payload = _decode_token(token)
+    user = await db.users.find_one({'id': payload['user_id']}, {'_id': 0, 'password': 0})
+    if not user:
+        raise HTTPException(status_code=401, detail='User not found')
+    return User(**user)

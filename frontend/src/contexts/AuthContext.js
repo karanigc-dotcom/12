@@ -6,6 +6,9 @@ const AuthContext = createContext();
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+// Enable sending cookies with every request
+axios.defaults.withCredentials = true;
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
@@ -17,15 +20,9 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(() => {
-    // Check sessionStorage first, fallback to localStorage for migration
-    return sessionStorage.getItem('token') || localStorage.getItem('token');
-  });
 
-  const logout = useCallback(() => {
-    sessionStorage.removeItem('token');
-    localStorage.removeItem('token');
-    setToken(null);
+  const logout = useCallback(async () => {
+    try { await axios.post(`${API}/auth/logout`); } catch { /* silent */ }
     setUser(null);
     delete axios.defaults.headers.common['Authorization'];
   }, []);
@@ -34,47 +31,41 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await axios.get(`${API}/auth/me`);
       setUser(response.data);
-    } catch (error) {
-      console.error('Failed to fetch user:', error);
-      logout();
+    } catch {
+      setUser(null);
     } finally {
       setLoading(false);
     }
-  }, [logout]);
+  }, []);
 
   useEffect(() => {
-    if (token) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      fetchUser();
-    } else {
-      setLoading(false);
-    }
+    // On mount, try to authenticate via httpOnly cookie
+    fetchUser();
 
     const interceptor = axios.interceptors.response.use(
       (res) => res,
       (error) => {
         if (error.response?.status === 401) {
-          logout();
+          setUser(null);
+          delete axios.defaults.headers.common['Authorization'];
         }
         return Promise.reject(error);
       }
     );
     return () => axios.interceptors.response.eject(interceptor);
-  }, [token, fetchUser, logout]);
+  }, [fetchUser]);
 
   const login = async (email, password) => {
     const response = await axios.post(`${API}/auth/login`, { email, password });
     const data = response.data;
-    sessionStorage.setItem('token', data.token);
-    localStorage.setItem('token', data.token);
-    setToken(data.token);
-    setUser(data.user);
+    // Also set Authorization header as fallback for cross-origin scenarios
     axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`;
+    setUser(data.user);
     return data.user;
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, token }}>
+    <AuthContext.Provider value={{ user, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
