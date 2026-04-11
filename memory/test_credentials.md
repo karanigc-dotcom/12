@@ -3,15 +3,18 @@
 ## Admin
 - Email: admin@retailflow.com
 - Password: admin123
-- Alt: karan.igc@gmail.com / KKMpass123
 
-## CRM User
-- Email: crm@retailflow.com
-- Password: crm123
+## Admin (Alternate)
+- Email: karan.igc@gmail.com
+- Password: KKMpass123
 
 ## Power User
 - Email: power@retailflow.com
 - Password: power123
+
+## CRM
+- Email: crm@retailflow.com
+- Password: crm123
 
 ## Retail Head (General)
 - Email: head@retailflow.com
@@ -21,11 +24,11 @@
 - Email: mobile.head@retailflow.com
 - Password: head123
 
-## Marketing Head
+## Retail Head (Marketing)
 - Email: mktg.head@retailflow.com
 - Password: head123
 
-## Accounts Head
+## Retail Head (Accounts)
 - Email: acct.head@retailflow.com
 - Password: head123
 

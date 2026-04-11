@@ -26,38 +26,22 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Head data isolation by reviewerHeadType
 - Power User dashboard, Date picker/range filters
 - AI CRM Module (Lead scoring, NLP updates, auto-assign, escalation, dashboards)
-- **Push Notifications for Lead Routing**: Managers get notified when new leads are assigned; Promoters get notified when leads are forwarded to them
-- **CRM Lead Forwarding to Promoters** (SM can forward leads, Promoters can return them)
-- **Granular Reporting Filters** (Date Range + Retail Head filters on CRM/Power dashboards; Store + Promoter + Date filters on Head dashboard)
-- **Promoter-wise Closures** in Lead Reports
-- **Promoter Leads Tab** on Promoter Dashboard (Attendance / My Leads / Incentives tabs)
-- **Lead Reports** tab on Power User Dashboard
+- Push Notifications for Lead Routing
+- CRM Lead Forwarding to Promoters
+- Granular Reporting Filters (Date Range + Retail Head + Store + Promoter)
+- Promoter-wise Closures in Lead Reports
+- Promoter Leads Tab, Lead Reports on Power Dashboard
+- Code Quality Refactoring (React hooks, ESLint, Python cleanup) — 3 rounds
 
-## Code Quality Refactoring (April 2026)
-### Backend (Python) — Phase 1 + 2
-- Removed 37 unused imports, 40 f-string placeholders, 1639 whitespace issues
-- Fixed 3 unused variables (ai_verification.py, test files)
-- Fixed re-exports in models/__init__.py and services/__init__.py (explicit `as` syntax)
-- Fixed 33 E712 comparisons in test files (`== True` → `is True`)
-- Added type hints to pdf_service.py
-- Extracted helper functions from complex admin/bulk routes
-- Fixed `random` → `secrets` in tests
-
-### Frontend (React) — Round 1 + 2 + 3
-- Converted 15+ shadowed `fetch()` functions to proper `useCallback` hooks (including StoreVisitFlow, HeadPromoterMaster, NewsflashAdmin in Round 3)
-- Fixed 50+ empty catch blocks → added `console.debug` / `toast.error` error handling
-- Replaced nested ternaries with explicit if/else in NotificationSettings, MyIncentives, PromoterLeads, PromoterInchargeDashboard
-- Fixed 10+ array index keys → stable identifiers (PromoterDashboard, VisitReports, NewsflashAdmin, SubmissionReviewDialog, BulkUploadStores, BulkUpdateCoordinates, AuditUploadDialog)
-- Added `useMemo` for AuthContext value object to prevent unnecessary re-renders
-- Removed all console.log/warn statements (replaced with console.debug where needed)
-- Fixed React hook dependencies, array index keys
-- Fixed Babel metadata plugin crash
-
-## Bug Fixes (April 2026)
-- **Analytics Zero Data Bug**: Fixed BSON Date vs String querying via shared `build_date_filter()` in `utils.py`
-- **Empty Mobile Validation**: Added `field_validator` to `LeadCreate` model
-- **CRM Role Missing**: Added 'crm' to admin create user modal and VALID_ROLES
-- **Bulk Upload Store Linking**: Fixed SM Accounts/Mobile not linking to stores collection
+### Retail Head Submissions View Fixes (April 2026)
+- **Issue 1 Fix**: Submissions now filtered by period (daily/monthly) to match analytics — no stale/empty data on refresh
+- **Issue 2 Fix**: Analytics cards (Total, Approved, Pending, Avg Rating) synced with submission list via shared period filter
+- **Issue 3 Fix**: "Stores Pending Submission" section shows stores that haven't submitted for selected period
+- **Issue 5 Fix**: Date+time displayed on every submission card (both Pending and Reviewed tabs)
+- **Issue 6 Fix**: Monthly/daily toggle now updates both submissions list AND analytics cards consistently
+- New backend endpoint: `GET /api/head/pending-stores?period=daily|monthly`
+- Updated `GET /api/head/submissions` to accept `period` param
+- Updated `GET /api/head/analytics` to use `build_date_filter` for BSON+string date compatibility
 
 ## Pending / Backlog
 ### P1 - Upcoming
