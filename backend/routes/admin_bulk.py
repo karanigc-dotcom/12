@@ -82,7 +82,7 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
     """Bulk upload users — supports all 11 roles. Header-aware."""
     require_admin(current_user)
 
-    VALID_ROLES = {'admin', 'power_user', 'head', 'head_mobile', 'head_marketing', 'head_accounts',
+    VALID_ROLES = {'admin', 'power_user', 'crm', 'head', 'head_mobile', 'head_marketing', 'head_accounts',
                    'manager', 'manager_mobile', 'manager_accounts', 'promoter_incharge', 'promoter'}
     MANAGER_ROLES = {'manager', 'manager_mobile', 'manager_accounts'}
 
