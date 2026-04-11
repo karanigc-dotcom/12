@@ -15,12 +15,14 @@ import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import AIAssistant from '@/components/admin/AIAssistant';
 import HeadSubmissionsView from '@/components/head/HeadSubmissionsView';
 import SubmissionReviewDialog from '@/components/head/SubmissionReviewDialog';
+import HeadLeads from '@/components/head/HeadLeads';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const navItems = [
   { path: '/head', label: 'Submissions', icon: List },
+  { path: '/head/leads', label: 'Leads', icon: Zap },
   { path: '/head/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
   { path: '/head/failed-audits', label: 'Failed Audits', icon: AlertTriangle },
   { path: '/head/promoters', label: 'Promoters', icon: UserCheck },
@@ -178,6 +180,7 @@ const HeadDashboard = () => {
               />
             } />
             <Route path="/mobile-audit" element={<HeadMobileAudit />} />
+            <Route path="/leads" element={<HeadLeads />} />
             <Route path="/failed-audits" element={<FailedAuditResolutions />} />
             <Route path="/promoters" element={<HeadPromoterMaster />} />
             <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/head" />} />

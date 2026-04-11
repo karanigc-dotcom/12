@@ -5,6 +5,10 @@
 - Password: admin123
 - Alt: karan.igc@gmail.com / KKMpass123
 
+## CRM User
+- Email: crm@retailflow.com
+- Password: crm123
+
 ## Power User
 - Email: power@retailflow.com
 - Password: power123

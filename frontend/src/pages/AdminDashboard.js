@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -25,6 +25,10 @@ import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
 import AIAssistant from '@/components/admin/AIAssistant';
 import NewsflashAdmin from '@/components/admin/NewsflashAdmin';
+import CrmLeadList from '@/components/crm/CrmLeadList';
+import LeadCreateForm from '@/components/crm/LeadCreateForm';
+import CrmDashboardView from '@/components/crm/CrmDashboardView';
+import LeadReporting from '@/components/crm/LeadReporting';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -80,6 +84,15 @@ const navGroups = [
     label: 'AI',
     items: [
       { path: '/admin/ai-assistant', label: 'AI Assistant', icon: Bot },
+    ],
+  },
+  {
+    label: 'CRM / Leads',
+    items: [
+      { path: '/admin/crm', label: 'CRM Dashboard', icon: Target },
+      { path: '/admin/leads', label: 'All Leads', icon: Users },
+      { path: '/admin/lead-create', label: 'New Lead', icon: UserCheck },
+      { path: '/admin/lead-reports', label: 'Lead Reports', icon: TrendingUp },
     ],
   },
 ];
@@ -186,6 +199,10 @@ const AdminDashboard = () => {
             <Route path="/incentives" element={<IncentiveManagement />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />
             <Route path="/newsflash" element={<NewsflashAdmin />} />
+            <Route path="/crm" element={<CrmDashboardView />} />
+            <Route path="/leads" element={<CrmLeadList />} />
+            <Route path="/lead-create" element={<LeadCreateForm />} />
+            <Route path="/lead-reports" element={<LeadReporting />} />
           </Routes>
         </main>
       </div>

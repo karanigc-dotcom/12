@@ -18,6 +18,7 @@ import PendingResolutions from '@/components/manager/PendingResolutions';
 import LocationTracker from '@/components/manager/LocationTracker';
 import PromoterAttendance from '@/components/manager/PromoterAttendance';
 import ManagerIncentives from '@/components/manager/ManagerIncentives';
+import ManagerLeads from '@/components/manager/ManagerLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 import { compressImage } from '@/utils/imageCompression';
@@ -267,8 +268,9 @@ const ManagerDashboard = () => {
         )}
 
         <Tabs defaultValue="today" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="today" data-testid="tab-today">Today's Tasks</TabsTrigger>
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="today" data-testid="tab-today">Tasks</TabsTrigger>
+            <TabsTrigger value="leads" data-testid="tab-leads">Leads</TabsTrigger>
             <TabsTrigger value="history" data-testid="tab-history">History</TabsTrigger>
           </TabsList>
 
@@ -368,6 +370,10 @@ const ManagerDashboard = () => {
                 </Card>
               );
             })}
+          </TabsContent>
+
+          <TabsContent value="leads" className="mt-6">
+            <ManagerLeads />
           </TabsContent>
 
           <TabsContent value="history" className="space-y-4 mt-6">

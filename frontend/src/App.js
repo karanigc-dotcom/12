@@ -8,6 +8,7 @@ import HeadDashboard from '@/pages/HeadDashboard';
 import PowerUserDashboard from '@/pages/PowerUserDashboard';
 import PromoterDashboardPage from '@/pages/PromoterDashboard';
 import PromoterInchargeDashboard from '@/pages/PromoterInchargeDashboard';
+import CrmDashboard from '@/pages/CrmDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
@@ -88,11 +89,21 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/crm/*"
+        element={
+          <ProtectedRoute allowedRoles={['crm', 'admin']}>
+            <CrmDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/"
         element={
           user ? (
             user.role === 'admin' ? (
               <Navigate to="/admin" replace />
+            ) : user.role === 'crm' ? (
+              <Navigate to="/crm" replace />
             ) : ['manager', 'manager_mobile', 'manager_accounts'].includes(user.role) ? (
               <Navigate to="/manager" replace />
             ) : user.role === 'power_user' ? (

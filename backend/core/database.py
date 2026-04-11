@@ -131,6 +131,15 @@ async def _create_collection_indexes() -> None:
         (db.promoters, "id", True),
         (db.promoters, "userId", False),
         (db.promoter_attendance, [("promoterId", ASCENDING), ("date", DESCENDING)], False),
+        # Lead Management indexes
+        (db.leads, "id", True),
+        (db.leads, "assignedManagerId", False),
+        (db.leads, "assignedStoreId", False),
+        (db.leads, "retailHeadId", False),
+        (db.leads, "status", False),
+        (db.leads, "priority", False),
+        (db.leads, [("nextFollowUpDate", ASCENDING), ("status", ASCENDING)], False),
+        (db.leads, "lastUpdateAt", False),
     ]
 
     for coll, key, unique in indexes:
