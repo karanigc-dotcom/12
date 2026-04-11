@@ -26,31 +26,29 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Head data isolation by reviewerHeadType
 - Power User dashboard, Date picker/range filters
 - AI CRM Module (Lead scoring, NLP updates, auto-assign, escalation, dashboards)
+- **CRM Lead Forwarding to Promoters** (SM can forward leads, Promoters can return them)
+- **Granular Reporting Filters** (Date Range + Retail Head filters on CRM/Power dashboards; Store + Promoter + Date filters on Head dashboard)
+- **Promoter-wise Closures** in Lead Reports
+- **Promoter Leads Tab** on Promoter Dashboard (Attendance / My Leads / Incentives tabs)
+- **Lead Reports** tab on Power User Dashboard
 
 ## Code Quality Refactoring (April 2026)
 ### Backend (Python)
-- Extracted `_parse_header_columns`, `_get_cell`, `_validate_user_row`, `_build_user_doc` from `bulk_upload_users`
-- Extracted `_resolve_store_roles` from `bulk_upload_stores`
-- Split `_get_detailed_analytics` into `_aggregate_status_counts`, `_aggregate_store_summary`, `_aggregate_chart_data`, `_aggregate_audit_stats`
-- Extracted `_build_submission_filters` from `get_all_submissions`
-- Extracted `_compute_store_task_range`, `_compute_store_audit_range` from `_build_range_summary`
-- Added type hints to `pdf_service.py`
-- Fixed `random` → `secrets` in test_promoter_module.py
-- Fixed `is True` → `== True` → `is True` in test assertions
+- Extracted helper functions from complex admin/bulk routes
+- Added type hints to pdf_service.py
+- Fixed `random` -> `secrets` in tests
 
 ### Frontend (React)
-- Fixed React hook dependencies (useCallback with proper deps in AdminSubmissions, AdminAnalytics)
-- Fixed empty catch blocks in AuthContext.js (added console.warn/debug)
-- Replaced array index keys with unique IDs in 8+ components
-- Extracted nested ternaries into helper functions (MobileAuditTask, PromoterVerification, PowerMobileAudit, MyIncentives)
-- Extracted TaskCard and SubmitTaskDialog from ManagerDashboard (509→~350 lines)
-- Extracted cell renderers in AdminAnalytics as named module components
-- Removed 83 console.log/error/warn statements across codebase
-- Fixed Babel metadata plugin crash (try-catch guard for cross-file prop resolution)
+- Fixed React hook dependencies, empty catch blocks, array index keys
+- Extracted nested ternaries into helper functions
+- Removed 83 console.log statements
+- Fixed Babel metadata plugin crash
 
 ## Bug Fixes (April 2026)
 - **Analytics Zero Data Bug**: Fixed BSON Date vs String querying via shared `build_date_filter()` in `utils.py`
 - **Empty Mobile Validation**: Added `field_validator` to `LeadCreate` model
+- **CRM Role Missing**: Added 'crm' to admin create user modal and VALID_ROLES
+- **Bulk Upload Store Linking**: Fixed SM Accounts/Mobile not linking to stores collection
 
 ## Pending / Backlog
 ### P1 - Upcoming
