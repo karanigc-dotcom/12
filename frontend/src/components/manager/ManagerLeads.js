@@ -6,8 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Phone, Flame, Clock, AlertTriangle, Target, Brain, Zap, ChevronRight } from 'lucide-react';
+import { Phone, Flame, Clock, AlertTriangle, Target, Brain, Zap, ChevronRight, UserPlus, Undo2 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
@@ -26,7 +27,7 @@ const ManagerLeads = () => {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedLead, setSelectedLead] = useState(null);
-  const [view, setView] = useState('action'); // action | all
+  const [view, setView] = useState('action');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -37,7 +38,7 @@ const ManagerLeads = () => {
       ]);
       setDashboard(dashRes.data);
       setLeads(leadsRes.data.leads || []);
-    } catch (err) {
+    } catch {
     } finally {
       setLoading(false);
     }
@@ -52,7 +53,6 @@ const ManagerLeads = () => {
 
   return (
     <div className="space-y-4">
-      {/* Summary Cards - Mobile optimized */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {[
           { label: 'Hot Leads', value: dashboard?.hotLeads || 0, icon: Flame, color: 'text-red-600', bg: 'bg-red-50' },
@@ -75,7 +75,6 @@ const ManagerLeads = () => {
         })}
       </div>
 
-      {/* View Toggle */}
       <div className="flex gap-2">
         <Button variant={view === 'action' ? 'default' : 'outline'} size="sm" onClick={() => setView('action')}
           data-testid="view-action">Today Actions</Button>
@@ -83,7 +82,6 @@ const ManagerLeads = () => {
           data-testid="view-all">All Leads</Button>
       </div>
 
-      {/* Lead Cards - Mobile First */}
       <div className="space-y-2">
         {displayLeads.length === 0 ? (
           <Card><CardContent className="py-8 text-center text-muted-foreground">
@@ -106,6 +104,11 @@ const ManagerLeads = () => {
                     <div className="flex items-center gap-3 text-xs text-muted-foreground">
                       <span>{lead.productInterested || 'No product'}</span>
                       <Badge variant="outline" className={`text-[9px] ${STATUS_COLORS[lead.status] || ''}`}>{lead.status}</Badge>
+                      {lead.assignedPromoterName && (
+                        <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200">
+                          <UserPlus className="w-2.5 h-2.5 mr-0.5" />{lead.assignedPromoterName}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
@@ -129,7 +132,6 @@ const ManagerLeads = () => {
         )}
       </div>
 
-      {/* Detail Dialog */}
       {selectedLead && (
         <ManagerLeadDetail lead={selectedLead} onClose={() => setSelectedLead(null)} onRefresh={() => { setSelectedLead(null); fetchData(); }} />
       )}
@@ -143,16 +145,49 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
   const [followUp, setFollowUp] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState(lead);
+  const [showForward, setShowForward] = useState(false);
+  const [promoters, setPromoters] = useState([]);
+  const [selectedPromoter, setSelectedPromoter] = useState('');
+  const [forwardReason, setForwardReason] = useState('');
+  const [forwarding, setForwarding] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
-      } catch (err) {
+      } catch {
       }
     })();
   }, [lead.id]);
+
+  const loadPromoters = useCallback(async () => {
+    if (!detail?.assignedStoreId) return;
+    try {
+      const res = await axios.get(`${API}/leads/store-promoters/${detail.assignedStoreId}`);
+      setPromoters(res.data.promoters || []);
+      setShowForward(true);
+    } catch {
+      toast.error('Failed to load promoters');
+    }
+  }, [detail?.assignedStoreId]);
+
+  const handleForward = async () => {
+    if (!selectedPromoter) { toast.error('Select a promoter'); return; }
+    setForwarding(true);
+    try {
+      await axios.post(`${API}/leads/forward-to-promoter/${lead.id}`, {
+        promoterId: selectedPromoter,
+        reason: forwardReason,
+      });
+      toast.success('Lead forwarded to promoter');
+      onRefresh();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to forward');
+    } finally {
+      setForwarding(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (!status) { toast.error('Select a status'); return; }
@@ -173,20 +208,28 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
 
   const ai = detail.aiScore || {};
   const timeline = [...(detail.timeline || [])].reverse().slice(0, 10);
+  const isForwardedToPromoter = !!detail.assignedPromoterId;
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto p-4">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto p-4" data-testid="mgr-lead-detail-dialog">
         <DialogHeader>
           <DialogTitle className="text-lg">{detail.customerName}</DialogTitle>
         </DialogHeader>
 
-        {/* Big Call Button */}
         <a href={`tel:${detail.mobileNumber}`} className="block">
           <Button className="w-full bg-green-600 hover:bg-green-700 text-white text-lg py-6" data-testid="mgr-detail-call">
             <Phone className="w-5 h-5 mr-2" />Call {detail.mobileNumber}
           </Button>
         </a>
+
+        {/* Promoter assignment indicator */}
+        {isForwardedToPromoter && (
+          <div className="flex items-center gap-2 p-2 bg-purple-50 border border-purple-200 rounded-lg text-sm text-purple-700">
+            <UserPlus className="w-4 h-4" />
+            <span>Assigned to promoter: <strong>{detail.assignedPromoterName}</strong></span>
+          </div>
+        )}
 
         {/* AI Insights */}
         <div className="bg-blue-50 p-3 rounded-lg border border-blue-100" data-testid="mgr-ai-insights">
@@ -215,6 +258,43 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           )}
         </div>
 
+        {/* Forward to Promoter */}
+        {!showForward ? (
+          <Button variant="outline" size="sm" className="w-full border-purple-200 text-purple-700 hover:bg-purple-50"
+            onClick={loadPromoters} data-testid="forward-to-promoter-btn">
+            <UserPlus className="w-4 h-4 mr-2" />Forward to Promoter
+          </Button>
+        ) : (
+          <div className="space-y-2 border border-purple-200 rounded-lg p-3 bg-purple-50/50">
+            <p className="text-xs font-semibold uppercase text-purple-700">Forward to Promoter</p>
+            {promoters.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No active promoters at this store</p>
+            ) : (
+              <>
+                <Select value={selectedPromoter} onValueChange={setSelectedPromoter}>
+                  <SelectTrigger data-testid="promoter-select">
+                    <SelectValue placeholder="Select promoter..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {promoters.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name} ({p.brand} - {p.category})</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input placeholder="Reason (optional)..." value={forwardReason} onChange={(e) => setForwardReason(e.target.value)}
+                  className="text-sm" />
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setShowForward(false)} className="flex-1">Cancel</Button>
+                  <Button size="sm" onClick={handleForward} disabled={forwarding || !selectedPromoter}
+                    className="flex-1 bg-purple-600 hover:bg-purple-700 text-white" data-testid="confirm-forward-btn">
+                    {forwarding ? 'Forwarding...' : 'Forward'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Quick Status Update */}
         <div className="space-y-2 border rounded-lg p-3">
           <p className="text-xs font-semibold uppercase text-muted-foreground">Update Status</p>
@@ -238,7 +318,11 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Timeline</p>
           <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
             {timeline.map((e) => (
-              <div key={e.id} className="text-xs border-l-2 border-gray-200 pl-2 py-0.5">
+              <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${
+                e.type === 'forwarded_to_promoter' ? 'border-purple-400' :
+                e.type === 'returned_to_manager' ? 'border-green-400' :
+                'border-gray-200'
+              }`}>
                 <p>{e.note}</p>
                 <p className="text-muted-foreground">{e.timestamp?.slice(0, 16).replace('T', ' ')}</p>
               </div>

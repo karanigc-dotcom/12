@@ -18,7 +18,8 @@ router = APIRouter(prefix="/leads", tags=["Lead Management"])
 CRM_ROLES = ['crm', 'admin']
 HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
 MANAGER_ROLES = ['manager', 'manager_mobile', 'manager_accounts']
-ALL_LEAD_ROLES = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES
+PROMOTER_ROLES = ['promoter']
+ALL_LEAD_ROLES = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES + PROMOTER_ROLES
 
 
 def require_lead_access(user: User):
@@ -68,6 +69,15 @@ class LeadReassign(BaseModel):
     reason: str = ''
 
 
+class LeadForwardToPromoter(BaseModel):
+    promoterId: str
+    reason: str = ''
+
+
+class LeadReturnToManager(BaseModel):
+    notes: str = ''
+
+
 # --- Helper Functions ---
 async def _enrich_lead(lead: dict) -> dict:
     """Add computed fields to a lead document for API response."""
@@ -75,22 +85,24 @@ async def _enrich_lead(lead: dict) -> dict:
     lead['storeName'] = store.get('name', '') if store else ''
     lead['retailHeadName'] = store.get('retailHeadName', '') if store else ''
 
-    # Compute days since creation
     try:
         created = datetime.fromisoformat(lead['createdAt'].replace('Z', '+00:00'))
         lead['daysSinceCreation'] = (datetime.now(timezone.utc) - created).days
     except Exception:
         lead['daysSinceCreation'] = 0
 
-    # Check escalation conditions
     lead['isEscalated'] = _check_escalation(lead)
+
+    # Enrich promoter name if assigned
+    if lead.get('assignedPromoterId'):
+        prom = await db.promoters.find_one({'id': lead['assignedPromoterId']}, {'_id': 0, 'name': 1})
+        lead['assignedPromoterName'] = prom['name'] if prom else lead.get('assignedPromoterName', '')
+
     return lead
 
 
 def _check_escalation(lead: dict) -> bool:
-    """Check if lead should be escalated."""
     ai = lead.get('aiScore', {})
-    # Escalate if: high probability but not closed, or no update in 24hrs, or poor quality updates
     if ai.get('closureProbability', 0) >= 70 and lead.get('status') not in ('Closed Won', 'Closed Lost'):
         return True
     if lead.get('lastUpdateAt'):
@@ -106,12 +118,9 @@ def _check_escalation(lead: dict) -> bool:
 
 
 async def _auto_assign_manager(store_id: str) -> dict:
-    """Find the store's assigned manager."""
     store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
     if not store:
         return {'managerId': None, 'managerEmail': None, 'retailHeadId': store_id}
-
-    # Find the primary manager for this store
     manager = await db.users.find_one(
         {'storeId': store_id, 'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}},
         {'_id': 0, 'id': 1, 'email': 1, 'role': 1}
@@ -125,7 +134,6 @@ async def _auto_assign_manager(store_id: str) -> dict:
 
 
 def _add_timeline_event(lead: dict, event_type: str, note: str, user_email: str, extra: dict = None):
-    """Add an event to the lead timeline."""
     event = {
         'id': str(uuid.uuid4()),
         'type': event_type,
@@ -140,14 +148,23 @@ def _add_timeline_event(lead: dict, event_type: str, note: str, user_email: str,
     lead['timeline'].append(event)
 
 
+def _build_date_range_q(date_from: str = None, date_to: str = None) -> dict:
+    """Build date filter on createdAt field for leads."""
+    if not date_from and not date_to:
+        return {}
+    q = {}
+    if date_from:
+        q['$gte'] = date_from
+    if date_to:
+        q['$lte'] = date_to + 'T23:59:59'
+    return {'createdAt': q} if q else {}
+
+
 # --- LEAD CRUD ---
 
 @router.post('/create')
 async def create_lead(data: LeadCreate, current_user: User = Depends(get_current_user)):
-    """Create a new lead (CRM/Admin only)."""
     require_crm(current_user)
-
-    # Auto-assign manager
     assignment = await _auto_assign_manager(data.assignedStoreId)
 
     lead = {
@@ -162,6 +179,8 @@ async def create_lead(data: LeadCreate, current_user: User = Depends(get_current
         'assignedStoreId': data.assignedStoreId,
         'assignedManagerId': assignment['managerId'],
         'assignedManagerEmail': assignment['managerEmail'],
+        'assignedPromoterId': None,
+        'assignedPromoterName': None,
         'retailHeadId': assignment['retailHeadId'],
         'retailHeadName': assignment.get('retailHeadName', ''),
         'notes': data.notes,
@@ -176,12 +195,10 @@ async def create_lead(data: LeadCreate, current_user: User = Depends(get_current
         'escalationHistory': [],
     }
 
-    # Add creation event to timeline
     _add_timeline_event(lead, 'created', f'Lead created by {current_user.email}', current_user.email)
     if assignment['managerId']:
         _add_timeline_event(lead, 'assigned', f'Auto-assigned to {assignment["managerEmail"]}', 'system')
 
-    # AI Score on creation
     try:
         lead['aiScore'] = await score_lead(lead)
         _add_timeline_event(lead, 'ai_score', f'AI Score: {lead["aiScore"].get("temperature")} ({lead["aiScore"].get("closureProbability")}%)', 'AI')
@@ -205,23 +222,21 @@ async def list_leads(
     page_size: int = 50,
     current_user: User = Depends(get_current_user),
 ):
-    """List leads with role-based filtering."""
     require_lead_access(current_user)
 
     query = {}
 
     # Role-based filtering
     if current_user.role in CRM_ROLES:
-        pass  # CRM/Admin see all
+        pass
     elif current_user.role in HEAD_ROLES:
-        # Head sees only leads for their assigned stores
         assigned = current_user.assignedStores or []
         query['assignedStoreId'] = {'$in': assigned} if assigned else '__none__'
     elif current_user.role in MANAGER_ROLES:
-        # Manager sees only their assigned leads
         query['assignedManagerId'] = current_user.id
+    elif current_user.role in PROMOTER_ROLES:
+        query['assignedPromoterId'] = current_user.id
 
-    # Filters
     if status and status != 'all':
         query['status'] = status
     if priority and priority != 'all':
@@ -248,7 +263,6 @@ async def list_leads(
     leads = await db.leads.find(query, {'_id': 0}).sort('lastUpdateAt', -1).skip(skip).limit(page_size).to_list(page_size)
     total = await db.leads.count_documents(query, maxTimeMS=5000)
 
-    # Enrich with computed fields
     enriched = []
     stores_cache = {}
     for lead in leads:
@@ -267,15 +281,15 @@ async def list_leads(
 
 @router.get('/detail/{lead_id}')
 async def get_lead_detail(lead_id: str, current_user: User = Depends(get_current_user)):
-    """Get full lead details with timeline."""
     require_lead_access(current_user)
 
     lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
 
-    # Access check
     if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
+        raise HTTPException(status_code=403, detail='Not your lead')
+    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != current_user.id:
         raise HTTPException(status_code=403, detail='Not your lead')
     if current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
@@ -287,22 +301,21 @@ async def get_lead_detail(lead_id: str, current_user: User = Depends(get_current
 
 @router.post('/update/{lead_id}')
 async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depends(get_current_user)):
-    """Update lead status (Store Manager, CRM, Admin)."""
     require_lead_access(current_user)
 
     lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
 
-    # Access check for managers
+    # Access check: managers and promoters can only update their own leads
     if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
         raise HTTPException(status_code=403, detail='Not your lead')
+    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != current_user.id:
+        raise HTTPException(status_code=403, detail='Not your lead')
 
-    # Validation: cannot close without notes
     if data.status in ('Closed Won', 'Closed Lost') and not data.notes:
         raise HTTPException(status_code=400, detail='Notes required to close a lead')
 
-    # AI NLP analysis on the update
     ai_analysis = None
     if data.notes:
         try:
@@ -310,7 +323,6 @@ async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depen
         except Exception as e:
             logger.warning(f"AI NLP failed: {e}")
 
-    # Build timeline event
     note = f'Status: {data.status}'
     if data.notes:
         note += f' | {data.notes}'
@@ -322,12 +334,21 @@ async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depen
         'lastUpdateAt': datetime.now(timezone.utc).isoformat(),
         'lastUpdateBy': current_user.email,
     }
+
+    # Track who closed the lead (promoter vs manager)
+    if data.status in ('Closed Won', 'Closed Lost'):
+        update_doc['closedBy'] = current_user.email
+        update_doc['closedByRole'] = current_user.role
+        if current_user.role in PROMOTER_ROLES:
+            update_doc['closedByPromoterId'] = current_user.id
+        elif current_user.role in MANAGER_ROLES:
+            update_doc['closedByManagerId'] = current_user.id
+
     if data.nextFollowUpDate:
         update_doc['nextFollowUpDate'] = data.nextFollowUpDate
     if ai_analysis:
         update_doc['lastUpdateQuality'] = ai_analysis.get('quality', 'average')
 
-    # Add timeline
     timeline_event = {
         'id': str(uuid.uuid4()),
         'type': 'status_update',
@@ -367,7 +388,6 @@ async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depen
 
 @router.post('/remark/{lead_id}')
 async def add_remark(lead_id: str, data: LeadRemark, current_user: User = Depends(get_current_user)):
-    """Add internal remark (CRM, Admin, Head)."""
     if current_user.role not in CRM_ROLES + HEAD_ROLES:
         raise HTTPException(status_code=403, detail='Cannot add remarks')
 
@@ -391,7 +411,6 @@ async def add_remark(lead_id: str, data: LeadRemark, current_user: User = Depend
 
 @router.post('/reassign/{lead_id}')
 async def reassign_lead(lead_id: str, data: LeadReassign, current_user: User = Depends(get_current_user)):
-    """Reassign lead to a different store (CRM/Admin only)."""
     require_crm(current_user)
 
     lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
@@ -413,6 +432,8 @@ async def reassign_lead(lead_id: str, data: LeadReassign, current_user: User = D
             'assignedStoreId': data.newStoreId,
             'assignedManagerId': assignment['managerId'],
             'assignedManagerEmail': assignment['managerEmail'],
+            'assignedPromoterId': None,
+            'assignedPromoterName': None,
             'retailHeadId': assignment['retailHeadId'],
             'lastUpdateAt': datetime.now(timezone.utc).isoformat(),
         },
@@ -421,9 +442,95 @@ async def reassign_lead(lead_id: str, data: LeadReassign, current_user: User = D
     return {'success': True, 'newManager': assignment['managerEmail']}
 
 
+# --- PROMOTER FORWARDING ---
+
+@router.post('/forward-to-promoter/{lead_id}')
+async def forward_to_promoter(lead_id: str, data: LeadForwardToPromoter, current_user: User = Depends(get_current_user)):
+    """Store Manager forwards a lead to an active promoter at their store."""
+    if current_user.role not in MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail='Only store managers can forward leads')
+
+    lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
+    if not lead:
+        raise HTTPException(status_code=404, detail='Lead not found')
+    if lead.get('assignedManagerId') != current_user.id:
+        raise HTTPException(status_code=403, detail='Not your lead')
+
+    # Verify promoter exists and is active at this store
+    promoter = await db.promoters.find_one(
+        {'id': data.promoterId, 'storeId': lead.get('assignedStoreId'), 'status': 'active'},
+        {'_id': 0, 'id': 1, 'name': 1, 'email': 1}
+    )
+    if not promoter:
+        raise HTTPException(status_code=400, detail='Promoter not found or not active at this store')
+
+    event = {
+        'id': str(uuid.uuid4()),
+        'type': 'forwarded_to_promoter',
+        'note': f'Forwarded to promoter {promoter["name"]} by {current_user.email}. {data.reason}'.strip(),
+        'userEmail': current_user.email,
+        'timestamp': datetime.now(timezone.utc).isoformat(),
+        'promoterId': promoter['id'],
+        'promoterName': promoter['name'],
+    }
+
+    await db.leads.update_one({'id': lead_id}, {
+        '$set': {
+            'assignedPromoterId': promoter['id'],
+            'assignedPromoterName': promoter['name'],
+            'lastUpdateAt': datetime.now(timezone.utc).isoformat(),
+        },
+        '$push': {'timeline': event},
+    })
+    return {'success': True, 'promoterName': promoter['name']}
+
+
+@router.post('/return-to-manager/{lead_id}')
+async def return_to_manager(lead_id: str, data: LeadReturnToManager, current_user: User = Depends(get_current_user)):
+    """Promoter returns a lead back to the store manager."""
+    if current_user.role not in PROMOTER_ROLES:
+        raise HTTPException(status_code=403, detail='Only promoters can return leads')
+
+    lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
+    if not lead:
+        raise HTTPException(status_code=404, detail='Lead not found')
+    if lead.get('assignedPromoterId') != current_user.id:
+        raise HTTPException(status_code=403, detail='Not your lead')
+
+    event = {
+        'id': str(uuid.uuid4()),
+        'type': 'returned_to_manager',
+        'note': f'Returned to manager by {current_user.email}. {data.notes}'.strip(),
+        'userEmail': current_user.email,
+        'timestamp': datetime.now(timezone.utc).isoformat(),
+    }
+
+    await db.leads.update_one({'id': lead_id}, {
+        '$set': {
+            'assignedPromoterId': None,
+            'assignedPromoterName': None,
+            'lastUpdateAt': datetime.now(timezone.utc).isoformat(),
+        },
+        '$push': {'timeline': event},
+    })
+    return {'success': True}
+
+
+@router.get('/store-promoters/{store_id}')
+async def get_store_promoters(store_id: str, current_user: User = Depends(get_current_user)):
+    """Get active promoters for a store (used by SM to pick a promoter)."""
+    if current_user.role not in MANAGER_ROLES + CRM_ROLES:
+        raise HTTPException(status_code=403, detail='Access denied')
+
+    promoters = await db.promoters.find(
+        {'storeId': store_id, 'status': 'active'},
+        {'_id': 0, 'id': 1, 'name': 1, 'email': 1, 'brand': 1, 'category': 1}
+    ).to_list(200)
+    return {'promoters': promoters}
+
+
 @router.post('/escalate/{lead_id}')
 async def escalate_lead(lead_id: str, data: LeadRemark, current_user: User = Depends(get_current_user)):
-    """Manually escalate a lead."""
     if current_user.role not in CRM_ROLES + HEAD_ROLES:
         raise HTTPException(status_code=403, detail='Cannot escalate')
 
@@ -444,12 +551,26 @@ async def escalate_lead(lead_id: str, data: LeadRemark, current_user: User = Dep
 # --- DASHBOARD ENDPOINTS ---
 
 @router.get('/dashboard/crm')
-async def crm_dashboard(current_user: User = Depends(get_current_user)):
-    """CRM dashboard summary cards."""
+async def crm_dashboard(
+    retail_head_id: str = None,
+    date_from: str = None,
+    date_to: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """CRM dashboard summary cards with optional retail-head and date filters."""
     require_crm(current_user)
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
+    base_match = {}
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(500)
+        base_match['assignedStoreId'] = {'$in': [s['storeId'] for s in head_stores]}
+    date_q = _build_date_range_q(date_from, date_to)
+    if date_q:
+        base_match.update(date_q)
+
     pipeline = [
+        {'$match': base_match} if base_match else {'$match': {}},
         {'$facet': {
             'byStatus': [{'$group': {'_id': '$status', 'count': {'$sum': 1}}}],
             'byPriority': [{'$group': {'_id': '$priority', 'count': {'$sum': 1}}}],
@@ -487,7 +608,6 @@ async def crm_dashboard(current_user: User = Depends(get_current_user)):
 
 @router.get('/dashboard/manager')
 async def manager_lead_dashboard(current_user: User = Depends(get_current_user)):
-    """Store manager lead dashboard."""
     if current_user.role not in MANAGER_ROLES:
         raise HTTPException(status_code=403, detail='Manager access required')
 
@@ -499,7 +619,6 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
     escalations = await db.leads.count_documents({**base_q, 'aiScore.updateQuality': 'poor'})
     total = await db.leads.count_documents({'assignedManagerId': current_user.id})
 
-    # Today's action list: follow-ups + hot leads, sorted by AI priority
     action_leads = await db.leads.find(
         {'assignedManagerId': current_user.id, '$or': [
             {'nextFollowUpDate': today},
@@ -518,8 +637,14 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
 
 
 @router.get('/dashboard/head')
-async def head_lead_dashboard(current_user: User = Depends(get_current_user)):
-    """Retail head lead dashboard — store performance view."""
+async def head_lead_dashboard(
+    store_id: str = None,
+    promoter_id: str = None,
+    date_from: str = None,
+    date_to: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Retail head lead dashboard with store/promoter/date filters."""
     if current_user.role not in HEAD_ROLES:
         raise HTTPException(status_code=403, detail='Head access required')
 
@@ -528,10 +653,17 @@ async def head_lead_dashboard(current_user: User = Depends(get_current_user)):
         return {'stores': [], 'summary': {}}
 
     base_q = {'assignedStoreId': {'$in': assigned}}
+    if store_id and store_id != 'all':
+        base_q['assignedStoreId'] = store_id
+    if promoter_id and promoter_id != 'all':
+        base_q['assignedPromoterId'] = promoter_id
+    date_q = _build_date_range_q(date_from, date_to)
+    if date_q:
+        base_q.update(date_q)
+
     open_q = {**base_q, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
-    # Store performance aggregation
     pipeline = [
         {'$match': base_q},
         {'$group': {
@@ -564,12 +696,37 @@ async def head_lead_dashboard(current_user: User = Depends(get_current_user)):
             'escalations': sa['escalated'],
         })
 
-    # Summary
     hot_total = await db.leads.count_documents({**open_q, 'priority': 'Hot'})
     overdue = await db.leads.count_documents({**open_q, 'nextFollowUpDate': {'$lt': today}})
 
+    # Promoter-wise breakdown for this head's stores
+    promoter_pipeline = [
+        {'$match': {**base_q, 'assignedPromoterId': {'$ne': None}}},
+        {'$group': {
+            '_id': '$assignedPromoterId',
+            'promoterName': {'$first': '$assignedPromoterName'},
+            'total': {'$sum': 1},
+            'closedWon': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+            'closedLost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+        }}
+    ]
+    promoter_agg = await db.leads.aggregate(promoter_pipeline).to_list(200)
+    promoter_data = []
+    for pa in promoter_agg:
+        pt = pa['total']
+        pw = pa['closedWon']
+        promoter_data.append({
+            'promoterId': pa['_id'],
+            'promoterName': pa['promoterName'] or 'Unknown',
+            'totalLeads': pt,
+            'closedWon': pw,
+            'closedLost': pa['closedLost'],
+            'conversionRate': round(pw / pt * 100, 1) if pt else 0,
+        })
+
     return {
         'stores': store_data,
+        'promoterBreakdown': sorted(promoter_data, key=lambda x: x['closedWon'], reverse=True),
         'summary': {
             'hotLeads': hot_total,
             'overdueFollowups': overdue,
@@ -578,12 +735,48 @@ async def head_lead_dashboard(current_user: User = Depends(get_current_user)):
     }
 
 
+@router.get('/dashboard/promoter')
+async def promoter_lead_dashboard(current_user: User = Depends(get_current_user)):
+    """Promoter's own lead dashboard."""
+    if current_user.role not in PROMOTER_ROLES:
+        raise HTTPException(status_code=403, detail='Promoter access required')
+
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    base_q = {'assignedPromoterId': current_user.id}
+    open_q = {**base_q, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
+
+    total = await db.leads.count_documents(base_q)
+    active = await db.leads.count_documents(open_q)
+    won = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
+    today_followups = await db.leads.count_documents({**open_q, 'nextFollowUpDate': today})
+
+    action_leads = await db.leads.find(
+        {**open_q},
+        {'_id': 0, 'timeline': 0}
+    ).sort('lastUpdateAt', -1).limit(20).to_list(20)
+
+    return {
+        'totalLeads': total,
+        'activeLeads': active,
+        'closedWon': won,
+        'todayFollowups': today_followups,
+        'actionList': action_leads,
+    }
+
+
 # --- REPORTING ---
 
 @router.get('/report/summary')
-async def lead_report_summary(current_user: User = Depends(get_current_user)):
-    """AI-powered lead reporting summary."""
-    if current_user.role not in CRM_ROLES + HEAD_ROLES:
+async def lead_report_summary(
+    retail_head_id: str = None,
+    store_id: str = None,
+    promoter_id: str = None,
+    date_from: str = None,
+    date_to: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Lead reporting summary with filters."""
+    if current_user.role not in CRM_ROLES + HEAD_ROLES + ['power_user']:
         raise HTTPException(status_code=403, detail='No report access')
 
     base_q = {}
@@ -591,13 +784,25 @@ async def lead_report_summary(current_user: User = Depends(get_current_user)):
         assigned = current_user.assignedStores or []
         base_q['assignedStoreId'] = {'$in': assigned}
 
+    # Apply filters
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(500)
+        base_q['assignedStoreId'] = {'$in': [s['storeId'] for s in head_stores]}
+    if store_id and store_id != 'all':
+        base_q['assignedStoreId'] = store_id
+    if promoter_id and promoter_id != 'all':
+        base_q['assignedPromoterId'] = promoter_id
+    date_q = _build_date_range_q(date_from, date_to)
+    if date_q:
+        base_q.update(date_q)
+
     total = await db.leads.count_documents(base_q)
     won = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
     lost = await db.leads.count_documents({**base_q, 'status': 'Closed Lost'})
     active = total - won - lost
 
     # Store-wise conversion
-    pipeline = [
+    store_pipeline = [
         {'$match': base_q},
         {'$group': {
             '_id': '$assignedStoreId',
@@ -605,7 +810,7 @@ async def lead_report_summary(current_user: User = Depends(get_current_user)):
             'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
         }}
     ]
-    store_conv = await db.leads.aggregate(pipeline).to_list(500)
+    store_conv = await db.leads.aggregate(store_pipeline).to_list(500)
 
     stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
     sn = {s['storeId']: s.get('name', s['storeId']) for s in stores}
@@ -621,6 +826,34 @@ async def lead_report_summary(current_user: User = Depends(get_current_user)):
             'conversionRate': round(sc['won'] / sc['total'] * 100, 1) if sc['total'] else 0,
         })
 
+    # Promoter-wise closures
+    promoter_pipeline = [
+        {'$match': {**base_q, 'assignedPromoterId': {'$ne': None}}},
+        {'$group': {
+            '_id': '$assignedPromoterId',
+            'promoterName': {'$first': '$assignedPromoterName'},
+            'storeId': {'$first': '$assignedStoreId'},
+            'total': {'$sum': 1},
+            'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+            'lost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+        }}
+    ]
+    promoter_conv = await db.leads.aggregate(promoter_pipeline).to_list(500)
+
+    promoter_report = []
+    for pc in promoter_conv:
+        pt = pc['total']
+        pw = pc['won']
+        promoter_report.append({
+            'promoterId': pc['_id'],
+            'promoterName': pc['promoterName'] or 'Unknown',
+            'storeName': sn.get(pc['storeId'], pc['storeId']),
+            'totalLeads': pt,
+            'closedWon': pw,
+            'closedLost': pc['lost'],
+            'conversionRate': round(pw / pt * 100, 1) if pt else 0,
+        })
+
     return {
         'totalLeads': total,
         'closedWon': won,
@@ -628,4 +861,5 @@ async def lead_report_summary(current_user: User = Depends(get_current_user)):
         'active': active,
         'conversionRate': round(won / total * 100, 1) if total else 0,
         'storeReport': sorted(store_report, key=lambda x: x['conversionRate'], reverse=True),
+        'promoterReport': sorted(promoter_report, key=lambda x: x['closedWon'], reverse=True),
     }
