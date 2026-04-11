@@ -24,9 +24,10 @@ const LeadCreateForm = () => {
 
   const fetchStores = useCallback(async () => {
     try {
-      const res = await axios.get(`${API}/admin/stores`);
-      setStores(Array.isArray(res.data) ? res.data : []);
+      const res = await axios.get(`${API}/leads/filter-options`);
+      setStores(Array.isArray(res.data?.stores) ? res.data.stores : []);
     } catch (err) {
+      console.debug('Failed to load stores:', err.message);
     }
   }, []);
 
