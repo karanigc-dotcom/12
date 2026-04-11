@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,18 +15,18 @@ const HeadPromoterMaster = () => {
   const [filterStore, setFilterStore] = useState('all');
   const [search, setSearch] = useState('');
 
-  useEffect(() => { fetchPromoters(); fetchStores(); }, [filterCat, filterStore]);
-
-  const fetchPromoters = async () => {
+  const fetchPromoters = useCallback(async () => {
     const p = new URLSearchParams();
     if (filterCat !== 'all') p.append('category', filterCat);
     if (filterStore !== 'all') p.append('store_id', filterStore);
-    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch (err) { }
-  };
+    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch (err) { console.debug('Failed to load promoters:', err.message); }
+  }, [filterCat, filterStore]);
 
-  const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch (err) { }
-  };
+  const fetchStores = useCallback(async () => {
+    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+  }, []);
+
+  useEffect(() => { fetchPromoters(); fetchStores(); }, [fetchPromoters, fetchStores]);
 
   const filtered = promoters.filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) || p.brand.toLowerCase().includes(search.toLowerCase())

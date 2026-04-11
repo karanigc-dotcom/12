@@ -43,6 +43,7 @@ const TasksManagement = () => {
       const response = await axios.get(`${API}/admin/tasks`);
       setTasks(response.data);
     } catch (error) {
+      console.debug('Failed to load tasks:', error.message);
     }
   };
 

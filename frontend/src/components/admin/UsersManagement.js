@@ -43,6 +43,7 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/users`);
       setUsers(response.data);
     } catch (error) {
+      console.debug('Failed to load users:', error.message);
     }
   };
 
@@ -51,6 +52,7 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/stores`);
       setStores(response.data);
     } catch (error) {
+      console.debug('Failed to load stores:', error.message);
     }
   };
 

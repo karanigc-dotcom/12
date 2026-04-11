@@ -51,6 +51,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
       const heads = response.data.filter(user => user.role === 'head');
       setRetailHeads(heads);
     } catch (error) {
+      console.debug('Failed to load heads:', error.message);
     }
   }, [base]);
 

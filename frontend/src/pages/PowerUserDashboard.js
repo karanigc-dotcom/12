@@ -29,6 +29,7 @@ const PowerUserDashboard = () => {
       const response = await axios.get(`${API}/power/analytics`);
       setStats(response.data);
     } catch (error) {
+      console.debug('Failed to load stats:', error.message);
     }
   }, []);
 

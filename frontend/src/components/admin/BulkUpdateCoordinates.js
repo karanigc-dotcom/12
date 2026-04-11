@@ -193,7 +193,7 @@ const BulkUpdateCoordinates = ({ onUploadComplete }) => {
                   <h5 className="text-xs font-semibold mb-2 text-red-600">Error Details:</h5>
                   <div className="space-y-1">
                     {results.errors.map((error, idx) => (
-                      <div key={idx} className="flex items-start space-x-2 text-xs p-2 bg-red-50 rounded">
+                      <div key={`err-${error.row || idx}`} className="flex items-start space-x-2 text-xs p-2 bg-red-50 rounded">
                         <XCircle className="w-3 h-3 text-red-600 mt-0.5 flex-shrink-0" />
                         <div>
                           <span className="font-medium">Row {error.row}:</span> {error.storeId} - {error.error}
@@ -209,7 +209,7 @@ const BulkUpdateCoordinates = ({ onUploadComplete }) => {
                   <h5 className="text-xs font-semibold mb-2 text-green-600">Successfully Updated:</h5>
                   <div className="space-y-1">
                     {results.success.slice(0, 5).map((success, idx) => (
-                      <div key={idx} className="flex items-start space-x-2 text-xs p-2 bg-green-50 rounded">
+                      <div key={success.storeId || `ok-${idx}`} className="flex items-start space-x-2 text-xs p-2 bg-green-50 rounded">
                         <CheckCircle className="w-3 h-3 text-green-600 mt-0.5 flex-shrink-0" />
                         <div>
                           <span className="font-medium">{success.storeId}:</span> {success.latitude}, {success.longitude}

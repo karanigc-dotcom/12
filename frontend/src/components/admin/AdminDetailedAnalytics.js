@@ -36,6 +36,7 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       const response = await axios.get(`${base}/stores`);
       setStores(response.data);
     } catch (error) {
+      console.debug('Failed to load stores:', error.message);
     }
   };
 

@@ -59,7 +59,7 @@ const SubmissionReviewDialog = ({ submission, onClose, onReviewComplete }) => {
               <Label className="text-sm font-medium">Submitted Images</Label>
               <div className="grid grid-cols-3 gap-3 mt-2">
                 {submission.images.map((img, idx) => (
-                  <div key={idx} className="image-preview aspect-square">
+                  <div key={`img-${idx}-${img.slice(-8)}`} className="image-preview aspect-square">
                     <img src={img} alt={`Submission ${idx + 1}`} />
                   </div>
                 ))}

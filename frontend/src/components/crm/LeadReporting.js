@@ -22,7 +22,7 @@ const LeadReporting = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch (err) { }
+    } catch (err) { console.debug('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchReport = useCallback(async () => {

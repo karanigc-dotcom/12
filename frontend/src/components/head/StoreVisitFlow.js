@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,27 +27,21 @@ const StoreVisitFlow = ({ onClose }) => {
   const [showRemoteOption, setShowRemoteOption] = useState(false);
   const fileRef = useRef(null);
 
-  useEffect(() => {
-    fetchStores();
-    fetchChecklist();
-    checkActiveVisit();
+  const fetchStores = useCallback(async () => {
+    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
   }, []);
 
-  const fetchStores = async () => {
-    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (err) { }
-  };
-
-  const fetchChecklist = async () => {
+  const fetchChecklist = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/head/visit-checklist`);
       setChecklist(res.data);
       const init = {};
       res.data.forEach(item => { init[item.id] = { rating: 5, comment: '', photo: null }; });
       setRatings(init);
-    } catch (err) { }
-  };
+    } catch (err) { console.debug('Failed to load checklist:', err.message); }
+  }, []);
 
-  const checkActiveVisit = async () => {
+  const checkActiveVisit = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/head/active-visit`);
       if (res.data.activeVisit) {
@@ -57,8 +51,14 @@ const StoreVisitFlow = ({ onClose }) => {
         setSelectedStore({ storeId: v.storeId, name: v.storeName });
         setStep(v.status === 'checklist_done' ? 'checkout' : 'checklist');
       }
-    } catch (err) { }
-  };
+    } catch (err) { console.debug('Failed to check active visit:', err.message); }
+  }, []);
+
+  useEffect(() => {
+    fetchStores();
+    fetchChecklist();
+    checkActiveVisit();
+  }, [fetchStores, fetchChecklist, checkActiveVisit]);
 
   const getLocation = () => new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(

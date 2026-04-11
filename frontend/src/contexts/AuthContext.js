@@ -22,7 +22,7 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const logout = useCallback(async () => {
-    try { await axios.post(`${API}/auth/logout`); } catch (err) { console.warn('Logout request failed:', err.message); }
+    try { await axios.post(`${API}/auth/logout`); } catch (err) { console.debug('Logout request failed:', err.message); }
     setUser(null);
     delete axios.defaults.headers.common['Authorization'];
   }, []);

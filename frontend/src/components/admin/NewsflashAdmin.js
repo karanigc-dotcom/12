@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -39,14 +39,14 @@ const NewsflashAdmin = () => {
     requiresAcknowledgement: false, expiryDate: '', active: true,
   });
 
-  useEffect(() => { fetchAlerts(); fetchStores(); }, []);
+  const fetchAlerts = useCallback(async () => {
+    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { console.debug('Failed to load alerts:', err.message); }
+  }, []);
+  const fetchStores = useCallback(async () => {
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+  }, []);
 
-  const fetchAlerts = async () => {
-    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { }
-  };
-  const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { }
-  };
+  useEffect(() => { fetchAlerts(); fetchStores(); }, [fetchAlerts, fetchStores]);
 
   const handleSave = async () => {
     if (!form.title || !form.message || form.targetRoles.length === 0) { toast.error('Title, message, and at least one role required'); return; }

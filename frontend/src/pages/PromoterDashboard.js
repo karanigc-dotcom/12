@@ -30,7 +30,7 @@ const PromoterDashboardPage = () => {
   const fetchToday = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/today`); setData(r.data); }
-    catch (err) { }
+    catch (err) { console.debug('Dashboard fetch error:', err.message); }
     finally { setLoading(false); }
   }, []);
 

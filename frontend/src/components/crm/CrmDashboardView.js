@@ -29,7 +29,7 @@ const CrmDashboardView = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setRetailHeads(res.data.retailHeads || []);
-    } catch (err) { }
+    } catch (err) { console.debug('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchDashboard = useCallback(async () => {

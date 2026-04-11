@@ -89,6 +89,7 @@ const PendingResolutions = () => {
         latitude = position.coords.latitude;
         longitude = position.coords.longitude;
       } catch (geoError) {
+        console.debug('Location unavailable:', geoError.message);
       }
 
       const response = await axios.post(`${API}/manager/submit-resolution`, {

@@ -26,7 +26,7 @@ const HeadLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch (err) { }
+    } catch (err) { console.debug('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -61,6 +61,7 @@ const HeadLeads = () => {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
     } catch (err) {
+      console.debug('Failed to load store leads:', err.message);
     }
   }, [expandedStore]);
 

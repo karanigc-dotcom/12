@@ -126,6 +126,7 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
       } catch (err) {
+        console.debug('Failed to load lead detail:', err.message);
       }
     })();
   }, [lead.id]);

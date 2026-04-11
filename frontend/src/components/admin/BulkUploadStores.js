@@ -178,7 +178,7 @@ const BulkUploadStores = ({ onUploadComplete }) => {
               {results.success.length > 0 && (
                 <div className="max-h-48 overflow-y-auto">
                   {results.success.slice(0, 5).map((s, idx) => (
-                    <div key={idx} className="flex items-start space-x-2 text-xs p-2 bg-green-50 rounded mb-1">
+                    <div key={s.storeId || `success-${idx}`} className="flex items-start space-x-2 text-xs p-2 bg-green-50 rounded mb-1">
                       <CheckCircle className="w-3 h-3 text-green-600 mt-0.5 flex-shrink-0" />
                       <span><strong>Row {s.row}:</strong> {s.storeId} {s.fieldsUpdated ? `— updated: ${s.fieldsUpdated.join(', ')}` : `— ${s.name}`}</span>
                     </div>

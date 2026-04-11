@@ -114,7 +114,7 @@ const AuditUploadDialog = ({ open, onOpenChange, onUploadComplete }) => {
               {uploadResults.errors.length > 0 && (
                 <div className="max-h-32 overflow-y-auto">
                   {uploadResults.errors.map((err, idx) => (
-                    <div key={idx} className="flex items-center gap-2 text-xs p-2 bg-red-50 rounded mb-1">
+                    <div key={`err-${err.row || idx}`} className="flex items-center gap-2 text-xs p-2 bg-red-50 rounded mb-1">
                       <XCircle className="w-3 h-3 text-red-600" />
                       <span>Row {err.row}: {err.error}</span>
                     </div>

@@ -46,6 +46,7 @@ const HeadDashboard = () => {
       const response = await axios.get(`${API}/head/submissions`);
       setSubmissions(response.data);
     } catch (error) {
+      toast.error('Failed to load submissions');
     }
   }, []);
 
@@ -55,6 +56,7 @@ const HeadDashboard = () => {
       setAnalytics(response.data);
       setPeriod(selectedPeriod);
     } catch (error) {
+      toast.error('Failed to load analytics');
     }
   }, []);
 
