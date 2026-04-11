@@ -43,13 +43,13 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Extracted helper functions from complex admin/bulk routes
 - Fixed `random` → `secrets` in tests
 
-### Frontend (React) — Phase 1 + 2
-- Converted 10+ shadowed `fetch()` functions to proper `useCallback` hooks with dependency arrays
-- Fixed 39+ empty catch blocks → added `console.debug` / `toast.error` error handling
+### Frontend (React) — Round 1 + 2 + 3
+- Converted 15+ shadowed `fetch()` functions to proper `useCallback` hooks (including StoreVisitFlow, HeadPromoterMaster, NewsflashAdmin in Round 3)
+- Fixed 50+ empty catch blocks → added `console.debug` / `toast.error` error handling
 - Replaced nested ternaries with explicit if/else in NotificationSettings, MyIncentives, PromoterLeads, PromoterInchargeDashboard
-- Fixed array index keys → stable identifiers (PromoterDashboard, VisitReports, NewsflashAdmin)
+- Fixed 10+ array index keys → stable identifiers (PromoterDashboard, VisitReports, NewsflashAdmin, SubmissionReviewDialog, BulkUploadStores, BulkUpdateCoordinates, AuditUploadDialog)
 - Added `useMemo` for AuthContext value object to prevent unnecessary re-renders
-- Removed 83 console.log statements
+- Removed all console.log/warn statements (replaced with console.debug where needed)
 - Fixed React hook dependencies, array index keys
 - Fixed Babel metadata plugin crash
 
