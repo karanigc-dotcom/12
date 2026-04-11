@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from datetime import datetime, timezone, timedelta
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import uuid
 import logging
 
@@ -44,6 +44,13 @@ class LeadCreate(BaseModel):
     notes: str = ''
     priority: str = 'Warm'
     expectedClosureDate: Optional[str] = None
+
+    @field_validator('mobileNumber')
+    @classmethod
+    def mobile_not_empty(cls, v):
+        if not v or not v.strip():
+            raise ValueError('Mobile number is required')
+        return v.strip()
 
 
 class LeadUpdate(BaseModel):

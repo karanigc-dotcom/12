@@ -1,7 +1,7 @@
 # VALUE PLUS - Store Manager Reporting System PRD
 
 ## Original Problem Statement
-Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily store operations, AI-powered mobile inventory audits, store visits, promoter attendance & incentives. Supports 11 distinct user roles across 350+ stores with SAP B1 HANA integration.
+Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily store operations, AI-powered mobile inventory audits, store visits, promoter attendance & incentives. Supports 12 distinct user roles across 350+ stores with SAP B1 HANA integration. Now includes an AI-powered Lead Management & CRM module.
 
 ## Core Architecture
 - **Frontend**: React 18 (PWA) with Shadcn/UI
@@ -9,11 +9,11 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - **Database**: MongoDB Atlas
 - **Integrations**: OpenAI GPT-4o (Emergent LLM Key), SAP B1 HANA (Push API), Web Push (VAPID)
 
-## User Roles (11)
-Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manager (General/Mobile/Accounts), Promoter Incharge, Promoter
+## User Roles (12)
+Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store Manager (General/Mobile/Accounts), Promoter Incharge, Promoter
 
 ## What's Been Implemented (Complete)
-- Full role-based authentication and routing for 11 roles
+- Full role-based authentication and routing for 12 roles
 - Task template management, Store management, Submission workflow
 - AI-powered mobile IMEI verification (GPT-4o OCR)
 - Store Visit module, Hourly location tracking & push notifications
@@ -26,26 +26,21 @@ Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manage
 - Head data isolation by reviewerHeadType
 - Power User dashboard, Date picker/range filters
 
+## AI CRM Module (April 2026)
+- **Backend**: `leads.py` routes (CRUD, dashboards, reporting), `lead_ai.py` service (GPT-4o scoring & NLP)
+- **Frontend**: CrmDashboard page, CrmLeadList, LeadCreateForm, LeadDetailDrawer components
+- **Features**: AI lead scoring (temperature, closure probability, priority), NLP update analysis, auto-assign to store manager, escalation detection, timeline tracking
+- **Role Access**: CRM/Admin (full), Retail Head (store performance), Store Manager (assigned leads)
+- **Validation**: Mobile number required (non-empty), Notes required for closing leads
+
 ## Recent Bug Fixes (April 2026)
-- **Analytics Zero Data Bug (CRITICAL)**: Fixed date queries across the entire app that used string-only comparison (`$gte`/`$lte` with 'YYYY-MM-DD' strings). This couldn't match BSON Date objects stored in production MongoDB. Created `build_date_filter()` in `/app/backend/routes/utils.py` using `$or` for both types. Applied to:
-  - `/api/admin/detailed-analytics` (now also accepts period, start_date, end_date, store_id params)
-  - `/api/admin/all-submissions` 
-  - `/api/admin/yesterday-summary`
-  - `/api/admin/export-report`
-  - `/api/head/detailed-analytics`
-  - `/api/head/export-report`
-- Frontend `AdminDetailedAnalytics.js` now sends start_date/end_date/store_id query params to backend
-- Daily button now correctly filters to today; Monthly to last 30 days
+- **Analytics Zero Data Bug (CRITICAL)**: Fixed BSON Date vs String querying via shared `build_date_filter()` in `utils.py`
+- **Empty Mobile Validation**: Added `field_validator` to `LeadCreate` model rejecting empty/whitespace mobile numbers
 
 ## Code Quality Improvements (April 2026)
-- Removed hardcoded secrets, improved AuthContext token handling
-- Added useMemo/useCallback hooks to FailedAuditResolutions.js
-- Replaced `is True` with `== True` in Python tests
-- Converted nested ternaries to helper functions
-- Refactored database.py `create_indexes` into 5 helpers
-- Extracted shared Excel helpers module (`excel_helpers.py`)
-- Extracted SystemOverviewCards and TaskSummaryFilters from AdminAnalytics.js
-- Fixed BulkUploadStores.js runtime crash (stray reference)
+- Extracted Excel logic into `excel_helpers.py`, split massive admin functions
+- Extracted SystemOverviewCards and TaskSummaryFilters from AdminAnalytics
+- Replaced `is True` with `== True`, removed nested ternaries, added useMemo/useCallback
 
 ## Pending / Backlog
 ### P1 - Upcoming
@@ -57,14 +52,8 @@ Admin, Power User, Retail Head (General/Mobile/Marketing/Accounts), Store Manage
 - Auto-email digest for scheduled PDF reports
 
 ### P3 - Future
-- Customer Communication (WhatsApp/SMS)
+- Customer Communication (WhatsApp/SMS for billing/lead notifications)
 - Dealer Management & Order Tracking
 - Display Matrix Monitoring
-
-## Test Credentials
-- Admin: admin@retailflow.com / admin123
-- Power User: power@retailflow.com / power123
-- Head: head@retailflow.com / head123
-- Manager: manager@retailflow.com / manager123
-- Promoter Incharge: incharge@retailflow.com / incharge123
-- Promoter: promoter@test.com / 123
+- Call recording AI analysis for CRM
+- Duplicate lead detection & fraud detection
