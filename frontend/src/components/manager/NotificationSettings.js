@@ -49,22 +49,21 @@ const NotificationSettings = () => {
               {isSubscribed ? 'Notifications Enabled' : 'Notifications Disabled'}
             </p>
             <p className="text-xs text-muted-foreground">
-              {permission === 'denied' 
-                ? 'Permission blocked in browser settings' 
-                : isSubscribed 
-                  ? 'You will receive push notifications for upcoming deadlines'
-                  : 'Enable to receive deadline reminders on your device'}
+              {permission === 'denied' && 'Permission blocked in browser settings'}
+              {permission !== 'denied' && isSubscribed && 'You will receive push notifications for upcoming deadlines'}
+              {permission !== 'denied' && !isSubscribed && 'Enable to receive deadline reminders on your device'}
             </p>
           </div>
-          
-          {permission === 'denied' ? (
+
+          {permission === 'denied' && (
             <Button variant="outline" disabled>
               <BellOff className="w-4 h-4 mr-2" />
               Blocked
             </Button>
-          ) : isSubscribed ? (
-            <Button 
-              variant="outline" 
+          )}
+          {permission !== 'denied' && isSubscribed && (
+            <Button
+              variant="outline"
               onClick={unsubscribe}
               disabled={loading}
               data-testid="disable-notifications-btn"
@@ -76,8 +75,9 @@ const NotificationSettings = () => {
               )}
               Disable
             </Button>
-          ) : (
-            <Button 
+          )}
+          {permission !== 'denied' && !isSubscribed && (
+            <Button
               onClick={subscribe}
               disabled={loading}
               className="btn-primary"

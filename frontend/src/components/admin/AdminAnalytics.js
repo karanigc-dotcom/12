@@ -108,7 +108,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
       return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
         weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
       });
-    } catch { return dateStr; }
+    } catch (err) { return dateStr; }
   };
 
   if (!stats) return <div>Loading analytics...</div>;

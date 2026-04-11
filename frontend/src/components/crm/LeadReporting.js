@@ -22,7 +22,7 @@ const LeadReporting = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch { }
+    } catch (err) { }
   }, []);
 
   const fetchReport = useCallback(async () => {
@@ -36,7 +36,7 @@ const LeadReporting = () => {
       if (dateTo) params.append('date_to', dateTo);
       const res = await axios.get(`${API}/leads/report/summary?${params}`);
       setData(res.data);
-    } catch {
+    } catch (err) {
     } finally {
       setLoading(false);
     }

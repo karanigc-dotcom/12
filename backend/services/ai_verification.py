@@ -27,18 +27,18 @@ async def verify_serial_number_in_image(image_url: str, expected_serial: str) ->
                 'message': 'AI verification not configured',
                 'status': 'needs_review'
             }
-        
+
         logger.info(f"Starting AI verification for expected serial: {expected_serial}")
-        
+
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
             session_id=f"audit-verify-{uuid.uuid4()}",
             system_message="You are an expert at reading serial numbers and IMEI numbers from mobile phone images. You must carefully examine images and extract any visible serial numbers, IMEI numbers, or identification codes. Be very careful with similar-looking characters like O/0, I/1/l, S/5, B/8, etc."
         )
-        
+
         # Use OpenAI GPT-4o for vision tasks (original working model)
         chat.with_model("openai", "gpt-4o")
-        
+
         prompt = f"""Analyze this image of a mobile phone box carefully.
 
 TASK: This is a mobile phone box that typically has MULTIPLE IMEI/serial numbers printed on it (usually 2-3 numbers on labels or stickers).
@@ -77,27 +77,26 @@ IMPORTANT:
                 image_bytes = img_response.content
             base64_data = base64.b64encode(image_bytes).decode('utf-8')
             logger.info(f"Downloaded image and converted to base64, length: {len(base64_data)} chars")
-        
+
         # Create ImageContent for OpenAI vision (sets content_type="image" internally)
         image_content = ImageContent(image_base64=base64_data)
-        
+
         # Send message with image
         logger.info("Sending image to GPT-4o for analysis...")
         response = await chat.send_message(
             UserMessage(text=prompt, file_contents=[image_content])
         )
-        
+
         # Get response text
         response_text = response.text if hasattr(response, 'text') else str(response)
         logger.info(f"AI Response received: {response_text[:500]}...")
-        
+
         # Parse response - handle new format with NUMBERS_FOUND and TARGET_PRESENT
         lines = response_text.strip().split('\n')
         numbers_found = ''
         target_present = 'UNCLEAR'
         confidence = 'LOW'
-        explanation = ''
-        
+
         for line in lines:
             line_upper = line.upper().strip()
             # Handle new format
@@ -138,14 +137,13 @@ IMPORTANT:
                     else:
                         confidence = 'LOW'
             elif 'EXPLANATION:' in line_upper or line_upper.startswith('EXPLANATION'):
-                if ':' in line:
-                    explanation = line.split(':', 1)[1].strip()
-        
+                pass  # Explanation parsed but not used in scoring logic
+
         logger.info(f"Parsed - Numbers found: '{numbers_found}', Target present: {target_present}, Confidence: {confidence}")
-        
+
         # Convert confidence to score
         confidence_score = {'HIGH': 0.9, 'MEDIUM': 0.6, 'LOW': 0.3}.get(confidence, 0.3)
-        
+
         # Determine result based on whether target number was found
         if target_present == 'YES':
             return {
@@ -180,7 +178,7 @@ IMPORTANT:
                 'message': 'Could not clearly read numbers on box. Manual review required.',
                 'status': 'needs_review'
             }
-            
+
     except Exception as e:
         logger.error(f"AI verification error: {e}", exc_info=True)
         return {

@@ -25,16 +25,16 @@ async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown events."""
     # Startup
     logger.info("Starting VALUE PLUS Retail Reporting System")
-    
+
     # Create database indexes for optimized queries
     await create_indexes()
-    
+
     # Start background tasks
     await start_background_tasks()
     logger.info("Background tasks started: photo cleanup, deadline notifications")
-    
+
     yield
-    
+
     # Shutdown
     logger.info("Shutting down application")
     await close_db_connection()

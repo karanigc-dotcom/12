@@ -1,8 +1,8 @@
 """Lead Management & CRM Routes — full lifecycle CRUD with AI scoring."""
-from fastapi import APIRouter, HTTPException, Depends, Query
-from datetime import datetime, timezone, timedelta
+from fastapi import APIRouter, HTTPException, Depends
+from datetime import datetime, timezone
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, field_validator
 import uuid
 import logging
 

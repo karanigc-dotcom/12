@@ -34,7 +34,7 @@ const StoreVisitFlow = ({ onClose }) => {
   }, []);
 
   const fetchStores = async () => {
-    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch { }
+    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (err) { }
   };
 
   const fetchChecklist = async () => {
@@ -44,7 +44,7 @@ const StoreVisitFlow = ({ onClose }) => {
       const init = {};
       res.data.forEach(item => { init[item.id] = { rating: 5, comment: '', photo: null }; });
       setRatings(init);
-    } catch { }
+    } catch (err) { }
   };
 
   const checkActiveVisit = async () => {
@@ -57,7 +57,7 @@ const StoreVisitFlow = ({ onClose }) => {
         setSelectedStore({ storeId: v.storeId, name: v.storeName });
         setStep(v.status === 'checklist_done' ? 'checkout' : 'checklist');
       }
-    } catch { }
+    } catch (err) { }
   };
 
   const getLocation = () => new Promise((resolve, reject) => {
@@ -73,7 +73,7 @@ const StoreVisitFlow = ({ onClose }) => {
     if (!file) return;
     setUploading(true);
     try { setStorefrontPhoto(await compressImage(file, { maxWidth: 1600, maxHeight: 1600, quality: 0.8 })); }
-    catch { toast.error('Failed to process photo'); }
+    catch (err) { toast.error('Failed to process photo'); }
     finally { setUploading(false); }
   };
 
@@ -100,7 +100,7 @@ const StoreVisitFlow = ({ onClose }) => {
     try {
       const compressed = await compressImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.7 });
       setRatings(prev => ({ ...prev, [itemId]: { ...prev[itemId], photo: compressed } }));
-    } catch { toast.error('Failed to process photo'); }
+    } catch (err) { toast.error('Failed to process photo'); }
   };
 
   const handleSubmitChecklist = async () => {

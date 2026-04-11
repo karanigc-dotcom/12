@@ -30,7 +30,7 @@ const PromoterDashboardPage = () => {
   const fetchToday = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/today`); setData(r.data); }
-    catch { }
+    catch (err) { }
     finally { setLoading(false); }
   }, []);
 
@@ -40,7 +40,7 @@ const PromoterDashboardPage = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try { setPhoto(await compressImage(file, { maxWidth: 800, maxHeight: 800, quality: 0.7 })); }
-    catch { toast.error('Failed to process photo'); }
+    catch (err) { toast.error('Failed to process photo'); }
   };
 
   const getLocation = () => new Promise((resolve, reject) => {

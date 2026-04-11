@@ -27,7 +27,7 @@ const BulkUploadStores = ({ onUploadComplete }) => {
       link.click();
       link.remove();
       toast.success('Template downloaded');
-    } catch { toast.error('Failed to download template'); }
+    } catch (err) { toast.error('Failed to download template'); }
   };
 
   const handleDownloadCurrent = async () => {
@@ -41,7 +41,7 @@ const BulkUploadStores = ({ onUploadComplete }) => {
       link.click();
       link.remove();
       toast.success('Current store data downloaded — fill missing fields and re-upload');
-    } catch { toast.error('Failed to download'); }
+    } catch (err) { toast.error('Failed to download'); }
   };
 
   const handleFileChange = (e) => {

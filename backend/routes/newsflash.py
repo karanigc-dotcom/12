@@ -2,13 +2,13 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List
+from typing import List
 from pydantic import BaseModel
 import uuid
 import io
 import logging
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.styles import Font, PatternFill
 
 from core.security import User, get_current_user
 from core.database import db

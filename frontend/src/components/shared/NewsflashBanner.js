@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,13 +18,13 @@ const NewsflashBanner = () => {
   const [loading, setLoading] = useState(true);
   const [acking, setAcking] = useState(null);
 
-  useEffect(() => { fetch(); }, []);
-
-  const fetch = async () => {
+  const fetchAlerts = useCallback(async () => {
     try { const r = await axios.get(`${API}/newsflash`); setAlerts(r.data); }
-    catch { }
+    catch (err) { console.debug("Fetch error:", err.message); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
 
   const handleAcknowledge = async (id) => {
     setAcking(id);

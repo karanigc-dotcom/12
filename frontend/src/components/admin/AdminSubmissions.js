@@ -38,7 +38,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
     try {
       const res = await axios.get(`${base}/stores`);
       setStores(res.data);
-    } catch { }
+    } catch (err) { console.debug('Failed to load stores:', err.message); }
   }, [base]);
 
   const fetchRetailHeads = useCallback(async () => {
@@ -46,7 +46,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
       const res = await axios.get(`${base}/users`);
       const heads = Array.isArray(res.data) ? res.data.filter(u => u.role === 'head') : res.data;
       setRetailHeads(heads);
-    } catch { }
+    } catch (err) { console.debug('Failed to load heads:', err.message); }
   }, [base]);
 
   useEffect(() => {
@@ -201,7 +201,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
         try {
           const r = await axios.get(`${base}/submission/${sub.id}`);
           setSelectedSubmission(r.data);
-        } catch {
+        } catch (err) {
           setSelectedSubmission(sub);
         }
       }} />

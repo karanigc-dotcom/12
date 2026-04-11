@@ -18,7 +18,7 @@ POWER_CREDS = {"email": "power@retailflow.com", "password": "power123"}
 
 class TestBackendHealth:
     """Verify backend is running without import errors."""
-    
+
     def test_health_endpoint(self):
         """Test backend health check."""
         response = requests.get(f"{BASE_URL}/api/health", timeout=10)
@@ -28,7 +28,7 @@ class TestBackendHealth:
 
 class TestAdminLogin:
     """Test admin login and dashboard access."""
-    
+
     def test_admin_login_success(self):
         """Admin login with valid credentials."""
         response = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS, timeout=10)
@@ -38,7 +38,7 @@ class TestAdminLogin:
         assert data.get("user", {}).get("role") == "admin", "User is not admin"
         print("✓ Admin login successful")
         return data["token"]
-    
+
     def test_admin_analytics_endpoint(self):
         """Test GET /api/admin/analytics."""
         token = self.test_admin_login_success()
@@ -51,7 +51,7 @@ class TestAdminLogin:
         assert "totalTasks" in data, "Missing totalTasks in analytics"
         assert "totalSubmissions" in data, "Missing totalSubmissions in analytics"
         print(f"✓ Admin analytics: {data['totalUsers']} users, {data['totalStores']} stores, {data['totalTasks']} tasks")
-    
+
     def test_admin_detailed_analytics(self):
         """Test GET /api/admin/detailed-analytics (refactored with helper functions)."""
         token = self.test_admin_login_success()
@@ -66,7 +66,7 @@ class TestAdminLogin:
         assert "totalSubmissions" in data, "Missing totalSubmissions"
         assert "mobileAuditAnalytics" in data, "Missing mobileAuditAnalytics"
         print(f"✓ Detailed analytics: {data['totalSubmissions']} total submissions")
-    
+
     def test_admin_all_submissions_pagination(self):
         """Test GET /api/admin/all-submissions with pagination (uses _build_submission_filters)."""
         token = self.test_admin_login_success()
@@ -86,7 +86,7 @@ class TestAdminLogin:
 
 class TestCRMLogin:
     """Test CRM user login and lead management."""
-    
+
     def test_crm_login_success(self):
         """CRM login with valid credentials."""
         response = requests.post(f"{BASE_URL}/api/auth/login", json=CRM_CREDS, timeout=10)
@@ -96,7 +96,7 @@ class TestCRMLogin:
         assert data.get("user", {}).get("role") == "crm", f"User role is {data.get('user', {}).get('role')}, expected crm"
         print("✓ CRM login successful")
         return data["token"]
-    
+
     def test_crm_dashboard(self):
         """Test GET /api/leads/dashboard/crm."""
         token = self.test_crm_login_success()
@@ -113,21 +113,21 @@ class TestCRMLogin:
 
 class TestLeadValidation:
     """Test lead creation with mobile number validation (field_validator)."""
-    
+
     def get_crm_token(self):
         response = requests.post(f"{BASE_URL}/api/auth/login", json=CRM_CREDS, timeout=10)
         return response.json()["token"]
-    
+
     def test_lead_create_empty_mobile_rejected(self):
         """POST /api/leads/create should reject empty mobile number."""
         token = self.get_crm_token()
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         # Get a valid store ID first
         admin_token = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS, timeout=10).json()["token"]
         stores = requests.get(f"{BASE_URL}/api/admin/stores", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).json()
         store_id = stores[0]["storeId"] if stores else "S1"
-        
+
         # Try to create lead with empty mobile
         lead_data = {
             "customerName": "TEST_EmptyMobile",
@@ -139,16 +139,16 @@ class TestLeadValidation:
         response = requests.post(f"{BASE_URL}/api/leads/create", json=lead_data, headers=headers, timeout=10)
         assert response.status_code == 422, f"Expected 422 for empty mobile, got {response.status_code}: {response.text}"
         print("✓ Empty mobile number correctly rejected with 422")
-    
+
     def test_lead_create_whitespace_mobile_rejected(self):
         """POST /api/leads/create should reject whitespace-only mobile number."""
         token = self.get_crm_token()
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         admin_token = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS, timeout=10).json()["token"]
         stores = requests.get(f"{BASE_URL}/api/admin/stores", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).json()
         store_id = stores[0]["storeId"] if stores else "S1"
-        
+
         lead_data = {
             "customerName": "TEST_WhitespaceMobile",
             "mobileNumber": "   ",  # Whitespace only - should be rejected
@@ -159,16 +159,16 @@ class TestLeadValidation:
         response = requests.post(f"{BASE_URL}/api/leads/create", json=lead_data, headers=headers, timeout=10)
         assert response.status_code == 422, f"Expected 422 for whitespace mobile, got {response.status_code}: {response.text}"
         print("✓ Whitespace-only mobile number correctly rejected with 422")
-    
+
     def test_lead_create_valid_data_success(self):
         """POST /api/leads/create with valid data should succeed."""
         token = self.get_crm_token()
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         admin_token = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS, timeout=10).json()["token"]
         stores = requests.get(f"{BASE_URL}/api/admin/stores", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10).json()
         store_id = stores[0]["storeId"] if stores else "S1"
-        
+
         import uuid
         lead_data = {
             "customerName": f"TEST_ValidLead_{uuid.uuid4().hex[:6]}",
@@ -191,7 +191,7 @@ class TestLeadValidation:
 
 class TestLeadsList:
     """Test GET /api/leads endpoint."""
-    
+
     def test_get_leads_list(self):
         """GET /api/leads returns leads for CRM user."""
         token = requests.post(f"{BASE_URL}/api/auth/login", json=CRM_CREDS, timeout=10).json()["token"]
@@ -206,7 +206,7 @@ class TestLeadsList:
 
 class TestManagerLogin:
     """Test manager login and dashboard."""
-    
+
     def test_manager_login_success(self):
         """Manager login with valid credentials."""
         response = requests.post(f"{BASE_URL}/api/auth/login", json=MANAGER_CREDS, timeout=10)
@@ -216,17 +216,17 @@ class TestManagerLogin:
         assert data.get("user", {}).get("role") == "manager", f"User role is {data.get('user', {}).get('role')}, expected manager"
         print("✓ Manager login successful")
         return data["token"]
-    
+
     def test_manager_dashboard_loads(self):
         """Test manager dashboard endpoints."""
         token = self.test_manager_login_success()
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         # Test manager tasks endpoint
         response = requests.get(f"{BASE_URL}/api/manager/tasks", headers=headers, timeout=10)
         assert response.status_code == 200, f"Manager tasks failed: {response.text}"
         print("✓ Manager tasks endpoint working")
-        
+
         # Test manager today status
         response = requests.get(f"{BASE_URL}/api/manager/today-status", headers=headers, timeout=10)
         assert response.status_code == 200, f"Manager today-status failed: {response.text}"
@@ -235,7 +235,7 @@ class TestManagerLogin:
 
 class TestHeadLogin:
     """Test retail head login and dashboard."""
-    
+
     def test_head_login_success(self):
         """Head login with valid credentials."""
         response = requests.post(f"{BASE_URL}/api/auth/login", json=HEAD_CREDS, timeout=10)
@@ -245,22 +245,22 @@ class TestHeadLogin:
         assert data.get("user", {}).get("role") == "head", f"User role is {data.get('user', {}).get('role')}, expected head"
         print("✓ Head login successful")
         return data["token"]
-    
+
     def test_head_dashboard_loads(self):
         """Test head dashboard endpoints."""
         token = self.test_head_login_success()
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         # Test head submissions endpoint
         response = requests.get(f"{BASE_URL}/api/head/submissions", headers=headers, timeout=10)
         assert response.status_code == 200, f"Head submissions failed: {response.text}"
         print("✓ Head submissions endpoint working")
-        
+
         # Test head analytics
         response = requests.get(f"{BASE_URL}/api/head/analytics?period=daily", headers=headers, timeout=10)
         assert response.status_code == 200, f"Head analytics failed: {response.text}"
         print("✓ Head analytics endpoint working")
-        
+
         # Test head leads dashboard
         response = requests.get(f"{BASE_URL}/api/leads/dashboard/head", headers=headers, timeout=10)
         assert response.status_code == 200, f"Head leads dashboard failed: {response.text}"
@@ -269,7 +269,7 @@ class TestHeadLogin:
 
 class TestPowerUserLogin:
     """Test power user login."""
-    
+
     def test_power_user_login_success(self):
         """Power user login with valid credentials."""
         response = requests.post(f"{BASE_URL}/api/auth/login", json=POWER_CREDS, timeout=10)
@@ -282,19 +282,19 @@ class TestPowerUserLogin:
 
 class TestBackendRoutesRegistered:
     """Verify all backend routes are registered without import errors."""
-    
+
     def test_auth_routes(self):
         """Test auth routes are registered."""
         # Login endpoint
         response = requests.post(f"{BASE_URL}/api/auth/login", json={"email": "test", "password": "test"}, timeout=10)
         assert response.status_code in [200, 401], f"Auth route not registered: {response.status_code}"
         print("✓ Auth routes registered")
-    
+
     def test_admin_routes(self):
         """Test admin routes are registered."""
         token = requests.post(f"{BASE_URL}/api/auth/login", json=ADMIN_CREDS, timeout=10).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         endpoints = [
             "/api/admin/users",
             "/api/admin/stores",
@@ -307,12 +307,12 @@ class TestBackendRoutesRegistered:
             response = requests.get(f"{BASE_URL}{endpoint}", headers=headers, timeout=10)
             assert response.status_code == 200, f"Route {endpoint} failed: {response.status_code}"
         print(f"✓ All {len(endpoints)} admin routes registered and working")
-    
+
     def test_leads_routes(self):
         """Test leads routes are registered."""
         token = requests.post(f"{BASE_URL}/api/auth/login", json=CRM_CREDS, timeout=10).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         endpoints = [
             "/api/leads/list",
             "/api/leads/dashboard/crm",
@@ -322,12 +322,12 @@ class TestBackendRoutesRegistered:
             response = requests.get(f"{BASE_URL}{endpoint}", headers=headers, timeout=10)
             assert response.status_code == 200, f"Route {endpoint} failed: {response.status_code}"
         print(f"✓ All {len(endpoints)} leads routes registered and working")
-    
+
     def test_manager_routes(self):
         """Test manager routes are registered."""
         token = requests.post(f"{BASE_URL}/api/auth/login", json=MANAGER_CREDS, timeout=10).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         endpoints = [
             "/api/manager/tasks",
             "/api/manager/today-status",
@@ -337,12 +337,12 @@ class TestBackendRoutesRegistered:
             response = requests.get(f"{BASE_URL}{endpoint}", headers=headers, timeout=10)
             assert response.status_code == 200, f"Route {endpoint} failed: {response.status_code}"
         print(f"✓ All {len(endpoints)} manager routes registered and working")
-    
+
     def test_head_routes(self):
         """Test head routes are registered."""
         token = requests.post(f"{BASE_URL}/api/auth/login", json=HEAD_CREDS, timeout=10).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
-        
+
         endpoints = [
             "/api/head/submissions",
             "/api/head/analytics",

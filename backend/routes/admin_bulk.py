@@ -172,39 +172,39 @@ async def _resolve_store_roles(row, results, row_idx, store_id):
 async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk upload stores from Excel file."""
     require_admin(current_user)
-    
+
     if not file.filename.endswith(('.xlsx', '.xls')):
         raise HTTPException(status_code=400, detail='Only Excel files are supported')
-    
+
     try:
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
-        
+
         results = {'success': [], 'errors': [], 'total': 0}
-        
+
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
-            
+
             results['total'] += 1
-            
+
             try:
                 store_id = str(row[0]).strip() if row[0] else None
                 name = str(row[1]).strip() if row[1] else None
                 retail_head_email = str(row[2]).strip() if row[2] else None
                 latitude = float(row[8]) if len(row) > 8 and row[8] else None
                 longitude = float(row[9]) if len(row) > 9 and row[9] else None
-                
+
                 if not store_id or not name or not retail_head_email:
                     results['errors'].append({'row': row_idx, 'storeId': store_id or 'N/A', 'error': 'StoreId, Name, and RetailHeadEmail are required'})
                     continue
-                
+
                 retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
                 if not retail_head:
                     results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Retail head with email {retail_head_email} not found'})
                     continue
-                
+
                 existing = await db.stores.find_one({'storeId': store_id})
                 if existing:
                     results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store already exists'})
@@ -232,9 +232,9 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                     'longitude': longitude,
                     'createdAt': datetime.now(timezone.utc).isoformat()
                 }
-                
+
                 await db.stores.insert_one(store_dict)
-                
+
                 # Add store to all assigned heads
                 for uid in [retail_head['id'], resolved.get('retailHeadMobileId'), resolved.get('marketingHeadId'), resolved.get('accountsHeadId')]:
                     if uid:
@@ -243,22 +243,22 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                 for uid in [resolved.get('storeManagerMobileId'), resolved.get('storeAccountsId')]:
                     if uid:
                         await db.users.update_one({'id': uid}, {'$set': {'storeId': store_id}})
-                
+
                 results['success'].append({
                     'row': row_idx,
                     'storeId': store_id,
                     'name': name
                 })
-                
+
             except Exception as e:
                 results['errors'].append({
                     'row': row_idx,
                     'storeId': str(row[0]) if row[0] else 'N/A',
                     'error': str(e)
                 })
-        
+
         return results
-        
+
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
 
@@ -267,32 +267,32 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
 async def bulk_update_coordinates(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk update store coordinates from Excel file."""
     require_admin(current_user)
-    
+
     if not file.filename.endswith(('.xlsx', '.xls')):
         raise HTTPException(status_code=400, detail='Only Excel files are supported')
-    
+
     try:
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
-        
+
         results = {
             'success': [],
             'errors': [],
             'total': 0
         }
-        
+
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
-            
+
             results['total'] += 1
-            
+
             try:
                 store_id = str(row[0]).strip() if row[0] else None
                 latitude = float(row[1]) if row[1] else None
                 longitude = float(row[2]) if row[2] else None
-                
+
                 if not store_id:
                     results['errors'].append({
                         'row': row_idx,
@@ -300,7 +300,7 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                         'error': 'StoreId is required'
                     })
                     continue
-                
+
                 if latitude is None or longitude is None:
                     results['errors'].append({
                         'row': row_idx,
@@ -308,7 +308,7 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                         'error': 'Both Latitude and Longitude are required'
                     })
                     continue
-                
+
                 if not (-90 <= latitude <= 90):
                     results['errors'].append({
                         'row': row_idx,
@@ -316,7 +316,7 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                         'error': f'Invalid latitude: {latitude}. Must be between -90 and 90'
                     })
                     continue
-                
+
                 if not (-180 <= longitude <= 180):
                     results['errors'].append({
                         'row': row_idx,
@@ -324,12 +324,12 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                         'error': f'Invalid longitude: {longitude}. Must be between -180 and 180'
                     })
                     continue
-                
+
                 result = await db.stores.update_one(
                     {'storeId': store_id},
                     {'$set': {'latitude': latitude, 'longitude': longitude}}
                 )
-                
+
                 if result.matched_count == 0:
                     results['errors'].append({
                         'row': row_idx,
@@ -337,14 +337,14 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                         'error': f'Store with ID {store_id} not found'
                     })
                     continue
-                
+
                 results['success'].append({
                     'row': row_idx,
                     'storeId': store_id,
                     'latitude': latitude,
                     'longitude': longitude
                 })
-                
+
             except ValueError as e:
                 results['errors'].append({
                     'row': row_idx,
@@ -357,9 +357,9 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
                     'storeId': str(row[0]) if row[0] else 'N/A',
                     'error': str(e)
                 })
-        
+
         return results
-        
+
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
 
@@ -368,12 +368,12 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
 async def export_stores_for_coordinates(current_user: User = Depends(get_current_user)):
     """Export stores template for adding coordinates."""
     require_admin(current_user)
-    
+
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    
+
     headers = ['StoreId', 'Latitude', 'Longitude', 'StoreName (Reference)']
     wb, ws = create_styled_workbook('Store Coordinates', headers)
-    
+
     for store in stores:
         ws.append([
             store.get('storeId', ''),
@@ -381,9 +381,9 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
             store.get('longitude', ''),
             store.get('name', '')
         ])
-    
+
     set_column_widths(ws, {'A': 15, 'B': 15, 'C': 15, 'D': 25})
-    
+
     return workbook_to_response(wb, 'stores_coordinates.xlsx')
 
 
@@ -391,13 +391,13 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
 async def download_template(template_type: str, current_user: User = Depends(get_current_user)):
     """Download template for bulk upload."""
     require_admin(current_user)
-    
+
     from openpyxl import Workbook
     from openpyxl.styles import Alignment
-    
+
     wb = Workbook()
     ws = wb.active
-    
+
     if template_type == 'users':
         ws.title = 'Users Template'
         headers = ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Notes']
@@ -416,7 +416,7 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.cell(row=nr, column=1, value='VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.')
         ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=5)
         ws.cell(row=nr, column=1).fill = NOTE_FILL
-        
+
     elif template_type == 'stores':
         ws.title = 'Stores Template'
         headers = ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email', 'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude']
@@ -427,7 +427,7 @@ async def download_template(template_type: str, current_user: User = Depends(get
         ws.cell(row=note_row, column=1, value='NOTE: Only StoreId, Name, and RetailHeadEmail are required. All other columns are optional. Use email addresses of already-created users.')
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
         ws.cell(row=note_row, column=1).fill = NOTE_FILL
-    
+
     elif template_type == 'sales':
         ws.title = 'Sales Template'
         headers = ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'MOP1', 'MOP3', 'BillStatus']
@@ -464,14 +464,14 @@ async def download_template(template_type: str, current_user: User = Depends(get
 
     else:
         raise HTTPException(status_code=400, detail='Invalid template type')
-    
+
     for cell in ws[1]:
         cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
         cell.alignment = Alignment(horizontal='center', vertical='center')
-    
+
     auto_column_widths(ws)
-    
+
     return workbook_to_response(wb, f'{template_type}_template.xlsx')
 
 

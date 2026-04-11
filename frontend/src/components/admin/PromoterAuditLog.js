@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,9 +18,7 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
   const [dateTo, setDateTo] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
 
-  useEffect(() => { fetch(); }, [dateFrom, dateTo, actionFilter]);
-
-  const fetch = async () => {
+  const fetchLog = useCallback(async () => {
     setLoading(true);
     try {
       const p = new URLSearchParams();
@@ -29,9 +27,11 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
       if (actionFilter !== 'all') p.append('action', actionFilter);
       const r = await axios.get(`${base}/promoter-audit-log?${p}`);
       setData(r.data);
-    } catch { }
+    } catch (err) { console.debug("Fetch error:", err.message); }
     finally { setLoading(false); }
-  };
+  }, [base, dateFrom, dateTo, actionFilter]);
+
+  useEffect(() => { fetchLog(); }, [fetchLog]);
 
   const handleMasterReset = async () => {
     const confirm1 = window.confirm('WARNING: This will permanently delete ALL promoters, their login accounts, attendance records, verifications, and requests.\n\nThis CANNOT be undone.\n\nAre you sure?');
@@ -44,7 +44,7 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
       const r = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/admin/promoters/master-reset`);
       const d = r.data.deleted;
       toast.success(`Reset complete: ${d.promoters} promoters, ${d.userAccounts} accounts, ${d.attendance} attendance records deleted`);
-      fetch();
+      fetchLog();
     } catch (e) { toast.error(e.response?.data?.detail || 'Reset failed'); }
     finally { setResetting(false); }
   };

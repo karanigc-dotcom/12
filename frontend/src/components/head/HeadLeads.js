@@ -26,7 +26,7 @@ const HeadLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch { }
+    } catch (err) { }
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -39,7 +39,7 @@ const HeadLeads = () => {
       if (dateTo) params.append('date_to', dateTo);
       const res = await axios.get(`${API}/leads/dashboard/head?${params}`);
       setData(res.data);
-    } catch {
+    } catch (err) {
     } finally {
       setLoading(false);
     }
@@ -60,7 +60,7 @@ const HeadLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
-    } catch {
+    } catch (err) {
     }
   }, [expandedStore]);
 

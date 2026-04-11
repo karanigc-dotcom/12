@@ -35,7 +35,7 @@ const AIAssistant = () => {
 
   const fetchHistory = async () => {
     try { const r = await axios.get(`${API}/ai/history?limit=30`); setHistory(r.data); }
-    catch { }
+    catch (err) { console.debug("Fetch error:", err.message); }
   };
 
   const handleSend = async (question) => {

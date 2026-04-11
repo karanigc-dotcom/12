@@ -29,7 +29,7 @@ const CrmDashboardView = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setRetailHeads(res.data.retailHeads || []);
-    } catch { }
+    } catch (err) { }
   }, []);
 
   const fetchDashboard = useCallback(async () => {
@@ -41,7 +41,7 @@ const CrmDashboardView = () => {
       if (dateTo) params.append('date_to', dateTo);
       const res = await axios.get(`${API}/leads/dashboard/crm?${params}`);
       setData(res.data);
-    } catch {
+    } catch (err) {
     } finally {
       setLoading(false);
     }

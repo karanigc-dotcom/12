@@ -33,6 +33,7 @@ export const usePushNotifications = () => {
       const subscription = await registration.pushManager.getSubscription();
       setIsSubscribed(!!subscription);
     } catch (error) {
+      console.debug('Push subscription check failed:', error.message);
     }
   }, []);
 

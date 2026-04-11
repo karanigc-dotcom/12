@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -44,18 +44,18 @@ const PromoterAttendance = () => {
   const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
   const [brands, setBrands] = useState([]);
 
-  useEffect(() => { fetch(); fetchBrands(); }, []);
-
-  const fetch = async () => {
+  const fetchPromoters = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/store-promoters`); setData(r.data); }
-    catch { }
+    catch (err) { toast.error('Failed to load promoters'); }
     finally { setLoading(false); }
-  };
+  }, []);
 
-  const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch { }
-  };
+  const fetchBrands = useCallback(async () => {
+    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch (err) { toast.error('Failed to load brands'); }
+  }, []);
+
+  useEffect(() => { fetchPromoters(); fetchBrands(); }, [fetchPromoters, fetchBrands]);
 
   const handleAddRequest = async () => {
     if (!addForm.name || !addForm.brand) { toast.error('Name and Brand required'); return; }
@@ -63,7 +63,7 @@ const PromoterAttendance = () => {
     try {
       await axios.post(`${API}/manager/promoter-request`, { ...addForm, action: 'add' });
       toast.success('Add request submitted for approval');
-      setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); fetch();
+      setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -73,7 +73,7 @@ const PromoterAttendance = () => {
     setSubmitting(true);
     try {
       await axios.post(`${API}/manager/promoter-request`, { promoterId: removeTarget.id, action: 'remove', reason: removeReason, category: removeTarget.category });
-      toast.success('Remove request submitted'); setRemoveTarget(null); setRemoveReason(''); fetch();
+      toast.success('Remove request submitted'); setRemoveTarget(null); setRemoveReason(''); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -91,7 +91,7 @@ const PromoterAttendance = () => {
       if (editForm.brand && editForm.brand !== editTarget.brand) {
         toast.info('Brand change sent for review');
       }
-      setEditTarget(null); fetch();
+      setEditTarget(null); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -100,7 +100,7 @@ const PromoterAttendance = () => {
     setConfirming(true);
     try {
       await axios.post(`${API}/manager/confirm-attendance`);
-      toast.success('Attendance confirmed!'); fetch();
+      toast.success('Attendance confirmed!'); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setConfirming(false); }
   };

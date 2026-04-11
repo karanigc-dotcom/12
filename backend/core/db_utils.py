@@ -2,7 +2,7 @@
 import asyncio
 import logging
 from functools import wraps
-from typing import TypeVar, Callable, Any
+from typing import TypeVar, Callable
 from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError, AutoReconnect
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ async def retry_db_operation(
     """
     last_exception = None
     current_delay = delay
-    
+
     for attempt in range(max_retries + 1):
         try:
             return await operation()
@@ -48,7 +48,7 @@ async def retry_db_operation(
                 current_delay *= backoff
             else:
                 logger.error(f"Database operation failed after {max_retries + 1} attempts: {e}")
-    
+
     raise last_exception
 
 

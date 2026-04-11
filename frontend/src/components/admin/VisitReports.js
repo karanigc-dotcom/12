@@ -32,7 +32,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
     try {
       const res = await axios.get(`${base}/users`);
       setHeads(Array.isArray(res.data) ? res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : res.data);
-    } catch { }
+    } catch (err) { console.debug('Failed to load heads:', err.message); }
   };
 
   const fetchReport = useCallback(async () => {
@@ -45,14 +45,14 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
       if (headTypeFilter !== 'all') p.append('head_type', headTypeFilter);
       const res = await axios.get(`${base}/visit-reports?${p}`);
       setReport(res.data);
-    } catch { }
+    } catch (err) { console.debug('Failed to load report:', err.message); }
     finally { setLoading(false); }
   }, [base, dateFrom, dateTo, headFilter, headTypeFilter]);
 
   const openDetail = async (visit) => {
     setSelectedVisit(visit);
     try { const res = await axios.get(`${base}/visit-detail/${visit.id}`); setVisitDetail(res.data); }
-    catch { }
+    catch (err) { console.debug('Failed to load visit detail:', err.message); }
   };
 
   const today = startOfDay(new Date());
@@ -253,7 +253,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
               </div>
               <div className="space-y-3">
                 {visitDetail.ratings?.map((r, i) => (
-                  <Card key={i}><CardContent className="py-3">
+                  <Card key={r.checklistTitle || `rating-${i}`}><CardContent className="py-3">
                     <div className="flex justify-between items-start">
                       <div className="flex-1"><span className="font-medium">{r.checklistTitle}</span>
                         {r.comment && <p className="text-xs text-muted-foreground mt-1">{r.comment}</p>}

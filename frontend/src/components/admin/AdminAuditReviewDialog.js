@@ -13,7 +13,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const formatDateTime = (dateStr) => {
   if (!dateStr) return 'N/A';
   try { return new Date(dateStr).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
-  catch { return dateStr; }
+  catch (err) { return dateStr; }
 };
 
 const AdminAuditReviewDialog = ({ audit, onClose, onReviewComplete }) => {

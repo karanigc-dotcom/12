@@ -9,7 +9,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const formatDate = (dateStr) => {
   if (!dateStr) return 'N/A';
   try { return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }
-  catch { return dateStr; }
+  catch (err) { return dateStr; }
 };
 
 const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
@@ -24,7 +24,7 @@ const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
       link.click();
       link.remove();
       toast.success('Failed audits report downloaded');
-    } catch { toast.error('Failed to export report'); }
+    } catch (err) { toast.error('Failed to export report'); }
   };
 
   const handleApproveAll = async () => {

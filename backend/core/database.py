@@ -15,20 +15,20 @@ client = AsyncIOMotorClient(
     maxPoolSize=50,
     minPoolSize=10,
     maxIdleTimeMS=30000,
-    
+
     # Timeout settings - generous for Atlas under load
     connectTimeoutMS=20000,
     serverSelectionTimeoutMS=20000,
     socketTimeoutMS=60000,
-    
+
     # Retry settings
     retryWrites=True,
     retryReads=True,
-    
+
     # Performance settings
     w='majority',
     journal=True,
-    
+
     # Read from secondaries to reduce primary load
     readPreference='secondaryPreferred',
 )

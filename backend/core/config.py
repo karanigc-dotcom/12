@@ -1,7 +1,5 @@
 """Application configuration and environment variables."""
 import os
-import secrets
-import logging
 from pathlib import Path
 from dotenv import load_dotenv
 

@@ -107,7 +107,8 @@ const AdminDashboard = () => {
     try {
       const response = await axios.get(`${API}/admin/analytics`);
       setStats(response.data);
-    } catch (error) {
+    } catch (err) {
+      toast.error('Failed to load analytics');
     }
   }, []);
 

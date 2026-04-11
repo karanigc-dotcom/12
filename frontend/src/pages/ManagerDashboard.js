@@ -48,7 +48,8 @@ const ManagerDashboard = () => {
     try {
       const response = await axios.get(`${API}/manager/tasks`);
       setTasks(response.data);
-    } catch (error) {
+    } catch (err) {
+      toast.error('Failed to load tasks');
     }
   }, []);
 
@@ -56,7 +57,8 @@ const ManagerDashboard = () => {
     try {
       const response = await axios.get(`${API}/manager/today-status`);
       setTodayStatus(response.data);
-    } catch (error) {
+    } catch (err) {
+      toast.error('Failed to load status');
     }
   }, []);
 
@@ -64,7 +66,8 @@ const ManagerDashboard = () => {
     try {
       const response = await axios.get(`${API}/manager/submissions`);
       setSubmissions(response.data);
-    } catch (error) {
+    } catch (err) {
+      toast.error('Failed to load submissions');
     }
   }, []);
 

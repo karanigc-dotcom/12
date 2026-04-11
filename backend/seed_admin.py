@@ -19,11 +19,11 @@ def hash_password(password: str) -> str:
 
 async def seed_admin():
     existing = await db.users.find_one({'email': 'admin@retailflow.com'})
-    
+
     if existing:
         print('Admin user already exists')
         return
-    
+
     admin_user = {
         'id': str(uuid.uuid4()),
         'email': 'admin@retailflow.com',
@@ -34,7 +34,7 @@ async def seed_admin():
         'assignedStores': [],
         'createdAt': datetime.now(timezone.utc).isoformat()
     }
-    
+
     await db.users.insert_one(admin_user)
     print('Admin user created successfully')
     print('Email: admin@retailflow.com')

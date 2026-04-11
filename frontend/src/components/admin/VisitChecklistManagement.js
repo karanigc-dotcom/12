@@ -34,7 +34,7 @@ const VisitChecklistManagement = () => {
     try {
       const res = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`);
       setItems(res.data);
-    } catch { }
+    } catch (err) { console.debug("Fetch error:", err.message); }
   };
 
   const handleSave = async () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ const DetailTable = ({ data, columns, emptyMsg }) => {
         </tr></thead>
         <tbody>
           {data.map((row, i) => (
-            <tr key={i} className="border-b hover:bg-muted/30">
+            <tr key={row.id || row.storeId || `row-${i}`} className="border-b hover:bg-muted/30">
               {columns.map(c => <td key={c.key} className="py-2 px-3 text-xs">{c.render ? c.render(row) : row[c.key] || '—'}</td>)}
             </tr>
           ))}
@@ -37,17 +37,17 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
   const [detailList, setDetailList] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  useEffect(() => { fetch(); }, [brandFilter]);
-
-  const fetch = async () => {
+  const fetchDashboard = useCallback(async () => {
     setLoading(true);
     try {
       const params = brandFilter !== 'all' ? `?brand=${brandFilter}` : '';
       const r = await axios.get(`${base}/promoter-dashboard${params}`);
       setData(r.data);
-    } catch { }
+    } catch (err) { console.debug("Fetch error:", err.message); }
     finally { setLoading(false); }
-  };
+  }, [base, brandFilter]);
+
+  useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
 
   const handleTabClick = async (key) => {
     if (activeTab === key) { setActiveTab(null); setDetailList(null); return; }

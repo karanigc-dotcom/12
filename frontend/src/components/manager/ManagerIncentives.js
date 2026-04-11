@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,19 +13,19 @@ const ManagerIncentives = () => {
   const [billsMonth, setBillsMonth] = useState(null);
   const [bills, setBills] = useState([]);
 
-  useEffect(() => { fetch(); }, []);
-
-  const fetch = async () => {
+  const fetchIncentives = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/my-incentives`); setData(r.data); }
-    catch { }
+    catch (err) { console.debug('Failed to load incentives:', err.message); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => { fetchIncentives(); }, [fetchIncentives]);
 
   const viewBills = async (month) => {
     setBillsMonth(month);
     try { const r = await axios.get(`${API}/manager/my-incentive-bills?month=${month}`); setBills(r.data.bills); }
-    catch { }
+    catch (err) { console.debug('Failed to load bills:', err.message); }
   };
 
   if (loading || (!data?.current && !data?.history?.length)) return null;

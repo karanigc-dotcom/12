@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 import uuid
 import logging
 

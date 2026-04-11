@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
 import { DollarSign, TrendingUp, ChevronRight, ArrowUp } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -19,19 +20,19 @@ const MyIncentives = () => {
   const [billsMonth, setBillsMonth] = useState(null);
   const [bills, setBills] = useState([]);
 
-  useEffect(() => { fetch(); }, []);
-
-  const fetch = async () => {
+  const fetchIncentives = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/my-incentives`); setData(r.data); }
-    catch { }
+    catch (err) { toast.error('Failed to load incentives'); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => { fetchIncentives(); }, [fetchIncentives]);
 
   const viewBills = async (month) => {
     setBillsMonth(month);
     try { const r = await axios.get(`${API}/promoter/my-incentive-bills?month=${month}`); setBills(r.data.bills); }
-    catch { }
+    catch (err) { toast.error('Failed to load bills'); }
   };
 
   if (loading) return null;
@@ -109,7 +110,8 @@ const MyIncentives = () => {
                           </>
                         )}
                       </div>
-                    ) : cat.slabInfo.nextSlab ? (
+                    ) : null}
+                    {!cat.slabInfo.achievedSlab && cat.slabInfo.nextSlab && (
                       <div className="text-xs">
                         <div className="w-full bg-gray-200 rounded-full h-2 mb-1">
                           <div className="bg-primary rounded-full h-2" style={{
@@ -118,7 +120,7 @@ const MyIncentives = () => {
                         </div>
                         <span className="text-primary font-medium">{cat.slabInfo.unitsToNext} units to reach first slab (₹{cat.slabInfo.nextSlab.amount.toLocaleString()})</span>
                       </div>
-                    ) : null}
+                    )}
                   </div>
                 )}
               </CardContent>

@@ -2,13 +2,13 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List
+from typing import Optional
 from pydantic import BaseModel
 import uuid
 import io
 import logging
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.styles import Font, PatternFill
 import openpyxl
 
 from core.security import User, hash_password, get_current_user
@@ -595,7 +595,6 @@ async def bulk_update_promoters(file: UploadFile = File(...), current_user: User
                 existing_users.add(email)
                 results['credentialsCreated'] += 1
             elif password and existing.get('userId'):
-                from pymongo import UpdateOne as UO
                 await db.users.update_one({'id': existing['userId']}, {'$set': {'password': hash_password(password)}})
 
             results['updated'] += 1

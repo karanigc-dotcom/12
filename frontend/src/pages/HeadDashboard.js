@@ -69,7 +69,7 @@ const HeadDashboard = () => {
     try {
       const r = await axios.get(`${API}/head/submission/${submission.id}`);
       setSelectedSubmission(r.data);
-    } catch {
+    } catch (err) {
       setSelectedSubmission(submission);
     }
   };

@@ -68,7 +68,7 @@ class TestAdminDetailedAnalytics:
             params={"start_date": "2026-02-01", "end_date": "2026-02-28"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         # Verify response structure
         assert "totalSubmissions" in data, "Missing totalSubmissions in response"
@@ -79,12 +79,12 @@ class TestAdminDetailedAnalytics:
         assert "chartData" in data, "Missing chartData in response"
         assert "monthlyChartData" in data, "Missing monthlyChartData in response"
         assert "mobileAuditAnalytics" in data, "Missing mobileAuditAnalytics in response"
-        
+
         # With Feb 2026 date range, we should get data (10 submissions exist)
         total = data.get("totalSubmissions", 0)
         print(f"Custom date range (Feb 2026): totalSubmissions={total}")
         print(f"  approved={data.get('approvedSubmissions')}, rejected={data.get('rejectedSubmissions')}, pending={data.get('pendingSubmissions')}")
-        
+
         # The fix should return non-zero data for Feb 2026 range
         # Note: If still 0, the data might be stored differently or not exist
         assert isinstance(total, int), "totalSubmissions should be an integer"
@@ -96,15 +96,15 @@ class TestAdminDetailedAnalytics:
             params={"period": "daily"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "totalSubmissions" in data
         assert "chartData" in data
-        
+
         # Daily period should return chart data for last 7 days
         chart_data = data.get("chartData", [])
         assert len(chart_data) == 7, f"Expected 7 days of chart data, got {len(chart_data)}"
-        
+
         print(f"Daily period: totalSubmissions={data.get('totalSubmissions')}")
 
     def test_detailed_analytics_period_monthly(self, admin_client):
@@ -114,15 +114,15 @@ class TestAdminDetailedAnalytics:
             params={"period": "monthly"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "totalSubmissions" in data
         assert "monthlyChartData" in data
-        
+
         # Monthly period should return chart data for last 30 days
         monthly_chart = data.get("monthlyChartData", [])
         assert len(monthly_chart) == 30, f"Expected 30 days of monthly chart data, got {len(monthly_chart)}"
-        
+
         print(f"Monthly period: totalSubmissions={data.get('totalSubmissions')}")
 
     def test_detailed_analytics_with_store_filter(self, admin_client):
@@ -131,7 +131,7 @@ class TestAdminDetailedAnalytics:
         stores_response = admin_client.get(f"{BASE_URL}/api/admin/stores")
         assert stores_response.status_code == 200
         stores = stores_response.json()
-        
+
         if stores:
             store_id = stores[0].get("storeId")
             response = admin_client.get(
@@ -139,7 +139,7 @@ class TestAdminDetailedAnalytics:
                 params={"start_date": "2026-02-01", "end_date": "2026-02-28", "store_id": store_id}
             )
             assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-            
+
             data = response.json()
             assert "totalSubmissions" in data
             print(f"Store filter ({store_id}): totalSubmissions={data.get('totalSubmissions')}")
@@ -155,15 +155,15 @@ class TestAdminAllSubmissions:
             params={"date_from": "2026-02-01", "date_to": "2026-02-28"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "submissions" in data, "Missing submissions in response"
         assert "total" in data, "Missing total in response"
-        
+
         submissions = data.get("submissions", [])
         total = data.get("total", 0)
         print(f"All submissions (Feb 2026): count={len(submissions)}, total={total}")
-        
+
         # Verify submission structure if any exist
         if submissions:
             sub = submissions[0]
@@ -173,7 +173,7 @@ class TestAdminAllSubmissions:
         """Test all-submissions without date params (defaults to today)."""
         response = admin_client.get(f"{BASE_URL}/api/admin/all-submissions")
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "submissions" in data
         print(f"All submissions (today default): count={len(data.get('submissions', []))}")
@@ -189,15 +189,15 @@ class TestAdminYesterdaySummary:
             params={"date": "2026-02-14"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "date" in data, "Missing date in response"
         assert "stores" in data, "Missing stores in response"
         assert "stats" in data, "Missing stats in response"
-        
+
         stats = data.get("stats", {})
         print(f"Yesterday summary (2026-02-14): stats={stats}")
-        
+
         # Verify stats structure
         assert "totalStores" in stats, "Missing totalStores in stats"
         assert "totalTasks" in stats, "Missing totalTasks in stats"
@@ -209,11 +209,11 @@ class TestAdminYesterdaySummary:
             params={"start_date": "2026-02-13", "end_date": "2026-02-14"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "dateRange" in data, "Missing dateRange in response"
-        assert data.get("dateRange") == True, "Expected dateRange=True for range query"
-        
+        assert data.get("dateRange"), "Expected dateRange=True for range query"
+
         print(f"Yesterday summary (range): dateRange={data.get('dateRange')}, stats={data.get('stats')}")
 
 
@@ -227,11 +227,11 @@ class TestAdminExportReport:
             params={"period": "daily"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}"
-        
+
         content_type = response.headers.get("Content-Type", "")
         assert "spreadsheet" in content_type or "xlsx" in content_type or "octet-stream" in content_type, \
             f"Expected xlsx content type, got {content_type}"
-        
+
         # Check xlsx magic bytes (PK for zip)
         assert response.content[:2] == b'PK', "Response is not a valid xlsx file"
         print(f"Export report (daily): size={len(response.content)} bytes")
@@ -243,7 +243,7 @@ class TestAdminExportReport:
             params={"period": "monthly"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}"
-        
+
         # Check xlsx magic bytes
         assert response.content[:2] == b'PK', "Response is not a valid xlsx file"
         print(f"Export report (monthly): size={len(response.content)} bytes")
@@ -259,11 +259,11 @@ class TestHeadDetailedAnalytics:
             params={"period": "daily"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "chartData" in data, "Missing chartData in response"
         assert "mobileAuditAnalytics" in data, "Missing mobileAuditAnalytics in response"
-        
+
         print(f"Head detailed analytics (daily): chartData length={len(data.get('chartData', []))}")
 
     def test_head_detailed_analytics_monthly(self, head_client):
@@ -273,10 +273,10 @@ class TestHeadDetailedAnalytics:
             params={"period": "monthly"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        
+
         data = response.json()
         assert "monthlyChartData" in data, "Missing monthlyChartData in response"
-        
+
         print(f"Head detailed analytics (monthly): monthlyChartData length={len(data.get('monthlyChartData', []))}")
 
 
@@ -290,7 +290,7 @@ class TestHeadExportReport:
             params={"period": "daily"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}"
-        
+
         # Check xlsx magic bytes
         assert response.content[:2] == b'PK', "Response is not a valid xlsx file"
         print(f"Head export report (daily): size={len(response.content)} bytes")
@@ -302,7 +302,7 @@ class TestHeadExportReport:
             params={"period": "monthly"}
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}"
-        
+
         # Check xlsx magic bytes
         assert response.content[:2] == b'PK', "Response is not a valid xlsx file"
         print(f"Head export report (monthly): size={len(response.content)} bytes")
@@ -318,20 +318,20 @@ class TestBuildDateFilterUtility:
             params={"start_date": "2026-02-01", "end_date": "2026-02-28"}
         )
         assert response.status_code == 200
-        
+
         data = response.json()
-        
+
         # Verify no error field (which would indicate query failure)
         if "error" in data:
             print(f"WARNING: Analytics returned error: {data.get('error')}")
-        
+
         # Verify mobile audit analytics structure
         audit = data.get("mobileAuditAnalytics", {})
         assert "weekly" in audit, "Missing weekly in mobileAuditAnalytics"
         assert "monthly" in audit, "Missing monthly in mobileAuditAnalytics"
-        
+
         weekly = audit.get("weekly", {})
         assert "totalAudits" in weekly, "Missing totalAudits in weekly audit stats"
         assert "verifiedAudits" in weekly, "Missing verifiedAudits in weekly audit stats"
-        
+
         print(f"Mobile audit analytics: weekly={weekly}, monthly={audit.get('monthly')}")

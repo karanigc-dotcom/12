@@ -22,7 +22,7 @@ const PdfDownloadButton = ({ endpoint, filename, label = "PDF", size = "sm", var
       link.remove();
       window.URL.revokeObjectURL(url);
       toast.success('PDF downloaded successfully');
-    } catch {
+    } catch (err) {
       toast.error('Failed to download PDF');
     } finally {
       setLoading(false);

@@ -7,10 +7,9 @@ from pydantic import BaseModel
 import uuid
 import io
 import logging
-import math
 import openpyxl
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.styles import Font, PatternFill
 
 from core.security import User, get_current_user
 from core.database import db

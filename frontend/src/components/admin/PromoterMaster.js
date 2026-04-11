@@ -49,15 +49,15 @@ const PromoterMaster = () => {
       const data = r.data;
       if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
       else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
-    } catch { }
+    } catch (err) { console.debug('Failed to load promoters:', err.message); }
   };
 
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
   };
 
   const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { console.debug('Failed to load brands:', err.message); }
   };
 
   const handleSave = async () => {
@@ -83,7 +83,7 @@ const PromoterMaster = () => {
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this promoter?')) return;
     try { await axios.delete(`${API}/admin/promoters/${id}`); toast.success('Deleted'); fetchPromoters(); }
-    catch { toast.error('Failed'); }
+    catch (err) { toast.error('Failed'); }
   };
 
   const handleResetPassword = async () => {
@@ -126,7 +126,7 @@ const PromoterMaster = () => {
             try { const r = await axios.get(`${API}/admin/download-template/promoters`, {responseType:'blob'});
               const url = window.URL.createObjectURL(new Blob([r.data])); const a = document.createElement('a');
               a.href = url; a.download = 'promoters_template.xlsx'; a.click(); toast.success('Template downloaded');
-            } catch { toast.error('Failed'); }
+            } catch (err) { toast.error('Failed'); }
           }}><Download className="w-3 h-3 mr-1" />Template</Button>
           <label className="cursor-pointer">
             <input type="file" accept=".xlsx,.xls" className="hidden" onChange={async (e) => {

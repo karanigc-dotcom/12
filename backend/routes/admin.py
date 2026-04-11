@@ -1,14 +1,9 @@
 """Admin routes - user, task, store management and analytics."""
-from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Header
-from fastapi.responses import StreamingResponse
-from typing import List, Optional
+from fastapi import APIRouter, HTTPException, Depends, Header
+from typing import Optional
 from datetime import datetime, timezone, timedelta
-import io
 import uuid
 import logging
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
-import openpyxl
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +11,6 @@ from core.security import User, hash_password, get_current_user
 from models.user import UserCreate
 from models.task import TaskTemplate, TaskTemplateCreate
 from models.store import Store, StoreCreate
-from models.submission import DailySubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from routes.excel_helpers import create_styled_workbook, apply_status_style, set_column_widths, workbook_to_response
@@ -37,19 +31,19 @@ def require_admin(current_user: User):
 async def create_user(user_data: UserCreate, current_user: User = Depends(get_current_user)):
     """Create a new user."""
     require_admin(current_user)
-    
+
     existing = await db.users.find_one({'email': user_data.email})
     if existing:
         raise HTTPException(status_code=400, detail='User already exists')
-    
+
     user_dict = user_data.model_dump()
     user_dict['password'] = hash_password(user_dict['password'])
     user_obj = User(**{k: v for k, v in user_dict.items() if k != 'password'})
-    
+
     doc = user_obj.model_dump()
     doc['password'] = user_dict['password']
     doc['createdAt'] = doc['createdAt'].isoformat()
-    
+
     await db.users.insert_one(doc)
     return user_obj
 
@@ -58,18 +52,18 @@ async def create_user(user_data: UserCreate, current_user: User = Depends(get_cu
 async def update_user(user_id: str, user_data: UserCreate, current_user: User = Depends(get_current_user)):
     """Update an existing user."""
     require_admin(current_user)
-    
+
     user_dict = user_data.model_dump()
-    
+
     if user_dict.get('password'):
         user_dict['password'] = hash_password(user_dict['password'])
     else:
         user_dict.pop('password', None)
-    
+
     update_dict = {k: v for k, v in user_dict.items() if k != 'password' or user_dict.get('password')}
-    
+
     await db.users.update_one({'id': user_id}, {'$set': update_dict})
-    
+
     updated_user = await db.users.find_one({'id': user_id}, {'_id': 0, 'password': 0})
     return User(**updated_user)
 
@@ -100,11 +94,11 @@ async def delete_user(user_id: str, current_user: User = Depends(get_current_use
 async def create_task(task_data: TaskTemplateCreate, current_user: User = Depends(get_current_user)):
     """Create a new task template."""
     require_admin(current_user)
-    
+
     task_obj = TaskTemplate(**task_data.model_dump())
     doc = task_obj.model_dump()
     doc['createdAt'] = doc['createdAt'].isoformat()
-    
+
     await db.task_templates.insert_one(doc)
     return task_obj
 
@@ -123,9 +117,9 @@ async def get_tasks(
 async def update_task(task_id: str, task_data: TaskTemplateCreate, current_user: User = Depends(get_current_user)):
     """Update a task template."""
     require_admin(current_user)
-    
+
     await db.task_templates.update_one({'id': task_id}, {'$set': task_data.model_dump()})
-    
+
     task = await db.task_templates.find_one({'id': task_id}, {'_id': 0})
     return TaskTemplate(**task)
 
@@ -535,22 +529,22 @@ async def _get_detailed_analytics(period='monthly', custom_start=None, custom_en
 async def export_admin_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     """Export admin report to Excel."""
     require_admin(current_user)
-    
+
     if period == 'daily':
         start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         end_date = start_date
     else:
         end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    
+
     submissions = await db.submissions.find(
         build_date_filter(start_date, end_date),
         {'_id': 0}
     ).sort('date', -1).to_list(5000)
-    
+
     headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Reviewed By', 'Comments']
     wb, ws = create_styled_workbook('System Report', headers)
-    
+
     for row_idx, submission in enumerate(submissions, 2):
         ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
         ws.cell(row=row_idx, column=2, value=submission.get('storeId', ''))
@@ -562,12 +556,12 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
         ws.cell(row=row_idx, column=8, value=submission.get('submittedAt', ''))
         ws.cell(row=row_idx, column=9, value=submission.get('reviewedBy', 'N/A'))
         ws.cell(row=row_idx, column=10, value=submission.get('comments', ''))
-        
+
         apply_status_style(ws.cell(row=row_idx, column=6), submission.get('status', 'pending'))
-    
+
     set_column_widths(ws, {c: (15 if c in ['A', 'B', 'F', 'G'] else 25) for c in 'ABCDEFGHIJ'})
     ws.column_dimensions['J'].width = 40
-    
+
     filename = f'RetailFlow_System_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
     return workbook_to_response(wb, filename)
 
@@ -576,20 +570,20 @@ async def export_admin_report(period: str = 'monthly', current_user: User = Depe
 async def manual_cleanup_photos(current_user: User = Depends(get_current_user)):
     """Manually trigger cleanup of photos older than 30 days."""
     require_admin(current_user)
-    
+
     cutoff_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    
+
     count = await db.submissions.count_documents(
         {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}}
     )
-    
+
     if count > 0:
         result = await db.submissions.update_many(
             {'date': {'$lt': cutoff_date}, 'images': {'$exists': True, '$ne': []}},
             {'$set': {'images': [], 'imagesCleanedAt': datetime.now(timezone.utc).isoformat()}}
         )
         return {'success': True, 'message': f'Cleaned up images from {result.modified_count} submissions', 'affected': result.modified_count}
-    
+
     return {'success': True, 'message': 'No old submissions with images found', 'affected': 0}
 
 
@@ -826,19 +820,19 @@ async def get_admin_failed_audits(current_user: User = Depends(get_current_user)
     """Get all unresolved failed mobile audits for admin view.
     Shows store name, IMEI details, and date for audits not yet resolved by retail heads."""
     require_admin(current_user)
-    
+
     # Get all unresolved failed audits (pending or resolution_submitted but not approved)
     query = {
         'status': {'$in': ['pending', 'resolution_submitted']}
     }
-    
+
     failed_audits = await db.failed_audit_resolutions.find(query, {'_id': 0}).sort('createdAt', -1).to_list(500)
-    
+
     # Enrich with additional store and retail head info
     store_ids = list(set(a.get('storeId') for a in failed_audits if a.get('storeId')))
     stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(len(store_ids) or 1)
     store_map = {s['storeId']: s for s in stores}
-    
+
     # Enrich audit data
     enriched_audits = []
     for audit in failed_audits:
@@ -851,11 +845,11 @@ async def get_admin_failed_audits(current_user: User = Depends(get_current_user)
             'retailHeadId': store.get('retailHeadId', audit.get('retailHeadId', '')),
         }
         enriched_audits.append(enriched_audit)
-    
+
     # Calculate stats
     pending_count = len([a for a in failed_audits if a.get('status') == 'pending'])
     awaiting_review = len([a for a in failed_audits if a.get('status') == 'resolution_submitted'])
-    
+
     return {
         'failedAudits': enriched_audits,
         'stats': {
@@ -871,21 +865,21 @@ async def get_admin_failed_audits(current_user: User = Depends(get_current_user)
 async def export_failed_audits(current_user: User = Depends(get_current_user)):
     """Export all unresolved failed audits to Excel."""
     require_admin(current_user)
-    
+
     # Get all unresolved failed audits
     failed_audits = await db.failed_audit_resolutions.find(
         {'status': {'$in': ['pending', 'resolution_submitted']}},
         {'_id': 0}
     ).sort('createdAt', -1).to_list(500)
-    
+
     # Enrich with store info
     store_ids = list(set(a.get('storeId') for a in failed_audits if a.get('storeId')))
     stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(len(store_ids) or 1)
     store_map = {s['storeId']: s for s in stores}
-    
+
     headers = ['Date', 'Store Code', 'Store Name', 'Retail Head', 'Model Name', 'Expected IMEI', 'Found IMEIs', 'AI Confidence', 'Status', 'Manager Email', 'Created At']
     wb, ws = create_styled_workbook('Unresolved Failed Audits', headers)
-    
+
     for row_idx, audit in enumerate(failed_audits, 2):
         store = store_map.get(audit.get('storeId'), {})
         ws.cell(row=row_idx, column=1, value=audit.get('auditDate', ''))
@@ -899,11 +893,11 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
         ws.cell(row=row_idx, column=9, value=audit.get('status', '').upper().replace('_', ' '))
         ws.cell(row=row_idx, column=10, value=audit.get('managerEmail', ''))
         ws.cell(row=row_idx, column=11, value=audit.get('createdAt', ''))
-        
+
         apply_status_style(ws.cell(row=row_idx, column=9), audit.get('status', 'pending'))
-    
+
     set_column_widths(ws, {c: (18 if c in ['F', 'G', 'K'] else 15) for c in 'ABCDEFGHIJK'})
-    
+
     filename = f'Unresolved_Failed_Audits_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
     return workbook_to_response(wb, filename)
 

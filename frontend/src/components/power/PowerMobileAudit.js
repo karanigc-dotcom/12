@@ -79,13 +79,13 @@ const PowerMobileAudit = () => {
   const formatDate = (d) => {
     if (!d) return 'N/A';
     try { return new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }
-    catch { return d; }
+    catch (err) { return d; }
   };
 
   const formatDateTime = (d) => {
     if (!d) return 'N/A';
     try { return new Date(d).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
-    catch { return d; }
+    catch (err) { return d; }
   };
 
   if (loading) return <div className="text-center py-8">Loading...</div>;

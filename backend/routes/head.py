@@ -1,7 +1,6 @@
 """Retail Head routes - review submissions and analytics."""
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
-from typing import List
 from datetime import datetime, timezone, timedelta
 import io
 import logging
@@ -9,7 +8,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
 from core.security import User, get_current_user
-from models.submission import DailySubmission, ReviewSubmission
+from models.submission import ReviewSubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from routes.utils import build_date_filter, normalize_date_value
@@ -139,15 +138,15 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
     submissions = await db.submissions.find(
         base_query, {'_id': 0, 'status': 1, 'rating': 1}
     ).limit(5000).to_list(5000)
-    
+
     total = len(submissions)
     approved = len([s for s in submissions if s.get('status') == 'approved'])
     rejected = len([s for s in submissions if s.get('status') == 'rejected'])
     pending = len([s for s in submissions if s.get('status') == 'pending'])
-    
+
     ratings = [s.get('rating') for s in submissions if s.get('rating')]
     avg_rating = sum(ratings) / len(ratings) if ratings else 0
-    
+
     return {
         'total': total,
         'approved': approved,
@@ -195,7 +194,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     # Normalize date fields for in-memory comparison
     for s in submissions:
         s['date'] = normalize_date_value(s.get('date'))
-    
+
     # Mobile Audit Analytics — supports both date types
     audit_date_filter = build_date_filter(start_date, end_date)
     monthly_audit_tasks = await db.mobile_audit_tasks.find(
@@ -209,15 +208,15 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     # Normalize audit date fields  
     for t in monthly_audit_tasks:
         t['date'] = normalize_date_value(t.get('date'))
-    
+
     weekly_audit_tasks = [t for t in monthly_audit_tasks if t.get('date', '') >= weekly_start_date]
-    
+
     def calculate_audit_stats(audit_tasks):
         total_audits = 0
         verified_audits = 0
         needs_review_audits = 0
         failed_audits = 0
-        
+
         for task in audit_tasks:
             submitted_images = task.get('submittedImages', [])
             for img in submitted_images:
@@ -229,7 +228,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
                     needs_review_audits += 1
                 elif status == 'failed':
                     failed_audits += 1
-        
+
         correct_percentage = round((verified_audits / total_audits * 100) if total_audits > 0 else 0, 1)
         return {
             'totalAudits': total_audits,
@@ -238,15 +237,15 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
             'failedAudits': failed_audits,
             'correctPercentage': correct_percentage
         }
-    
+
     weekly_audit_stats = calculate_audit_stats(weekly_audit_tasks)
     monthly_audit_stats = calculate_audit_stats(monthly_audit_tasks)
-    
+
     # On-time vs late submissions
     on_time_count = 0
     late_count = 0
     not_submitted_count = 0
-    
+
     for task in tasks:
         if task.get('hasDeadline'):
             for submission in submissions:
@@ -254,20 +253,20 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
                     submitted_time = datetime.fromisoformat(submission['submittedAt'].replace('Z', '+00:00'))
                     deadline_time_str = task.get('deadlineTime', '23:59')
                     deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
-                    
+
                     submission_date = datetime.fromisoformat(submission['date'])
                     deadline = submission_date.replace(hour=deadline_hour, minute=deadline_minute, tzinfo=timezone.utc)
-                    
+
                     if submitted_time <= deadline:
                         on_time_count += 1
                     else:
                         late_count += 1
-    
+
     # Batch fetch all stores to avoid N+1 queries
     assigned_stores = current_user.assignedStores or []
     stores_list = await db.stores.find({'storeId': {'$in': assigned_stores}}, {'_id': 0}).to_list(len(assigned_stores) or 1)
     store_map = {s['storeId']: s for s in stores_list}
-    
+
     # Store-wise completion summary
     store_summary = {}
     for store_id in assigned_stores:
@@ -276,7 +275,7 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
             store_submissions = [s for s in submissions if s['storeId'] == store_id]
             completed_tasks = len(store_submissions)
             total_tasks = len(tasks) * (len(set(s['date'] for s in store_submissions)) if store_submissions else 1)
-            
+
             store_summary[store_id] = {
                 'storeName': store['name'],
                 'completedTasks': completed_tasks,
@@ -285,33 +284,33 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
                 'onTimeSubmissions': len([s for s in store_submissions if s.get('status') != 'pending']),
                 'pendingReviews': len([s for s in store_submissions if s.get('status') == 'pending'])
             }
-    
+
     # Daily chart data (7 days)
     daily_chart_data = []
     for i in range(7):
         date = (datetime.now(timezone.utc) - timedelta(days=6-i)).strftime('%Y-%m-%d')
         day_submissions = [s for s in submissions if s['date'] == date]
-        
+
         daily_chart_data.append({
             'date': date,
             'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
             'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
             'onTime': len([s for s in day_submissions if s.get('status') == 'approved'])
         })
-    
+
     # Monthly chart data (30 days)
     monthly_chart_data = []
     for i in range(30):
         date = (datetime.now(timezone.utc) - timedelta(days=29-i)).strftime('%Y-%m-%d')
         day_submissions = [s for s in submissions if s['date'] == date]
-        
+
         monthly_chart_data.append({
             'date': date,
             'completed': len([s for s in day_submissions if s.get('status') in ['approved', 'rejected']]),
             'pending': len([s for s in day_submissions if s.get('status') == 'pending']),
             'total': len(day_submissions)
         })
-    
+
     return {
         'onTimeCount': on_time_count,
         'lateCount': late_count,
@@ -332,14 +331,14 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
 async def export_head_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     """Export report to Excel, filtered to tasks this head type reviews."""
     require_head(current_user)
-    
+
     if period == 'daily':
         start_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         end_date = start_date
     else:
         end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-    
+
     task_ids = await get_head_task_ids(current_user.role)
     date_filter = build_date_filter(start_date, end_date)
     export_query = {
@@ -355,21 +354,21 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         export_query,
         {'_id': 0, 'images': 0}
     ).sort('date', -1).to_list(5000)
-    
+
     wb = Workbook()
     ws = wb.active
     ws.title = 'Submissions Report'
-    
+
     header_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
     header_font = Font(color='FFFFFF', bold=True)
-    
+
     headers = ['Date', 'Store ID', 'Store', 'Manager', 'Task', 'Status', 'Rating', 'Submitted At', 'Comments']
     for col, header in enumerate(headers, 1):
         cell = ws.cell(row=1, column=col, value=header)
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal='center', vertical='center')
-    
+
     for row_idx, submission in enumerate(submissions, 2):
         ws.cell(row=row_idx, column=1, value=submission.get('date', ''))
         ws.cell(row=row_idx, column=2, value=submission.get('storeId', ''))
@@ -380,7 +379,7 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         ws.cell(row=row_idx, column=7, value=submission.get('rating', 'N/A'))
         ws.cell(row=row_idx, column=8, value=submission.get('submittedAt', ''))
         ws.cell(row=row_idx, column=9, value=submission.get('comments', ''))
-        
+
         status_cell = ws.cell(row=row_idx, column=6)
         if submission.get('status') == 'approved':
             status_cell.fill = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
@@ -391,17 +390,17 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         else:
             status_cell.fill = PatternFill(start_color='FFFBEB', end_color='FFFBEB', fill_type='solid')
             status_cell.font = Font(color='F59E0B', bold=True)
-    
+
     for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']:
         ws.column_dimensions[col].width = 15 if col in ['A', 'B', 'F', 'G'] else 25
     ws.column_dimensions['I'].width = 40
-    
+
     excel_file = io.BytesIO()
     wb.save(excel_file)
     excel_file.seek(0)
-    
+
     filename = f'RetailFlow_Report_{period}_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx'
-    
+
     return StreamingResponse(
         excel_file,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

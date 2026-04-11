@@ -17,6 +17,13 @@ import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+const getCategoryBadge = (category) => {
+  if (category === 'Mobile') return 'bg-blue-100 text-blue-700';
+  if (category === 'Finance') return 'bg-purple-100 text-purple-700';
+  return 'bg-green-100 text-green-700';
+};
+
+
 // ─── Promoter Master (paginated, read + set credentials) ───
 const InchargePromoterMaster = () => {
   const [data, setData] = useState({ promoters: [], total: 0 });
@@ -29,22 +36,24 @@ const InchargePromoterMaster = () => {
   const [credPwd, setCredPwd] = useState('123');
 
   const fetchStores = useCallback(async () => {
-    try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch { }
+    try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (err) { toast.error('Failed to load stores'); }
   }, []);
 
-  useEffect(() => { fetch(); }, [page, search, storeFilter]);
-  useEffect(() => { fetchStores(); }, [fetchStores]);
-  const fetch = async () => {
+  const fetchPromoters = useCallback(async () => {
     const p = new URLSearchParams({ page, page_size: 50 });
     if (search) p.append('search', search);
     if (storeFilter !== 'all') p.append('store_id', storeFilter);
-    try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch { }
-  };
+    try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (err) { toast.error('Failed to load promoters'); }
+  }, [page, search, storeFilter]);
+
+  useEffect(() => { fetchPromoters(); }, [fetchPromoters]);
+  useEffect(() => { fetchStores(); }, [fetchStores]);
+
   const handleSetCred = async () => {
     if (!credEmail) { toast.error('Login ID required'); return; }
     try {
       await axios.post(`${API}/incharge/set-credentials/${credTarget.id}?email=${encodeURIComponent(credEmail)}&password=${encodeURIComponent(credPwd)}`);
-      toast.success(`Login set: ${credEmail}`); setCredTarget(null); setCredEmail(''); fetch();
+      toast.success(`Login set: ${credEmail}`); setCredTarget(null); setCredEmail(''); fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -75,7 +84,7 @@ const InchargePromoterMaster = () => {
               <td className="py-2 px-3 font-medium">{p.name}</td>
               <td className="py-2 px-3 text-xs">{p.email || <span className="text-yellow-600">No login</span>}</td>
               <td className="py-2 px-3 text-xs">{p.brand}</td>
-              <td className="py-2 px-3"><span className={`px-1.5 py-0.5 text-[10px] rounded-full ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span></td>
+              <td className="py-2 px-3"><span className={`px-1.5 py-0.5 text-[10px] rounded-full ${getCategoryBadge(p.category)}`}>{p.category}</span></td>
               <td className="py-2 px-3 text-xs">{p.storeName || p.storeId}</td>
               <td className="py-2 px-3 text-xs">{p.mobile || '—'}</td>
               <td className="py-2 px-3 text-xs">{p.weeklyOffDay}</td>
@@ -114,16 +123,18 @@ const PendingCredentials = () => {
   const [processing, setProcessing] = useState(null);
   const [loginId, setLoginId] = useState('');
 
-  useEffect(() => { fetch(); }, []);
-  const fetch = async () => {
-    try { const r = await axios.get(`${API}/incharge/pending-credentials`); setData(r.data); } catch { }
-  };
+  const fetchPending = useCallback(async () => {
+    try { const r = await axios.get(`${API}/incharge/pending-credentials`); setData(r.data); } catch (err) { toast.error('Failed to load pending credentials'); }
+  }, []);
+
+  useEffect(() => { fetchPending(); }, [fetchPending]);
+
   const handleSet = async (p) => {
     if (!loginId) { toast.error('Enter login ID'); return; }
     setProcessing(p.id);
     try {
       await axios.post(`${API}/incharge/set-credentials/${p.id}?email=${encodeURIComponent(loginId)}&password=123`);
-      toast.success(`${p.name} → ${loginId}`); setLoginId(''); fetch();
+      toast.success(`${p.name} → ${loginId}`); setLoginId(''); fetchPending();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setProcessing(null); }
   };
@@ -167,15 +178,17 @@ const InchargeRequests = () => {
   const [requests, setRequests] = useState([]);
   const [processing, setProcessing] = useState(null);
 
-  useEffect(() => { fetch(); }, []);
-  const fetch = async () => {
-    try { const r = await axios.get(`${API}/incharge/promoter-requests`); setRequests(r.data); } catch { }
-  };
+  const fetchRequests = useCallback(async () => {
+    try { const r = await axios.get(`${API}/incharge/promoter-requests`); setRequests(r.data); } catch (err) { toast.error('Failed to load requests'); }
+  }, []);
+
+  useEffect(() => { fetchRequests(); }, [fetchRequests]);
+
   const handleReview = async (id, action) => {
     setProcessing(id);
     try {
       await axios.post(`${API}/incharge/promoter-request-review?request_id=${id}&action=${action}`);
-      toast.success(action === 'approve' ? 'Approved' : 'Rejected'); fetch();
+      toast.success(action === 'approve' ? 'Approved' : 'Rejected'); fetchRequests();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setProcessing(null); }
   };

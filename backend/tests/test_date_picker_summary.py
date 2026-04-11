@@ -27,16 +27,16 @@ class TestDatePickerSummary:
         self.headers = {"Authorization": f"Bearer {self.token}"}
 
     # ========== DEFAULT MODE (No params - returns yesterday) ==========
-    
+
     def test_default_returns_yesterday(self):
         """Default request (no params) returns yesterday's date with dateRange=False"""
         resp = requests.get(f"{BASE_URL}/api/admin/yesterday-summary", headers=self.headers)
         assert resp.status_code == 200
         data = resp.json()
-        
+
         yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
         assert data.get("date") == yesterday, f"Expected {yesterday}, got {data.get('date')}"
-        assert data.get("dateRange") == False, "dateRange should be False for single date"
+        assert not data.get("dateRange"), "dateRange should be False for single date"
         assert "stores" in data
         assert "tasks" in data
         assert "stats" in data
@@ -46,14 +46,14 @@ class TestDatePickerSummary:
         resp = requests.get(f"{BASE_URL}/api/admin/yesterday-summary", headers=self.headers)
         assert resp.status_code == 200
         data = resp.json()
-        
+
         # Top-level keys for single date mode
         assert "date" in data
-        assert "dateRange" in data and data["dateRange"] == False
+        assert "dateRange" in data and not data["dateRange"]
         assert "tasks" in data
         assert "stores" in data
         assert "stats" in data
-        
+
         # Verify task structure in single date mode
         if data["stores"]:
             store = data["stores"][0]
@@ -80,9 +80,9 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
+
         assert data.get("date") == test_date, f"Expected {test_date}, got {data.get('date')}"
-        assert data.get("dateRange") == False
+        assert not data.get("dateRange")
 
     def test_specific_date_different_dates(self):
         """Test multiple specific dates work correctly"""
@@ -108,8 +108,8 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
-        assert data.get("dateRange") == True, "dateRange should be True for range mode"
+
+        assert data.get("dateRange"), "dateRange should be True for range mode"
         assert data.get("startDate") == start
         assert data.get("endDate") == end
         assert data.get("totalDays") == 6, "Feb 10-15 should be 6 days inclusive"
@@ -122,16 +122,16 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
+
         # Top-level keys for range mode
         assert "startDate" in data
         assert "endDate" in data
         assert "totalDays" in data
-        assert "dateRange" in data and data["dateRange"] == True
+        assert "dateRange" in data and data["dateRange"]
         assert "tasks" in data
         assert "stores" in data
         assert "stats" in data
-        
+
         # Verify task structure in range mode (X/Y format data)
         if data["stores"]:
             store = data["stores"][0]
@@ -157,7 +157,7 @@ class TestDatePickerSummary:
         assert resp.status_code == 200
         data = resp.json()
         stats = data.get("stats", {})
-        
+
         assert "totalDays" in stats
         assert "totalPossible" in stats
         # totalPossible should be stores * tasks * days
@@ -175,7 +175,7 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
+
         if data.get("stores"):
             store = data["stores"][0]
             audit = store.get("mobileAudit", {})
@@ -200,8 +200,8 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
-        assert data.get("dateRange") == True
+
+        assert data.get("dateRange")
         assert data.get("totalDays") == 1
 
     def test_week_range(self):
@@ -212,7 +212,7 @@ class TestDatePickerSummary:
         )
         assert resp.status_code == 200
         data = resp.json()
-        
+
         assert data.get("totalDays") == 7
 
     # ========== AUTHENTICATION TESTS ==========

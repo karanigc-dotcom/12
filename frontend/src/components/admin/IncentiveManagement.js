@@ -50,10 +50,10 @@ const IncentiveManagement = () => {
   useEffect(() => { fetchRules(); fetchOverview(); }, [month]);
 
   const fetchRules = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (err) { console.debug('Fetch error:', err.message); }
   };
   const fetchOverview = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (err) { console.debug('Fetch error:', err.message); }
   };
 
   const handleSave = async () => {

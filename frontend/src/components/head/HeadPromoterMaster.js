@@ -21,11 +21,11 @@ const HeadPromoterMaster = () => {
     const p = new URLSearchParams();
     if (filterCat !== 'all') p.append('category', filterCat);
     if (filterStore !== 'all') p.append('store_id', filterStore);
-    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch { }
+    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch (err) { }
   };
 
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch { }
+    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch (err) { }
   };
 
   const filtered = promoters.filter(p =>

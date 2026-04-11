@@ -1,6 +1,6 @@
 """User models."""
 from pydantic import BaseModel
-from typing import List, Optional, TYPE_CHECKING, Any
+from typing import List, Optional, Any
 
 
 class UserCreate(BaseModel):

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,21 +12,21 @@ const PromoterRequests = () => {
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(null);
 
-  useEffect(() => { fetch(); }, []);
-
-  const fetch = async () => {
+  const fetchRequests = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoter-requests`); setRequests(r.data); }
-    catch { }
+    catch (err) { console.debug('Failed to load requests:', err.message); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => { fetchRequests(); }, [fetchRequests]);
 
   const handleReview = async (id, action) => {
     setProcessing(id);
     try {
       await axios.post(`${API}/head/promoter-request-review?request_id=${id}&action=${action}`);
       toast.success(action === 'approve' ? 'Approved' : 'Rejected');
-      fetch();
+      fetchRequests();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setProcessing(null); }
   };

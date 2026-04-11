@@ -59,7 +59,7 @@ def retail_head_token():
 
 class TestPowerUserLogin:
     """Power user login flow tests"""
-    
+
     def test_power_user_login_success(self):
         """Power user can login successfully"""
         response = requests.post(f"{BASE_URL}/api/auth/login", json={
@@ -74,7 +74,7 @@ class TestPowerUserLogin:
         assert data["user"]["email"] == POWER_USER_EMAIL
         # Verify assignedRetailHeads field exists
         assert "assignedRetailHeads" in data["user"]
-    
+
     def test_power_user_has_assigned_retail_heads(self):
         """Power user has at least one assigned retail head"""
         response = requests.post(f"{BASE_URL}/api/auth/login", json={
@@ -90,7 +90,7 @@ class TestPowerUserLogin:
 
 class TestPowerUserAnalytics:
     """Test /api/power/analytics endpoint"""
-    
+
     def test_analytics_returns_filtered_stats(self, power_user_token):
         """GET /api/power/analytics returns stats filtered by visible stores"""
         response = requests.get(
@@ -99,18 +99,18 @@ class TestPowerUserAnalytics:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Verify response structure
         assert "totalStores" in data
         assert "totalUsers" in data
         assert "totalTasks" in data
         assert "totalSubmissions" in data
-        
+
         # Power user should see only stores under assigned retail heads
         # (could be 0 if no stores assigned, but should be a valid number)
         assert isinstance(data["totalStores"], int)
         assert isinstance(data["totalUsers"], int)
-        
+
     def test_analytics_forbidden_for_non_power_user(self, admin_token):
         """Admin cannot access power user endpoints"""
         response = requests.get(
@@ -123,7 +123,7 @@ class TestPowerUserAnalytics:
 
 class TestPowerUserStores:
     """Test /api/power/stores endpoint"""
-    
+
     def test_stores_returns_only_visible_stores(self, power_user_token):
         """GET /api/power/stores returns only stores under assigned retail heads"""
         response = requests.get(
@@ -132,10 +132,10 @@ class TestPowerUserStores:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Should be a list
         assert isinstance(data, list)
-        
+
         # If stores exist, verify structure
         if len(data) > 0:
             store = data[0]
@@ -145,7 +145,7 @@ class TestPowerUserStores:
 
 class TestPowerUserYesterdaySummary:
     """Test /api/power/yesterday-summary endpoint"""
-    
+
     def test_yesterday_summary_returns_filtered_data(self, power_user_token):
         """GET /api/power/yesterday-summary returns data filtered by visible stores"""
         response = requests.get(
@@ -154,13 +154,13 @@ class TestPowerUserYesterdaySummary:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Verify response structure
         assert "date" in data or "startDate" in data
         assert "stores" in data
         assert "stats" in data
         assert "tasks" in data
-    
+
     def test_yesterday_summary_with_date_param(self, power_user_token):
         """GET /api/power/yesterday-summary with date parameter"""
         today = datetime.now().strftime("%Y-%m-%d")
@@ -175,7 +175,7 @@ class TestPowerUserYesterdaySummary:
 
 class TestPowerUserDetailedAnalytics:
     """Test /api/power/detailed-analytics endpoint"""
-    
+
     def test_detailed_analytics_returns_filtered_data(self, power_user_token):
         """GET /api/power/detailed-analytics returns analytics for visible stores"""
         response = requests.get(
@@ -184,7 +184,7 @@ class TestPowerUserDetailedAnalytics:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Verify response structure
         assert "storeSummary" in data
         assert "chartData" in data
@@ -195,7 +195,7 @@ class TestPowerUserDetailedAnalytics:
 
 class TestPowerUserAllSubmissions:
     """Test /api/power/all-submissions endpoint"""
-    
+
     def test_all_submissions_returns_filtered_data(self, power_user_token):
         """GET /api/power/all-submissions returns only submissions from visible stores"""
         response = requests.get(
@@ -204,14 +204,14 @@ class TestPowerUserAllSubmissions:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Should be a list
         assert isinstance(data, list)
 
 
 class TestPowerUserFailedAudits:
     """Test /api/power/failed-audits endpoints"""
-    
+
     def test_failed_audits_returns_filtered_data(self, power_user_token):
         """GET /api/power/failed-audits returns only audits from visible stores"""
         response = requests.get(
@@ -220,12 +220,12 @@ class TestPowerUserFailedAudits:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Verify response structure
         assert "failedAudits" in data
         assert "stats" in data
         assert isinstance(data["failedAudits"], list)
-    
+
     def test_failed_audits_review_requires_valid_resolution(self, power_user_token):
         """POST /api/power/failed-audits/review returns 404 for invalid resolution"""
         response = requests.post(
@@ -238,7 +238,7 @@ class TestPowerUserFailedAudits:
         )
         # Should return 404 for nonexistent resolution
         assert response.status_code == 404
-    
+
     def test_failed_audits_review_validates_action(self, power_user_token):
         """POST /api/power/failed-audits/review validates action parameter"""
         response = requests.post(
@@ -255,7 +255,7 @@ class TestPowerUserFailedAudits:
 
 class TestPowerUserMobileAudit:
     """Test /api/power/mobile-* endpoints"""
-    
+
     def test_mobile_audit_results_returns_filtered_data(self, power_user_token):
         """GET /api/power/mobile-audit-results returns only visible stores' audit data"""
         response = requests.get(
@@ -264,10 +264,10 @@ class TestPowerUserMobileAudit:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Should be a list
         assert isinstance(data, list)
-    
+
     def test_mobile_inventory_stats_returns_filtered_data(self, power_user_token):
         """GET /api/power/mobile-inventory-stats returns stats for visible stores"""
         response = requests.get(
@@ -276,7 +276,7 @@ class TestPowerUserMobileAudit:
         )
         assert response.status_code == 200, f"Failed: {response.text}"
         data = response.json()
-        
+
         # Verify response structure
         assert "date" in data
         assert "totalStores" in data
@@ -285,7 +285,7 @@ class TestPowerUserMobileAudit:
 
 class TestPowerUserAccessRestrictions:
     """Test that power user cannot access admin endpoints"""
-    
+
     def test_power_user_cannot_access_admin_users(self, power_user_token):
         """Power user gets 403 for /api/admin/users"""
         response = requests.get(
@@ -294,7 +294,7 @@ class TestPowerUserAccessRestrictions:
         )
         # Should get 403 Forbidden (or 401 if role check happens in auth)
         assert response.status_code in [401, 403], f"Got {response.status_code}: {response.text}"
-    
+
     def test_power_user_cannot_access_admin_tasks(self, power_user_token):
         """Power user gets 403 for /api/admin/tasks"""
         response = requests.get(
@@ -302,7 +302,7 @@ class TestPowerUserAccessRestrictions:
             headers={"Authorization": f"Bearer {power_user_token}"}
         )
         assert response.status_code in [401, 403]
-    
+
     def test_power_user_cannot_access_admin_stores(self, power_user_token):
         """Power user gets 403 for /api/admin/stores"""
         response = requests.get(
@@ -310,7 +310,7 @@ class TestPowerUserAccessRestrictions:
             headers={"Authorization": f"Bearer {power_user_token}"}
         )
         assert response.status_code in [401, 403]
-    
+
     def test_power_user_cannot_create_admin_user(self, power_user_token):
         """Power user gets 403 for POST /api/admin/users"""
         response = requests.post(
@@ -327,7 +327,7 @@ class TestPowerUserAccessRestrictions:
 
 class TestAdminCanCreatePowerUser:
     """Test that admin can create power user with retail head assignments"""
-    
+
     def test_admin_can_get_users_including_power_users(self, admin_token):
         """Admin can see all users including power users"""
         response = requests.get(
@@ -336,15 +336,15 @@ class TestAdminCanCreatePowerUser:
         )
         assert response.status_code == 200
         data = response.json()
-        
+
         # Find power user in list
         power_users = [u for u in data if u.get("role") == "power_user"]
         assert len(power_users) > 0, "Should have at least one power user"
-        
+
         # Verify power user has assignedRetailHeads field
         for pu in power_users:
             assert "assignedRetailHeads" in pu, f"Power user missing assignedRetailHeads: {pu}"
-    
+
     def test_admin_can_get_retail_heads(self, admin_token):
         """Admin can get list of retail heads for assignment"""
         response = requests.get(
@@ -353,7 +353,7 @@ class TestAdminCanCreatePowerUser:
         )
         assert response.status_code == 200
         data = response.json()
-        
+
         # Find retail heads
         heads = [u for u in data if u.get("role") == "head"]
         assert len(heads) > 0, "Should have at least one retail head"
@@ -361,7 +361,7 @@ class TestAdminCanCreatePowerUser:
 
 class TestPowerUserExportReport:
     """Test /api/power/export-report endpoint"""
-    
+
     def test_export_report_returns_excel(self, power_user_token):
         """GET /api/power/export-report returns Excel file"""
         response = requests.get(
@@ -377,7 +377,7 @@ class TestPowerUserExportReport:
 
 class TestPowerUserRetailHeads:
     """Test /api/power/retail-heads endpoint"""
-    
+
     def test_retail_heads_returns_assigned_heads(self, power_user_token):
         """GET /api/power/retail-heads returns assigned retail heads"""
         response = requests.get(
@@ -386,10 +386,10 @@ class TestPowerUserRetailHeads:
         )
         assert response.status_code == 200
         data = response.json()
-        
+
         # Should be a list
         assert isinstance(data, list)
-        
+
         # If heads exist, verify structure
         if len(data) > 0:
             head = data[0]

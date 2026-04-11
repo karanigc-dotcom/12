@@ -73,19 +73,19 @@ class TestFilterOptions:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # CRM should have access to retailHeads
         assert 'retailHeads' in data, "Missing retailHeads in response"
         assert isinstance(data['retailHeads'], list), "retailHeads should be a list"
-        
+
         # Should have stores
         assert 'stores' in data, "Missing stores in response"
         assert isinstance(data['stores'], list), "stores should be a list"
-        
+
         # Should have promoters
         assert 'promoters' in data, "Missing promoters in response"
         assert isinstance(data['promoters'], list), "promoters should be a list"
-        
+
         print(f"CRM filter-options: {len(data.get('retailHeads', []))} heads, {len(data.get('stores', []))} stores, {len(data.get('promoters', []))} promoters")
 
     def test_filter_options_power_user_role(self, power_token):
@@ -96,11 +96,11 @@ class TestFilterOptions:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         assert 'retailHeads' in data, "Power user should have retailHeads"
         assert 'stores' in data, "Power user should have stores"
         assert 'promoters' in data, "Power user should have promoters"
-        
+
         print(f"Power user filter-options: {len(data.get('retailHeads', []))} heads, {len(data.get('stores', []))} stores")
 
     def test_filter_options_head_role(self, head_token):
@@ -111,16 +111,16 @@ class TestFilterOptions:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # Head should NOT have retailHeads (only CRM/power_user)
         assert 'retailHeads' not in data or data.get('retailHeads') is None, "Head should not have retailHeads"
-        
+
         # Should have stores (their assigned stores)
         assert 'stores' in data, "Head should have stores"
-        
+
         # Should have promoters
         assert 'promoters' in data, "Head should have promoters"
-        
+
         print(f"Head filter-options: {len(data.get('stores', []))} stores, {len(data.get('promoters', []))} promoters")
 
     def test_filter_options_manager_denied(self, manager_token):
@@ -143,13 +143,13 @@ class TestCrmDashboard:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # Check expected fields
         expected_fields = ['totalLeads', 'hotPending', 'highProbNotClosed', 'overdueFollowups', 
                           'todayFollowups', 'todayClosures', 'escalations', 'byStatus', 'byPriority']
         for field in expected_fields:
             assert field in data, f"Missing field: {field}"
-        
+
         print(f"CRM dashboard: {data['totalLeads']} total leads, {data['hotPending']} hot pending")
 
     def test_crm_dashboard_with_date_filter(self, crm_token):
@@ -172,7 +172,7 @@ class TestCrmDashboard:
             headers={'Authorization': f'Bearer {crm_token}'}
         )
         heads = options_res.json().get('retailHeads', [])
-        
+
         if heads:
             head_id = heads[0]['id']
             response = requests.get(
@@ -197,12 +197,12 @@ class TestHeadDashboard:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # Check expected fields
         assert 'stores' in data, "Missing stores in response"
         assert 'summary' in data, "Missing summary in response"
         assert 'promoterBreakdown' in data, "Missing promoterBreakdown in response"
-        
+
         print(f"Head dashboard: {len(data.get('stores', []))} stores, {len(data.get('promoterBreakdown', []))} promoters")
 
     def test_head_dashboard_with_store_filter(self, head_token):
@@ -213,7 +213,7 @@ class TestHeadDashboard:
             headers={'Authorization': f'Bearer {head_token}'}
         )
         stores = options_res.json().get('stores', [])
-        
+
         if stores:
             store_id = stores[0]['storeId']
             response = requests.get(
@@ -246,7 +246,7 @@ class TestHeadDashboard:
         )
         assert response.status_code == 200
         data = response.json()
-        
+
         breakdown = data.get('promoterBreakdown', [])
         if breakdown:
             promoter = breakdown[0]
@@ -267,12 +267,12 @@ class TestReportSummary:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # Check expected fields
         expected_fields = ['totalLeads', 'closedWon', 'closedLost', 'active', 'conversionRate', 'storeReport', 'promoterReport']
         for field in expected_fields:
             assert field in data, f"Missing field: {field}"
-        
+
         print(f"Report summary: {data['totalLeads']} total, {data['closedWon']} won, {data['conversionRate']}% conversion")
 
     def test_report_summary_with_all_filters(self, crm_token):
@@ -298,7 +298,7 @@ class TestReportSummary:
         )
         assert response.status_code == 200
         data = response.json()
-        
+
         promoter_report = data.get('promoterReport', [])
         if promoter_report:
             promoter = promoter_report[0]
@@ -337,12 +337,12 @@ class TestPromoterDashboard:
         )
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
         data = response.json()
-        
+
         # Check expected fields
         expected_fields = ['totalLeads', 'activeLeads', 'closedWon', 'todayFollowups', 'actionList']
         for field in expected_fields:
             assert field in data, f"Missing field: {field}"
-        
+
         print(f"Promoter dashboard: {data['totalLeads']} total, {data['activeLeads']} active, {data['closedWon']} won")
 
     def test_promoter_dashboard_denied_for_manager(self, manager_token):
@@ -408,7 +408,7 @@ class TestStorePromoters:
             headers={'Authorization': f'Bearer {crm_token}'}
         )
         stores = options_res.json().get('stores', [])
-        
+
         if stores:
             store_id = stores[0]['storeId']
             response = requests.get(

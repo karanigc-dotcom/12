@@ -31,7 +31,8 @@ const PromoterLeads = () => {
       ]);
       setDashboard(dashRes.data);
       setLeads(leadsRes.data.leads || []);
-    } catch {
+    } catch (err) {
+      toast.error('Failed to load leads');
     } finally {
       setLoading(false);
     }
@@ -124,7 +125,7 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
       try {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
-      } catch {
+      } catch (err) {
       }
     })();
   }, [lead.id]);
@@ -235,16 +236,17 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
         <div>
           <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Timeline</p>
           <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
-            {timeline.map((e) => (
-              <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${
-                e.type === 'forwarded_to_promoter' ? 'border-purple-400' :
-                e.type === 'returned_to_manager' ? 'border-green-400' :
-                'border-gray-200'
-              }`}>
-                <p>{e.note}</p>
-                <p className="text-muted-foreground">{e.timestamp?.slice(0, 16).replace('T', ' ')}</p>
-              </div>
-            ))}
+            {timeline.map((e) => {
+              const borderClass = e.type === 'forwarded_to_promoter' ? 'border-purple-400'
+                : e.type === 'returned_to_manager' ? 'border-green-400'
+                : 'border-gray-200';
+              return (
+                <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${borderClass}`}>
+                  <p>{e.note}</p>
+                  <p className="text-muted-foreground">{e.timestamp?.slice(0, 16).replace('T', ' ')}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </DialogContent>

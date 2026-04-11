@@ -42,10 +42,10 @@ const NewsflashAdmin = () => {
   useEffect(() => { fetchAlerts(); fetchStores(); }, []);
 
   const fetchAlerts = async () => {
-    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { }
   };
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch { }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { }
   };
 
   const handleSave = async () => {
@@ -192,7 +192,7 @@ const NewsflashAdmin = () => {
                   <thead><tr className="border-b bg-muted/50"><th className="text-left py-1 px-2">User</th><th className="text-left py-1 px-2">Role</th><th className="text-left py-1 px-2">Store</th><th className="text-center py-1 px-2">Status</th></tr></thead>
                   <tbody>
                     {statusData.users?.map((u, i) => (
-                      <tr key={i} className="border-b"><td className="py-1 px-2">{u.email}</td><td className="py-1 px-2">{u.role}</td>
+                      <tr key={u.email || `user-${i}`} className="border-b"><td className="py-1 px-2">{u.email}</td><td className="py-1 px-2">{u.role}</td>
                         <td className="py-1 px-2">{u.storeName || u.storeId || '—'}</td>
                         <td className="text-center py-1 px-2">{u.acknowledged ? <span className="text-green-600">Read</span> : <span className="text-red-500 font-medium">Unread</span>}</td></tr>
                     ))}

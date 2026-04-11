@@ -23,7 +23,7 @@ const AuditUploadDialog = ({ open, onOpenChange, onUploadComplete }) => {
       link.click();
       link.remove();
       toast.success('Template downloaded');
-    } catch { toast.error('Failed to download template'); }
+    } catch (err) { toast.error('Failed to download template'); }
   };
 
   const handleFileChange = (e) => {

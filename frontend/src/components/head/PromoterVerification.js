@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -34,14 +34,14 @@ const PromoterVerification = ({ storeId, onComplete }) => {
   const [submitting, setSubmitting] = useState(false);
   const [ratings, setRatings] = useState({ grooming: 3, uniform: 3, productKnowledge: 3, salesPush: 3, remarks: '' });
 
-  useEffect(() => { if (storeId) fetch(); }, [storeId]);
-
-  const fetch = async () => {
+  const fetchPromoters = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoters-for-verification?store_id=${storeId}`); setData(r.data); }
-    catch { }
+    catch (err) { console.debug('Failed to load promoters for verification:', err.message); }
     finally { setLoading(false); }
-  };
+  }, [storeId]);
+
+  useEffect(() => { if (storeId) fetchPromoters(); }, [storeId, fetchPromoters]);
 
   const handleVerify = async () => {
     if (!selected) return;
@@ -56,7 +56,7 @@ const PromoterVerification = ({ storeId, onComplete }) => {
       toast.success(`Verified ${selected.name}`);
       setSelected(null);
       setRatings({ grooming: 3, uniform: 3, productKnowledge: 3, salesPush: 3, remarks: '' });
-      fetch();
+      fetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };

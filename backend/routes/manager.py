@@ -1,13 +1,11 @@
 """Store Manager routes - task submission and status."""
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
-from typing import List
 from datetime import datetime, timezone, timedelta
 import base64
 import logging
 import traceback
 
 from core.security import User, get_current_user
-from models.task import TaskTemplate
 from models.submission import DailySubmission, SubmissionCreate
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
@@ -67,15 +65,15 @@ async def upload_image(file: UploadFile = File(...), current_user: User = Depend
     """Upload an image and return base64 data URL."""
     try:
         require_manager(current_user)
-        
+
         logger.info(f"Upload image request from user {current_user.id}, file: {file.filename}, content_type: {file.content_type}")
-        
+
         contents = await file.read()
         logger.info(f"Read {len(contents)} bytes from uploaded file")
-        
+
         base64_data = base64.b64encode(contents).decode()
         data_url = f"data:{file.content_type};base64,{base64_data}"
-        
+
         logger.info(f"Successfully created data URL, length: {len(data_url)}")
         return {'imageUrl': data_url}
     except HTTPException:
@@ -94,7 +92,7 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
         logger.info(f"Submit task request from user {current_user.id} for task {submission_data.taskTemplateId}")
         logger.info(f"Location: lat={submission_data.latitude}, lon={submission_data.longitude}")
         logger.info(f"Images count: {len(submission_data.images)}")
-        
+
         task = await db.task_templates.find_one({'id': submission_data.taskTemplateId}, {'_id': 0})
         if not task:
             logger.warning(f"Task not found: {submission_data.taskTemplateId}")
@@ -119,7 +117,7 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             logger.warning(f"Store not found: {current_user.storeId}")
             raise HTTPException(status_code=404, detail='Store not found')
         logger.info(f"Found store: {store.get('name')}, coords: lat={store.get('latitude')}, lon={store.get('longitude')}")
-        
+
         # Geo-fencing check
         if store.get('latitude') and store.get('longitude'):
             distance = calculate_distance_meters(
@@ -129,7 +127,7 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
                 store['longitude']
             )
             logger.info(f"Geo-fence check: distance={round(distance)}m, limit={GEOFENCE_RADIUS_METERS}m")
-            
+
             if distance > GEOFENCE_RADIUS_METERS:
                 logger.warning(f"Geo-fence violation: {round(distance)}m > {GEOFENCE_RADIUS_METERS}m")
                 raise HTTPException(
@@ -138,19 +136,19 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
                 )
         else:
             logger.info("Store has no coordinates, skipping geo-fence check")
-        
+
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        
+
         existing = await db.submissions.find_one({
             'storeManagerId': current_user.id,
             'taskTemplateId': submission_data.taskTemplateId,
             'date': today
         })
-        
+
         if existing:
             logger.warning(f"Task already submitted today: {submission_data.taskTemplateId}")
             raise HTTPException(status_code=400, detail='Task already submitted today')
-        
+
         submission = DailySubmission(
             storeManagerId=current_user.id,
             storeManagerName=current_user.email,
@@ -165,12 +163,12 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             textPrompt=task.get('textPrompt'),
             status='pending'
         )
-        
+
         doc = submission.model_dump()
         doc['submittedAt'] = doc['submittedAt'].isoformat()
         doc['latitude'] = submission_data.latitude
         doc['longitude'] = submission_data.longitude
-        
+
         await db.submissions.insert_one(doc)
         logger.info(f"Successfully submitted task {submission_data.taskTemplateId}")
         return submission
@@ -190,15 +188,15 @@ async def get_manager_submissions(
 ):
     """Get manager's submission history with pagination."""
     require_manager(current_user)
-    
+
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
-    
+
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id},
         {'_id': 0}
     ).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
-    
+
     return submissions
 
 
@@ -231,9 +229,9 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
         {'storeManagerId': current_user.id, 'date': today},
         {'_id': 0}
     ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
-    
+
     submitted_task_ids = {s['taskTemplateId'] for s in submissions}
-    
+
     return {
         'totalTasks': len(tasks),
         'completedTasks': len(submissions),

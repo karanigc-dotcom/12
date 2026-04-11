@@ -38,7 +38,7 @@ const ManagerLeads = () => {
       ]);
       setDashboard(dashRes.data);
       setLeads(leadsRes.data.leads || []);
-    } catch {
+    } catch (err) {
     } finally {
       setLoading(false);
     }
@@ -156,7 +156,7 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
       try {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
-      } catch {
+      } catch (err) {
       }
     })();
   }, [lead.id]);
@@ -167,7 +167,7 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
       const res = await axios.get(`${API}/leads/store-promoters/${detail.assignedStoreId}`);
       setPromoters(res.data.promoters || []);
       setShowForward(true);
-    } catch {
+    } catch (err) {
       toast.error('Failed to load promoters');
     }
   }, [detail?.assignedStoreId]);
