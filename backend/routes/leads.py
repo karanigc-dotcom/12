@@ -10,6 +10,7 @@ from core.security import User, get_current_user
 from core.database import db
 from core.config import MAX_PAGE_SIZE
 from services.lead_ai import score_lead, analyze_update
+from services.notifications import send_push_notification
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/leads", tags=["Lead Management"])
@@ -207,6 +208,19 @@ async def create_lead(data: LeadCreate, current_user: User = Depends(get_current
 
     await db.leads.insert_one(lead)
     lead.pop('_id', None)
+
+    # Push notification to assigned manager
+    if assignment['managerId']:
+        try:
+            await send_push_notification(
+                user_id=assignment['managerId'],
+                title='New Lead Assigned',
+                body=f'{data.customerName} — {data.productInterested or "General inquiry"} ({data.priority})',
+                url='/manager'
+            )
+        except Exception as e:
+            logger.warning(f"Push notification to manager failed: {e}")
+
     return {'success': True, 'lead': await _enrich_lead(lead)}
 
 
@@ -459,7 +473,7 @@ async def forward_to_promoter(lead_id: str, data: LeadForwardToPromoter, current
     # Verify promoter exists and is active at this store
     promoter = await db.promoters.find_one(
         {'id': data.promoterId, 'storeId': lead.get('assignedStoreId'), 'status': 'active'},
-        {'_id': 0, 'id': 1, 'name': 1, 'email': 1}
+        {'_id': 0, 'id': 1, 'name': 1, 'email': 1, 'userId': 1}
     )
     if not promoter:
         raise HTTPException(status_code=400, detail='Promoter not found or not active at this store')
@@ -482,6 +496,20 @@ async def forward_to_promoter(lead_id: str, data: LeadForwardToPromoter, current
         },
         '$push': {'timeline': event},
     })
+
+    # Push notification to promoter
+    promoter_user_id = promoter.get('userId')
+    if promoter_user_id:
+        try:
+            await send_push_notification(
+                user_id=promoter_user_id,
+                title='New Lead Assigned to You',
+                body=f'{lead.get("customerName")} — {lead.get("productInterested") or "General inquiry"} ({lead.get("priority", "")})',
+                url='/promoter'
+            )
+        except Exception as e:
+            logger.warning(f"Push notification to promoter failed: {e}")
+
     return {'success': True, 'promoterName': promoter['name']}
 
 

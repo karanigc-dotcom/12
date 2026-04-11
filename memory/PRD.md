@@ -26,6 +26,7 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Head data isolation by reviewerHeadType
 - Power User dashboard, Date picker/range filters
 - AI CRM Module (Lead scoring, NLP updates, auto-assign, escalation, dashboards)
+- **Push Notifications for Lead Routing**: Managers get notified when new leads are assigned; Promoters get notified when leads are forwarded to them
 - **CRM Lead Forwarding to Promoters** (SM can forward leads, Promoters can return them)
 - **Granular Reporting Filters** (Date Range + Retail Head filters on CRM/Power dashboards; Store + Promoter + Date filters on Head dashboard)
 - **Promoter-wise Closures** in Lead Reports
