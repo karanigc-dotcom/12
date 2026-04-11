@@ -225,6 +225,57 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           </Button>
         </a>
 
+        {/* Lead Details */}
+        <div className="bg-muted/30 p-3 rounded-lg border space-y-2" data-testid="mgr-lead-details">
+          <p className="text-xs font-semibold uppercase text-muted-foreground">Lead Details</p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+            {detail.productInterested && (
+              <>
+                <span className="text-muted-foreground">Product</span>
+                <span className="font-medium">{detail.productInterested}</span>
+              </>
+            )}
+            <span className="text-muted-foreground">Status</span>
+            <span className="font-medium">{detail.status || '—'}</span>
+            <span className="text-muted-foreground">Priority</span>
+            <span className={`font-medium ${detail.priority === 'Hot' ? 'text-red-600' : detail.priority === 'Warm' ? 'text-orange-500' : 'text-blue-600'}`}>
+              {detail.priority || '—'}
+            </span>
+            <span className="text-muted-foreground">Source</span>
+            <span className="font-medium">{detail.leadSource || '—'}</span>
+            {detail.storeName && (
+              <>
+                <span className="text-muted-foreground">Store</span>
+                <span className="font-medium">{detail.storeName}</span>
+              </>
+            )}
+            {(detail.city || detail.area) && (
+              <>
+                <span className="text-muted-foreground">Location</span>
+                <span className="font-medium">{[detail.city, detail.area].filter(Boolean).join(', ')}</span>
+              </>
+            )}
+            {detail.alternateNumber && (
+              <>
+                <span className="text-muted-foreground">Alt. Phone</span>
+                <span className="font-medium">{detail.alternateNumber}</span>
+              </>
+            )}
+            {detail.expectedClosureDate && (
+              <>
+                <span className="text-muted-foreground">Exp. Closure</span>
+                <span className="font-medium">{detail.expectedClosureDate}</span>
+              </>
+            )}
+          </div>
+          {detail.notes && (
+            <div className="pt-1 border-t mt-1">
+              <span className="text-xs text-muted-foreground">Notes: </span>
+              <span className="text-sm">{detail.notes}</span>
+            </div>
+          )}
+        </div>
+
         {/* Promoter assignment indicator */}
         {isForwardedToPromoter && (
           <div className="flex items-center gap-2 p-2 bg-purple-50 border border-purple-200 rounded-lg text-sm text-purple-700">
