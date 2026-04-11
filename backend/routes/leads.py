@@ -863,3 +863,44 @@ async def lead_report_summary(
         'storeReport': sorted(store_report, key=lambda x: x['conversionRate'], reverse=True),
         'promoterReport': sorted(promoter_report, key=lambda x: x['closedWon'], reverse=True),
     }
+
+
+
+@router.get('/filter-options')
+async def lead_filter_options(current_user: User = Depends(get_current_user)):
+    """Return dropdown options for lead report filters."""
+    if current_user.role not in CRM_ROLES + HEAD_ROLES + ['power_user']:
+        raise HTTPException(status_code=403, detail='No access')
+
+    result = {}
+
+    # Retail heads (for CRM / power_user)
+    if current_user.role in CRM_ROLES + ['power_user']:
+        heads = await db.users.find(
+            {'role': {'$in': ['head', 'head_mobile', 'head_marketing', 'head_accounts']}},
+            {'_id': 0, 'id': 1, 'email': 1, 'role': 1}
+        ).to_list(200)
+        result['retailHeads'] = heads
+
+    # Stores
+    if current_user.role in CRM_ROLES + ['power_user']:
+        stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
+    elif current_user.role in HEAD_ROLES:
+        assigned = current_user.assignedStores or []
+        stores = await db.stores.find({'storeId': {'$in': assigned}}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
+    else:
+        stores = []
+    result['stores'] = stores
+
+    # Promoters with leads assigned
+    promo_q = {}
+    if current_user.role in HEAD_ROLES:
+        assigned = current_user.assignedStores or []
+        promo_q['storeId'] = {'$in': assigned}
+    promoters = await db.promoters.find(
+        {**promo_q, 'status': 'active'},
+        {'_id': 0, 'id': 1, 'name': 1, 'brand': 1, 'storeId': 1}
+    ).to_list(500)
+    result['promoters'] = promoters
+
+    return result

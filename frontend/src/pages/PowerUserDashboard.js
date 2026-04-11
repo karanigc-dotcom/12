@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag } from 'lucide-react';
+import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag, Zap } from 'lucide-react';
 import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
@@ -14,6 +14,7 @@ import VisitReports from '@/components/admin/VisitReports';
 import AIAssistant from '@/components/admin/AIAssistant';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
+import LeadReporting from '@/components/crm/LeadReporting';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -40,6 +41,7 @@ const PowerUserDashboard = () => {
     { path: '/power/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
     { path: '/power/attendance', label: 'Attendance', icon: MapPin },
     { path: '/power/visit-reports', label: 'Visit Reports', icon: Store },
+    { path: '/power/lead-reports', label: 'Lead Reports', icon: Zap },
     { path: '/power/promoter-dashboard', label: 'Promoters', icon: UserCheck },
     { path: '/power/promoter-log', label: 'Promoter Log', icon: UserCheck },
     { path: '/power/ai-assistant', label: 'AI Assistant', icon: Bot },
@@ -86,6 +88,7 @@ const PowerUserDashboard = () => {
           <Route path="/mobile-audit" element={<PowerMobileAudit />} />
           <Route path="/attendance" element={<AttendanceReport apiPrefix="/api/power" />} />
           <Route path="/visit-reports" element={<VisitReports apiPrefix="/api/power" />} />
+          <Route path="/lead-reports" element={<LeadReporting />} />
           <Route path="/promoter-dashboard" element={<PromoterDashboard apiPrefix="/api/power" />} />
           <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/power" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />

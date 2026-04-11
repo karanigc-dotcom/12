@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
-import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign } from 'lucide-react';
+import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign, Zap } from 'lucide-react';
 import MyIncentives from '@/components/promoter/MyIncentives';
+import PromoterLeads from '@/components/promoter/PromoterLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -23,6 +24,7 @@ const PromoterDashboardPage = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [photo, setPhoto] = useState(null);
+  const [activeTab, setActiveTab] = useState('attendance');
   const fileRef = useRef(null);
 
   const fetchToday = useCallback(async () => {
@@ -97,51 +99,76 @@ const PromoterDashboardPage = () => {
           </CardContent>
         </Card>
 
-        {/* Attendance Task */}
-        {marked ? (
-          <Card className="border-green-200 bg-green-50">
-            <CardContent className="py-8 text-center">
-              <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-3" />
-              <h2 className="text-lg font-semibold text-green-700">Attendance Marked!</h2>
-              <p className="text-muted-foreground mt-1">Time In: {data.attendance?.timeIn}</p>
-              <p className="text-xs text-muted-foreground mt-2">{data.date}</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2"><Clock className="w-5 h-5 text-primary" />Mark Attendance</CardTitle>
-              <CardDescription>Take a selfie to mark your attendance for today</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <input type="file" accept="image/*" capture="user" ref={fileRef} onChange={handlePhoto} className="hidden" />
-
-              {photo ? (
-                <div className="space-y-3 text-center">
-                  <img src={photo} alt="Selfie" className="w-32 h-32 rounded-full mx-auto object-cover border-4 border-primary" />
-                  <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-                    <Camera className="w-4 h-4 mr-2" />Retake
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="outline" onClick={() => fileRef.current?.click()} className="w-full h-32 border-dashed">
-                  <div className="flex flex-col items-center gap-2"><Camera className="w-10 h-10" /><span>Take Selfie</span></div>
-                </Button>
-              )}
-
-              <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-                <MapPin className="w-4 h-4 flex-shrink-0" /><span>Your location will be verified</span>
-              </div>
-
-              <Button onClick={handleMarkAttendance} disabled={!photo || submitting} className="w-full btn-primary">
-                {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Marking...</> : <><CheckCircle className="w-4 h-4 mr-2" />Mark Present</>}
+        {/* Tab Navigation */}
+        <div className="flex gap-2 bg-white rounded-lg p-1 border border-border">
+          {[
+            { key: 'attendance', label: 'Attendance', icon: Clock },
+            { key: 'leads', label: 'My Leads', icon: Zap },
+            { key: 'incentives', label: 'Incentives', icon: DollarSign },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <Button key={tab.key} variant={activeTab === tab.key ? 'default' : 'ghost'} size="sm"
+                className="flex-1 text-xs" onClick={() => setActiveTab(tab.key)}
+                data-testid={`promo-tab-${tab.key}`}>
+                <Icon className="w-3.5 h-3.5 mr-1" />{tab.label}
               </Button>
-            </CardContent>
-          </Card>
+            );
+          })}
+        </div>
+
+        {/* Attendance Tab */}
+        {activeTab === 'attendance' && (
+          <>
+            {marked ? (
+              <Card className="border-green-200 bg-green-50">
+                <CardContent className="py-8 text-center">
+                  <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-3" />
+                  <h2 className="text-lg font-semibold text-green-700">Attendance Marked!</h2>
+                  <p className="text-muted-foreground mt-1">Time In: {data.attendance?.timeIn}</p>
+                  <p className="text-xs text-muted-foreground mt-2">{data.date}</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg flex items-center gap-2"><Clock className="w-5 h-5 text-primary" />Mark Attendance</CardTitle>
+                  <CardDescription>Take a selfie to mark your attendance for today</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <input type="file" accept="image/*" capture="user" ref={fileRef} onChange={handlePhoto} className="hidden" />
+
+                  {photo ? (
+                    <div className="space-y-3 text-center">
+                      <img src={photo} alt="Selfie" className="w-32 h-32 rounded-full mx-auto object-cover border-4 border-primary" />
+                      <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+                        <Camera className="w-4 h-4 mr-2" />Retake
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button variant="outline" onClick={() => fileRef.current?.click()} className="w-full h-32 border-dashed">
+                      <div className="flex flex-col items-center gap-2"><Camera className="w-10 h-10" /><span>Take Selfie</span></div>
+                    </Button>
+                  )}
+
+                  <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
+                    <MapPin className="w-4 h-4 flex-shrink-0" /><span>Your location will be verified</span>
+                  </div>
+
+                  <Button onClick={handleMarkAttendance} disabled={!photo || submitting} className="w-full btn-primary">
+                    {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Marking...</> : <><CheckCircle className="w-4 h-4 mr-2" />Mark Present</>}
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+          </>
         )}
 
-        {/* My Incentives */}
-        <MyIncentives />
+        {/* My Leads Tab */}
+        {activeTab === 'leads' && <PromoterLeads />}
+
+        {/* Incentives Tab */}
+        {activeTab === 'incentives' && <MyIncentives />}
       </main>
     </div>
   );

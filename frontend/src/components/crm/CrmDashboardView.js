@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter, RotateCcw } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -17,28 +20,81 @@ const CARDS = [
 const CrmDashboardView = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [retailHeads, setRetailHeads] = useState([]);
+  const [selectedHead, setSelectedHead] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const fetchOptions = useCallback(async () => {
+    try {
+      const res = await axios.get(`${API}/leads/filter-options`);
+      setRetailHeads(res.data.retailHeads || []);
+    } catch { }
+  }, []);
 
   const fetchDashboard = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await axios.get(`${API}/leads/dashboard/crm`);
+      const params = new URLSearchParams();
+      if (selectedHead && selectedHead !== 'all') params.append('retail_head_id', selectedHead);
+      if (dateFrom) params.append('date_from', dateFrom);
+      if (dateTo) params.append('date_to', dateTo);
+      const res = await axios.get(`${API}/leads/dashboard/crm?${params}`);
       setData(res.data);
-    } catch (err) {
+    } catch {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedHead, dateFrom, dateTo]);
 
+  useEffect(() => { fetchOptions(); }, [fetchOptions]);
   useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+
+  const clearFilters = () => { setSelectedHead('all'); setDateFrom(''); setDateTo(''); };
 
   if (loading) return <div className="text-center py-12 text-muted-foreground">Loading dashboard...</div>;
   if (!data) return <div className="text-center py-12 text-red-500">Failed to load dashboard</div>;
+
+  const hasFilters = selectedHead !== 'all' || dateFrom || dateTo;
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold mb-1">CRM Control Center</h2>
-        <p className="text-sm text-muted-foreground">Real-time lead overview • {data.totalLeads} total leads</p>
+        <p className="text-sm text-muted-foreground">Real-time lead overview {data ? `• ${data.totalLeads} total leads` : ''}</p>
       </div>
+
+      {/* Filters */}
+      <Card className="border-dashed" data-testid="crm-dashboard-filters">
+        <CardContent className="p-3">
+          <div className="flex items-center gap-2 mb-2">
+            <Filter className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs font-semibold uppercase text-muted-foreground">Filters</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <Select value={selectedHead} onValueChange={setSelectedHead}>
+              <SelectTrigger className="text-xs h-9" data-testid="crm-filter-head">
+                <SelectValue placeholder="Retail Head" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Retail Heads</SelectItem>
+                {retailHeads.map((h) => (
+                  <SelectItem key={h.id} value={h.id}>{h.email} ({h.role})</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs h-9" placeholder="From" data-testid="crm-filter-from" />
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs h-9" placeholder="To" data-testid="crm-filter-to" />
+            {hasFilters && (
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 text-xs" data-testid="crm-filter-clear">
+                <RotateCcw className="w-3 h-3 mr-1" />Clear
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {CARDS.map((card) => {

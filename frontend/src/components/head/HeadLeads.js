@@ -3,7 +3,9 @@ import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -14,18 +16,40 @@ const HeadLeads = () => {
   const [expandedStore, setExpandedStore] = useState(null);
   const [storeLeads, setStoreLeads] = useState([]);
   const [selectedLead, setSelectedLead] = useState(null);
+  const [options, setOptions] = useState({ stores: [], promoters: [] });
+  const [filterStore, setFilterStore] = useState('all');
+  const [filterPromoter, setFilterPromoter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const fetchOptions = useCallback(async () => {
+    try {
+      const res = await axios.get(`${API}/leads/filter-options`);
+      setOptions(res.data);
+    } catch { }
+  }, []);
 
   const fetchData = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await axios.get(`${API}/leads/dashboard/head`);
+      const params = new URLSearchParams();
+      if (filterStore && filterStore !== 'all') params.append('store_id', filterStore);
+      if (filterPromoter && filterPromoter !== 'all') params.append('promoter_id', filterPromoter);
+      if (dateFrom) params.append('date_from', dateFrom);
+      if (dateTo) params.append('date_to', dateTo);
+      const res = await axios.get(`${API}/leads/dashboard/head?${params}`);
       setData(res.data);
-    } catch (err) {
+    } catch {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterStore, filterPromoter, dateFrom, dateTo]);
 
+  useEffect(() => { fetchOptions(); }, [fetchOptions]);
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const clearFilters = () => { setFilterStore('all'); setFilterPromoter('all'); setDateFrom(''); setDateTo(''); };
+  const hasFilters = filterStore !== 'all' || filterPromoter !== 'all' || dateFrom || dateTo;
 
   const toggleStore = useCallback(async (storeId) => {
     if (expandedStore === storeId) {
@@ -36,11 +60,11 @@ const HeadLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
-    } catch (err) {
+    } catch {
     }
   }, [expandedStore]);
 
-  if (loading) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;
+  if (loading && !data) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;
   if (!data) return <div className="text-center py-8 text-red-500">Failed to load</div>;
 
   const summary = data.summary || {};
@@ -77,6 +101,49 @@ const HeadLeads = () => {
           </CardContent>
         </Card>
       </div>
+
+      {/* Filters */}
+      <Card className="border-dashed" data-testid="head-leads-filters">
+        <CardContent className="p-3">
+          <div className="flex items-center gap-2 mb-2">
+            <Filter className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs font-semibold uppercase text-muted-foreground">Filters</span>
+            {hasFilters && (
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="ml-auto h-7 text-xs" data-testid="head-filter-clear">
+                <RotateCcw className="w-3 h-3 mr-1" />Clear
+              </Button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Select value={filterStore} onValueChange={setFilterStore}>
+              <SelectTrigger className="text-xs h-9" data-testid="head-filter-store">
+                <SelectValue placeholder="Store" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Stores</SelectItem>
+                {(options.stores || []).map((s) => (
+                  <SelectItem key={s.storeId} value={s.storeId}>{s.name || s.storeId}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterPromoter} onValueChange={setFilterPromoter}>
+              <SelectTrigger className="text-xs h-9" data-testid="head-filter-promoter">
+                <SelectValue placeholder="Promoter" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Promoters</SelectItem>
+                {(options.promoters || []).map((p) => (
+                  <SelectItem key={p.id} value={p.id}>{p.name} ({p.brand})</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs h-9" data-testid="head-filter-from" />
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs h-9" data-testid="head-filter-to" />
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Store Performance */}
       <Card>
@@ -121,6 +188,11 @@ const HeadLeads = () => {
                                 <Badge className={`text-[9px] px-1 py-0 ${lead.priority === 'Hot' ? 'bg-red-500 text-white' : 'bg-gray-200'}`}>
                                   {lead.aiScore?.temperature || lead.priority}
                                 </Badge>
+                                {lead.assignedPromoterName && (
+                                  <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200">
+                                    {lead.assignedPromoterName}
+                                  </Badge>
+                                )}
                               </div>
                             </div>
                             <div className="flex gap-1">
@@ -144,6 +216,50 @@ const HeadLeads = () => {
           )}
         </CardContent>
       </Card>
+
+      {/* Promoter Breakdown */}
+      {(data.promoterBreakdown || []).length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <Users className="w-4 h-4" />Promoter Performance
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" data-testid="head-promoter-table">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="text-left py-2 px-3 font-medium">Promoter</th>
+                    <th className="text-center py-2 px-3 font-medium">Leads</th>
+                    <th className="text-center py-2 px-3 font-medium">Won</th>
+                    <th className="text-center py-2 px-3 font-medium">Lost</th>
+                    <th className="text-center py-2 px-3 font-medium">Conv %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {data.promoterBreakdown.map((p) => (
+                    <tr key={p.promoterId}>
+                      <td className="py-2 px-3 font-medium">{p.promoterName}</td>
+                      <td className="py-2 px-3 text-center">{p.totalLeads}</td>
+                      <td className="py-2 px-3 text-center text-green-600 font-semibold">{p.closedWon}</td>
+                      <td className="py-2 px-3 text-center text-red-500">{p.closedLost}</td>
+                      <td className="py-2 px-3 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <div className="w-12 bg-gray-200 rounded-full h-2">
+                            <div className="bg-purple-500 h-2 rounded-full" style={{ width: `${Math.min(p.conversionRate, 100)}%` }} />
+                          </div>
+                          <span className="text-xs">{p.conversionRate}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {selectedLead && (
         <LeadDetailDrawer lead={selectedLead} onClose={() => setSelectedLead(null)}
