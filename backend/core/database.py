@@ -87,6 +87,19 @@ async def _link_managers_to_stores() -> None:
         logger.warning(f"Manager-store linking skipped: {e}")
 
 
+async def _normalize_promoter_status() -> None:
+    """Normalize promoter status to lowercase ('Active' -> 'active')."""
+    try:
+        result = await db.promoters.update_many(
+            {'status': {'$regex': '^Active$', '$options': ''}},
+            [{'$set': {'status': {'$toLower': '$status'}}}]
+        )
+        if result.modified_count > 0:
+            logger.info(f"Normalized {result.modified_count} promoter statuses to lowercase")
+    except Exception as e:
+        logger.warning(f"Promoter status normalization skipped: {e}")
+
+
 async def _create_collection_indexes() -> None:
     """Create all collection indexes for optimized query performance."""
     # Drop potentially conflicting old unique index
@@ -192,6 +205,7 @@ async def create_indexes() -> None:
         await _migrate_date_fields('submissions')
         await _migrate_date_fields('mobile_audit_tasks')
         await _link_managers_to_stores()
+        await _normalize_promoter_status()
         await _create_collection_indexes()
         await _seed_default_incentive_rules()
         logger.info("Database indexes created successfully")

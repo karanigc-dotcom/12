@@ -472,7 +472,7 @@ async def forward_to_promoter(lead_id: str, data: LeadForwardToPromoter, current
 
     # Verify promoter exists and is active at this store
     promoter = await db.promoters.find_one(
-        {'id': data.promoterId, 'storeId': lead.get('assignedStoreId'), 'status': 'active'},
+        {'id': data.promoterId, 'storeId': lead.get('assignedStoreId'), 'status': {'$regex': '^active$', '$options': 'i'}},
         {'_id': 0, 'id': 1, 'name': 1, 'email': 1, 'userId': 1}
     )
     if not promoter:
@@ -551,7 +551,7 @@ async def get_store_promoters(store_id: str, current_user: User = Depends(get_cu
         raise HTTPException(status_code=403, detail='Access denied')
 
     promoters = await db.promoters.find(
-        {'storeId': store_id, 'status': 'active'},
+        {'storeId': store_id, 'status': {'$regex': '^active$', '$options': 'i'}},
         {'_id': 0, 'id': 1, 'name': 1, 'email': 1, 'brand': 1, 'category': 1}
     ).to_list(200)
     return {'promoters': promoters}
@@ -926,7 +926,7 @@ async def lead_filter_options(current_user: User = Depends(get_current_user)):
         assigned = current_user.assignedStores or []
         promo_q['storeId'] = {'$in': assigned}
     promoters = await db.promoters.find(
-        {**promo_q, 'status': 'active'},
+        {**promo_q, 'status': {'$regex': '^active$', '$options': 'i'}},
         {'_id': 0, 'id': 1, 'name': 1, 'brand': 1, 'storeId': 1}
     ).to_list(500)
     result['promoters'] = promoters
