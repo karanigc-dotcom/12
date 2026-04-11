@@ -47,9 +47,10 @@ async def get_head_task_ids(role: str):
 async def get_head_submissions(
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    period: str = 'daily',
     current_user: User = Depends(get_current_user)
 ):
-    """Get submissions from assigned stores, filtered to tasks assigned to this head type."""
+    """Get submissions from assigned stores, filtered to tasks assigned to this head type and period."""
     require_head(current_user)
 
     page_size = min(page_size, MAX_PAGE_SIZE)
@@ -65,8 +66,67 @@ async def get_head_submissions(
     else:
         query['taskTemplateId'] = '__none__'
 
+    # Filter by period to match analytics
+    if period == 'daily':
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_filter = build_date_filter(today, today)
+        query.update(date_filter)
+    else:
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_filter = build_date_filter(start_date, end_date)
+        query.update(date_filter)
+
     submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     return submissions
+
+
+@router.get('/pending-stores')
+async def get_pending_stores(
+    period: str = 'daily',
+    current_user: User = Depends(get_current_user)
+):
+    """Get stores that haven't submitted for the selected period."""
+    require_head(current_user)
+
+    assigned = current_user.assignedStores or []
+    if not assigned:
+        return []
+
+    task_ids = await get_head_task_ids(current_user.role)
+
+    # Build date filter based on period
+    if period == 'daily':
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_filter = build_date_filter(today, today)
+    else:
+        start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_filter = build_date_filter(start_date, end_date)
+
+    # Find stores that HAVE submitted
+    sub_query = {'storeId': {'$in': assigned}, **date_filter}
+    if task_ids:
+        sub_query['taskTemplateId'] = {'$in': task_ids}
+    else:
+        sub_query['taskTemplateId'] = '__none__'
+
+    submitted_store_ids = await db.submissions.distinct('storeId', sub_query)
+
+    # Stores with no submissions
+    pending_store_ids = [sid for sid in assigned if sid not in submitted_store_ids]
+
+    if not pending_store_ids:
+        return []
+
+    # Fetch store names
+    stores = await db.stores.find(
+        {'storeId': {'$in': pending_store_ids}},
+        {'_id': 0, 'storeId': 1, 'name': 1}
+    ).to_list(len(pending_store_ids))
+
+    return stores
+
 
 
 
@@ -130,10 +190,13 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
 
     if period == 'daily':
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        base_query['date'] = today
+        date_filter = build_date_filter(today, today)
+        base_query.update(date_filter)
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
-        base_query['date'] = {'$gte': start_date}
+        end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        date_filter = build_date_filter(start_date, end_date)
+        base_query.update(date_filter)
 
     submissions = await db.submissions.find(
         base_query, {'_id': 0, 'status': 1, 'rating': 1}

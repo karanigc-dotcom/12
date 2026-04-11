@@ -41,14 +41,15 @@ const HeadDashboard = () => {
   const [quickReviewOpen, setQuickReviewOpen] = useState(false);
   const [storeVisitMode, setStoreVisitMode] = useState(false);
 
-  const fetchSubmissions = useCallback(async () => {
+  const fetchSubmissions = useCallback(async (selectedPeriod) => {
     try {
-      const response = await axios.get(`${API}/head/submissions`);
+      const p = selectedPeriod || period;
+      const response = await axios.get(`${API}/head/submissions?period=${p}`);
       setSubmissions(response.data);
     } catch (error) {
       toast.error('Failed to load submissions');
     }
-  }, []);
+  }, [period]);
 
   const fetchAnalytics = useCallback(async (selectedPeriod) => {
     try {
@@ -60,12 +61,16 @@ const HeadDashboard = () => {
     }
   }, []);
 
+  const fetchData = useCallback(async (selectedPeriod) => {
+    const p = selectedPeriod || 'daily';
+    await Promise.all([fetchSubmissions(p), fetchAnalytics(p)]);
+  }, [fetchSubmissions, fetchAnalytics]);
+
   useEffect(() => {
     if (location.pathname === '/head' || location.pathname === '/head/submissions') {
-      fetchSubmissions();
-      fetchAnalytics('daily');
+      fetchData('daily');
     }
-  }, [location, fetchSubmissions, fetchAnalytics]);
+  }, [location, fetchData]);
 
   const handleSubmissionClick = async (submission) => {
     try {
@@ -164,7 +169,7 @@ const HeadDashboard = () => {
                 submissions={submissions}
                 analytics={analytics}
                 period={period}
-                onFetchAnalytics={fetchAnalytics}
+                onPeriodChange={fetchData}
                 onQuickReviewOpen={() => setQuickReviewOpen(true)}
                 onSubmissionClick={handleSubmissionClick}
               />
@@ -174,7 +179,7 @@ const HeadDashboard = () => {
                 submissions={submissions}
                 analytics={analytics}
                 period={period}
-                onFetchAnalytics={fetchAnalytics}
+                onPeriodChange={fetchData}
                 onQuickReviewOpen={() => setQuickReviewOpen(true)}
                 onSubmissionClick={handleSubmissionClick}
               />
@@ -193,7 +198,7 @@ const HeadDashboard = () => {
       <SubmissionReviewDialog
         submission={selectedSubmission}
         onClose={() => setSelectedSubmission(null)}
-        onReviewComplete={() => { fetchSubmissions(); fetchAnalytics(period); }}
+        onReviewComplete={() => fetchData(period)}
       />
 
       {/* Quick Review Mode */}
@@ -201,10 +206,7 @@ const HeadDashboard = () => {
         isOpen={quickReviewOpen}
         onClose={() => setQuickReviewOpen(false)}
         submissions={submissions}
-        onReviewComplete={() => {
-          fetchSubmissions();
-          fetchAnalytics(period);
-        }}
+        onReviewComplete={() => fetchData(period)}
       />
 
       {/* Mobile Floating Action Button for Quick Review */}
