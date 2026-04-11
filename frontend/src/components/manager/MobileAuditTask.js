@@ -10,6 +10,28 @@ import { compressImage } from '@/utils/imageCompression';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const getVerificationStyle = (status, submitted) => {
+  if (status === 'verified') return 'bg-green-50 border-green-200';
+  if (status === 'failed') return 'bg-red-50 border-red-200';
+  if (status === 'review_needed') return 'bg-yellow-50 border-yellow-200';
+  if (submitted) return 'bg-blue-50 border-blue-200';
+  return 'bg-secondary';
+};
+
+const VerificationStatusIcon = ({ status }) => {
+  if (status === 'verified') return <CheckCircle className="w-5 h-5 text-green-600" />;
+  if (status === 'failed') return <AlertCircle className="w-5 h-5 text-red-600" />;
+  if (status === 'review_needed') return <AlertCircle className="w-5 h-5 text-yellow-600" />;
+  return <CheckCircle className="w-5 h-5 text-blue-600" />;
+};
+
+const getStatusLabel = (status) => {
+  if (status === 'verified') return { text: 'Verified', color: 'text-green-600' };
+  if (status === 'failed') return { text: 'Not Found', color: 'text-red-600' };
+  if (status === 'review_needed') return { text: 'Under Review', color: 'text-yellow-600' };
+  return { text: 'Submitted', color: 'text-blue-600' };
+};
+
 const MobileAuditTask = () => {
   const [auditData, setAuditData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -28,7 +50,6 @@ const MobileAuditTask = () => {
       const response = await axios.get(`${API}/manager/mobile-audit`);
       setAuditData(response.data);
     } catch (error) {
-      console.error('Failed to fetch audit task:', error);
     } finally {
       setLoading(false);
     }
@@ -78,7 +99,6 @@ const MobileAuditTask = () => {
       setUploadedImage(compressedImage);
       toast.success('Image ready for submission');
     } catch (error) {
-      console.error('Image compression error:', error);
       toast.error('Failed to process image');
     } finally {
       setUploading(false);
@@ -209,12 +229,7 @@ const MobileAuditTask = () => {
               return (
                 <div
                   key={mobile.id}
-                  className={`flex items-center justify-between p-4 rounded-lg border ${
-                    verificationStatus === 'verified' ? 'bg-green-50 border-green-200' :
-                    verificationStatus === 'failed' ? 'bg-red-50 border-red-200' :
-                    verificationStatus === 'review_needed' ? 'bg-yellow-50 border-yellow-200' :
-                    submitted ? 'bg-blue-50 border-blue-200' : 'bg-secondary'
-                  }`}
+                  className={`flex items-center justify-between p-4 rounded-lg border ${getVerificationStyle(verificationStatus, submitted)}`}
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -233,25 +248,9 @@ const MobileAuditTask = () => {
                   {submitted ? (
                     <div className="flex flex-col items-end gap-1 flex-shrink-0">
                       <div className="flex items-center gap-2">
-                        {verificationStatus === 'verified' ? (
-                          <CheckCircle className="w-5 h-5 text-green-600" />
-                        ) : verificationStatus === 'failed' ? (
-                          <AlertCircle className="w-5 h-5 text-red-600" />
-                        ) : verificationStatus === 'review_needed' ? (
-                          <AlertCircle className="w-5 h-5 text-yellow-600" />
-                        ) : (
-                          <CheckCircle className="w-5 h-5 text-blue-600" />
-                        )}
-                        <span className={`text-sm font-medium ${
-                          verificationStatus === 'verified' ? 'text-green-600' :
-                          verificationStatus === 'failed' ? 'text-red-600' :
-                          verificationStatus === 'review_needed' ? 'text-yellow-600' :
-                          'text-blue-600'
-                        }`}>
-                          {verificationStatus === 'verified' ? 'Verified' :
-                           verificationStatus === 'failed' ? 'Not Found' :
-                           verificationStatus === 'review_needed' ? 'Under Review' :
-                           'Submitted'}
+                        <VerificationStatusIcon status={verificationStatus} />
+                        <span className={`text-sm font-medium ${getStatusLabel(verificationStatus).color}`}>
+                          {getStatusLabel(verificationStatus).text}
                         </span>
                       </div>
                       {submission?.verification && (

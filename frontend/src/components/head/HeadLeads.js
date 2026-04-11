@@ -20,7 +20,6 @@ const HeadLeads = () => {
       const res = await axios.get(`${API}/leads/dashboard/head`);
       setData(res.data);
     } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -38,7 +37,6 @@ const HeadLeads = () => {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
     } catch (err) {
-      console.error(err);
     }
   }, [expandedStore]);
 

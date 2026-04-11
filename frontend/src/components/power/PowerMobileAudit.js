@@ -15,6 +15,24 @@ import {
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const VerificationIcon = ({ status }) => {
+  if (status === 'verified') return <CheckCircle className="w-4 h-4 text-green-600" />;
+  if (status === 'failed') return <XCircle className="w-4 h-4 text-red-600" />;
+  return <AlertCircle className="w-4 h-4 text-yellow-600" />;
+};
+
+const getTaskStatusStyle = (status) => {
+  if (status === 'completed') return 'bg-green-100 text-green-700';
+  if (status === 'partial') return 'bg-blue-100 text-blue-700';
+  return 'bg-gray-100 text-gray-700';
+};
+
+const getTaskStatusLabel = (status) => {
+  if (status === 'completed') return 'Verified';
+  if (status === 'partial') return 'In Progress';
+  return 'Pending';
+};
+
 const PowerMobileAudit = () => {
   const [stats, setStats] = useState(null);
   const [auditResults, setAuditResults] = useState([]);
@@ -39,7 +57,6 @@ const PowerMobileAudit = () => {
       setAuditResults(auditRes.data);
       setFailedAudits(failedRes.data);
     } catch (error) {
-      console.error('Failed to fetch data:', error);
     } finally { setLoading(false); }
   };
 
@@ -152,8 +169,8 @@ const PowerMobileAudit = () => {
                         <td className="py-3 px-4"><div className="font-medium">{task.storeName}</div><div className="text-xs text-muted-foreground">{task.storeId}</div></td>
                         <td className="py-3 px-4">
                           <div className="space-y-1">
-                            {task.assignedMobiles?.map((m, i) => (
-                              <div key={i} className="text-xs flex items-center gap-2">
+                            {task.assignedMobiles?.map((m) => (
+                              <div key={m.id || m.serialNumber} className="text-xs flex items-center gap-2">
                                 <span className="font-medium">{m.modelName}</span>
                                 <span className="text-muted-foreground">SN: {m.serialNumber}</span>
                               </div>
@@ -161,18 +178,16 @@ const PowerMobileAudit = () => {
                           </div>
                         </td>
                         <td className="py-3 px-4">
-                          {task.submittedImages?.map((s, i) => (
-                            <div key={i} className="flex items-center gap-2">
-                              {s.verification?.status === 'verified' ? <CheckCircle className="w-4 h-4 text-green-600" /> :
-                               s.verification?.status === 'failed' ? <XCircle className="w-4 h-4 text-red-600" /> :
-                               <AlertCircle className="w-4 h-4 text-yellow-600" />}
+                          {task.submittedImages?.map((s) => (
+                            <div key={s.mobileId || s.imageUrl} className="flex items-center gap-2">
+                              <VerificationIcon status={s.verification?.status} />
                               <span className="text-xs">{Math.round((s.verification?.confidence || 0) * 100)}%</span>
                             </div>
                           )) || <span className="text-xs text-muted-foreground">No submissions</span>}
                         </td>
                         <td className="py-3 px-4">
-                          <span className={`px-2 py-1 text-xs rounded-full ${task.status === 'completed' ? 'bg-green-100 text-green-700' : task.status === 'partial' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
-                            {task.status === 'completed' ? 'Verified' : task.status === 'partial' ? 'In Progress' : 'Pending'}
+                          <span className={`px-2 py-1 text-xs rounded-full ${getTaskStatusStyle(task.status)}`}>
+                            {getTaskStatusLabel(task.status)}
                           </span>
                         </td>
                       </tr>

@@ -11,6 +11,22 @@ import { UserCheck, CheckCircle, Star, Loader2 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+const getCategoryStyle = (category) => {
+  if (category === 'Mobile') return 'bg-blue-100 text-blue-700';
+  if (category === 'Finance') return 'bg-purple-100 text-purple-700';
+  return 'bg-green-100 text-green-700';
+};
+
+const renderPromoterAction = (promoter, onVerify) => {
+  if (promoter.verified) {
+    return <span className="flex items-center gap-1 text-xs text-green-600"><CheckCircle className="w-3 h-3" />Verified ({promoter.verification.averageRating}/5)</span>;
+  }
+  if (promoter.attendance?.present) {
+    return <Button size="sm" onClick={() => onVerify(promoter)}>Verify</Button>;
+  }
+  return <span className="text-xs text-red-500">{promoter.attendance?.weekOff ? 'Week Off' : 'Absent'}</span>;
+};
+
 const PromoterVerification = ({ storeId, onComplete }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -23,7 +39,7 @@ const PromoterVerification = ({ storeId, onComplete }) => {
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoters-for-verification?store_id=${storeId}`); setData(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 
@@ -59,23 +75,16 @@ const PromoterVerification = ({ storeId, onComplete }) => {
       </div>
 
       {data.promoters.map(p => {
-        const att = p.attendance;
-        const isPresent = att?.present;
+        const isPresent = p.attendance?.present;
         return (
           <div key={p.id} className={`p-3 rounded-lg border text-sm ${p.verified ? 'bg-green-50 border-green-200' : isPresent ? 'bg-white' : 'bg-gray-50 border-gray-200'}`}>
             <div className="flex items-center justify-between">
               <div>
                 <span className="font-medium">{p.name}</span>
                 <span className="text-xs text-muted-foreground ml-2">{p.brand}</span>
-                <span className={`ml-2 px-1.5 py-0.5 text-[10px] rounded-full ${p.category === 'Mobile' ? 'bg-blue-100 text-blue-700' : p.category === 'Finance' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{p.category}</span>
+                <span className={`ml-2 px-1.5 py-0.5 text-[10px] rounded-full ${getCategoryStyle(p.category)}`}>{p.category}</span>
               </div>
-              {p.verified ? (
-                <span className="flex items-center gap-1 text-xs text-green-600"><CheckCircle className="w-3 h-3" />Verified ({p.verification.averageRating}/5)</span>
-              ) : isPresent ? (
-                <Button size="sm" onClick={() => setSelected(p)}>Verify</Button>
-              ) : (
-                <span className="text-xs text-red-500">{att?.weekOff ? 'Week Off' : 'Absent'}</span>
-              )}
+              {renderPromoterAction(p, setSelected)}
             </div>
           </div>
         );

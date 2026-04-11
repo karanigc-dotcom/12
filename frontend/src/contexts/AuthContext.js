@@ -22,7 +22,7 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const logout = useCallback(async () => {
-    try { await axios.post(`${API}/auth/logout`); } catch { /* silent */ }
+    try { await axios.post(`${API}/auth/logout`); } catch (err) { console.warn('Logout request failed:', err.message); }
     setUser(null);
     delete axios.defaults.headers.common['Authorization'];
   }, []);
@@ -31,7 +31,8 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await axios.get(`${API}/auth/me`);
       setUser(response.data);
-    } catch {
+    } catch (err) {
+      console.debug('Auth check failed, user not logged in:', err.message);
       setUser(null);
     } finally {
       setLoading(false);

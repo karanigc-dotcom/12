@@ -48,7 +48,6 @@ const StoresManagement = () => {
       const response = await axios.get(`${API}/admin/stores`);
       setStores(response.data);
     } catch (error) {
-      console.error('Failed to fetch stores:', error);
     }
   };
 
@@ -59,7 +58,6 @@ const StoresManagement = () => {
       setRetailHeads(users.filter((u) => u.role === 'head'));
       setAllHeads(users.filter((u) => ['head', 'head_mobile', 'head_marketing', 'head_accounts', 'manager_mobile', 'manager_accounts'].includes(u.role)));
     } catch (error) {
-      console.error('Failed to fetch heads:', error);
     }
   };
 

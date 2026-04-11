@@ -42,10 +42,10 @@ const NewsflashAdmin = () => {
   useEffect(() => { fetchAlerts(); fetchStores(); }, []);
 
   const fetchAlerts = async () => {
-    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch { }
   };
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch { }
   };
 
   const handleSave = async () => {

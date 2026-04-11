@@ -14,7 +14,7 @@ import os
 import io
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
-import random
+import secrets
 import string
 import time
 
@@ -30,7 +30,7 @@ def get_token(email, password):
 
 
 def random_str(length=8):
-    return ''.join(random.choices(string.ascii_lowercase + string.digits, k=length))
+    return ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(length))
 
 
 class TestPromoterModule:
@@ -72,7 +72,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/admin/promoters/master-reset", headers=admin_headers)
         assert r.status_code == 200, f"Master reset failed: {r.text}"
         data = r.json()
-        assert data.get('success') == True
+        assert data.get('success') is True
         assert 'deleted' in data
         print(f"✓ Master reset successful: {data['deleted']}")
     
@@ -115,10 +115,10 @@ class TestPromoterModule:
             login_id = f"test_promo_{i:03d}_{random_str(4)}@test.com"
             password = os.environ.get("TEST_PROMOTER_PASSWORD", "pass123")
             mobile = f"98765{i:05d}"  # Valid mobile numbers
-            brand = random.choice(brands)
-            store_id = random.choice(store_ids)
-            category = random.choice(categories)  # CRITICAL: This should NOT end up in mobile field
-            off_day = random.choice(weekdays)
+            brand = secrets.choice(brands)
+            store_id = secrets.choice(store_ids)
+            category = secrets.choice(categories)  # CRITICAL: This should NOT end up in mobile field
+            off_day = secrets.choice(weekdays)
             joining_date = f"2026-01-{(i % 28) + 1:02d}"
             
             ws.append([name, login_id, password, mobile, brand, store_id, category, off_day, joining_date])
@@ -203,16 +203,14 @@ class TestPromoterModule:
         
         # Verify headers (9 columns)
         headers = [cell.value for cell in ws[1]]
-        expected_headers = ['Name', 'Login ID', 'Password (leave blank for existing)', 'Mobile', 'Brand', 'StoreId', 'Category', 'Weekly Off Day', 'Joining Date']
         assert len(headers) == 9, f"Expected 9 columns, got {len(headers)}: {headers}"
         
         # Count data rows
         data_rows = sum(1 for row in ws.iter_rows(min_row=2, values_only=True) if any(row))
-        print(f"✓ Export verified: 9 columns, {data_rows} data rows")
+        print(f"Verified: 9 columns, {data_rows} data rows")
         
         # Verify mobile field is NOT a category value for any exported row
         mobile_col_idx = 3  # 0-indexed: Mobile is 4th column
-        category_col_idx = 6  # Category is 7th column
         bad_values = ['Retail', 'Mobile', 'Finance']
         
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
@@ -235,7 +233,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/manager/promoter-request", headers=manager_headers, json=payload)
         assert r.status_code == 200, f"Manager add request failed: {r.text}"
         data = r.json()
-        assert data.get('success') == True
+        assert data.get('success') is True
         print(f"✓ Manager created add request for {payload['name']}")
     
     # === TEST 5: Incharge Review Flow ===
@@ -266,7 +264,7 @@ class TestPromoterModule:
         r = requests.post(f"{BASE_URL}/api/incharge/promoter-request-review?request_id={request_id}&action=approve", headers=incharge_headers)
         assert r.status_code == 200
         data = r.json()
-        assert data.get('success') == True
+        assert data.get('success') is True
         print(f"✓ Incharge approved request for {promoter_name}")
     
     # === TEST 6: Set Credentials Flow ===
@@ -302,7 +300,7 @@ class TestPromoterModule:
         )
         assert r.status_code == 200
         data = r.json()
-        assert data.get('success') == True
+        assert data.get('success') is True
         assert data.get('loginId') == test_email
         print(f"✓ Incharge set credentials for {promoter_name}: {test_email}")
         return test_email

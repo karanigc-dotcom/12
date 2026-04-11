@@ -7,6 +7,12 @@ import { DollarSign, TrendingUp, ChevronRight, ArrowUp } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+const getIncentiveStatusStyle = (status) => {
+  if (status === 'Locked') return 'bg-blue-100 text-blue-700';
+  if (status === 'Approved') return 'bg-green-100 text-green-700';
+  return 'bg-yellow-100 text-yellow-700';
+};
+
 const MyIncentives = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -18,14 +24,14 @@ const MyIncentives = () => {
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/my-incentives`); setData(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 
   const viewBills = async (month) => {
     setBillsMonth(month);
     try { const r = await axios.get(`${API}/promoter/my-incentive-bills?month=${month}`); setBills(r.data.bills); }
-    catch (e) { console.error(e); }
+    catch { }
   };
 
   if (loading) return null;
@@ -48,10 +54,7 @@ const MyIncentives = () => {
               <p className="text-3xl font-bold text-primary">₹{Math.round(current?.finalAmount || 0).toLocaleString()}</p>
             </div>
             <div className="text-right">
-              <span className={`px-2 py-1 text-xs rounded-full ${
-                current?.status === 'Locked' ? 'bg-blue-100 text-blue-700' :
-                current?.status === 'Approved' ? 'bg-green-100 text-green-700' :
-                'bg-yellow-100 text-yellow-700'}`}>
+              <span className={`px-2 py-1 text-xs rounded-full ${getIncentiveStatusStyle(current?.status)}`}>
                 {current?.status || 'Projected'}
               </span>
               {current?.manualAdjustment !== 0 && current?.manualAdjustment && (
@@ -148,8 +151,7 @@ const MyIncentives = () => {
                 <span className="text-sm">{h.month}</span>
                 <div className="text-right">
                   <span className="font-bold">₹{Math.round(h.finalAmount || 0).toLocaleString()}</span>
-                  <span className={`ml-2 px-1.5 py-0.5 text-[10px] rounded-full ${
-                    h.status === 'Locked' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>{h.status}</span>
+                  <span className={`ml-2 px-1.5 py-0.5 text-[10px] rounded-full ${getIncentiveStatusStyle(h.status)}`}>{h.status}</span>
                 </div>
               </div>
             ))}

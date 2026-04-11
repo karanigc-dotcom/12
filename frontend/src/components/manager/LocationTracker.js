@@ -27,12 +27,11 @@ const LocationTracker = () => {
             setLastPing(res.data);
           }
         } catch (err) {
-          console.error('Location tracking failed:', err);
         } finally {
           setTracking(false);
         }
       },
-      (err) => { console.error('Location access denied:', err); },
+      (err) => { },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
   }, []);

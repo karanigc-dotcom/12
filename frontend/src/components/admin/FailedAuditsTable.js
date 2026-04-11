@@ -104,8 +104,8 @@ const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
                     <td className="py-3 px-4">
                       {audit.foundSerials?.length > 0 ? (
                         <div className="space-y-1">
-                          {audit.foundSerials.slice(0, 3).map((serial, idx) => (
-                            <div key={idx} className="font-mono text-xs bg-yellow-50 px-2 py-0.5 rounded">{serial}</div>
+                          {audit.foundSerials.slice(0, 3).map((serial) => (
+                            <div key={serial} className="font-mono text-xs bg-yellow-50 px-2 py-0.5 rounded">{serial}</div>
                           ))}
                           {audit.foundSerials.length > 3 && <div className="text-xs text-muted-foreground">+{audit.foundSerials.length - 3} more</div>}
                         </div>

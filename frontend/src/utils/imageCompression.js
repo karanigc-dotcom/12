@@ -97,7 +97,6 @@ export const compressImage = (file, options = {}) => {
         const originalSize = event.target.result.length;
         const compressedSize = compressedDataUrl.length;
         const savings = ((1 - compressedSize / originalSize) * 100).toFixed(1);
-        console.log(`Image compressed: ${(originalSize/1024).toFixed(1)}KB → ${(compressedSize/1024).toFixed(1)}KB (${savings}% smaller)`);
         
         resolve(compressedDataUrl);
       };

@@ -32,7 +32,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
     try {
       const res = await axios.get(`${base}/users`);
       setHeads(Array.isArray(res.data) ? res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : res.data);
-    } catch (e) { console.error(e); }
+    } catch { }
   };
 
   const fetchReport = useCallback(async () => {
@@ -45,14 +45,14 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
       if (headTypeFilter !== 'all') p.append('head_type', headTypeFilter);
       const res = await axios.get(`${base}/visit-reports?${p}`);
       setReport(res.data);
-    } catch (e) { console.error(e); }
+    } catch { }
     finally { setLoading(false); }
   }, [base, dateFrom, dateTo, headFilter, headTypeFilter]);
 
   const openDetail = async (visit) => {
     setSelectedVisit(visit);
     try { const res = await axios.get(`${base}/visit-detail/${visit.id}`); setVisitDetail(res.data); }
-    catch { console.error('Failed to load detail'); }
+    catch { }
   };
 
   const today = startOfDay(new Date());

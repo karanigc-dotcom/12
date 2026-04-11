@@ -7,6 +7,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
 import io
 from datetime import datetime, timezone
+from typing import Any
 
 # Brand colors
 BRAND_BLUE = colors.HexColor('#1e40af')
@@ -20,7 +21,7 @@ RED = colors.HexColor('#dc2626')
 YELLOW = colors.HexColor('#d97706')
 
 
-def _styles():
+def _styles() -> dict:
     s = getSampleStyleSheet()
     s.add(ParagraphStyle('Brand', fontSize=22, fontName='Helvetica-Bold', textColor=BRAND_BLUE, alignment=TA_LEFT, spaceAfter=2))
     s.add(ParagraphStyle('Title2', fontSize=13, fontName='Helvetica-Bold', textColor=BRAND_DARK, alignment=TA_LEFT, spaceAfter=4))
@@ -32,7 +33,7 @@ def _styles():
     return s
 
 
-def _header(styles, title, subtitle="", user_email=""):
+def _header(styles: dict, title: str, subtitle: str = "", user_email: str = "") -> list:
     els = [Paragraph("VALUE PLUS", styles['Brand']), Paragraph(title, styles['Title2'])]
     sub_parts = []
     if subtitle:
@@ -45,7 +46,7 @@ def _header(styles, title, subtitle="", user_email=""):
     return els
 
 
-def _table(headers, rows, col_widths=None):
+def _table(headers: list[str], rows: list[list[str]], col_widths: list[int] | None = None) -> Table:
     data = [headers] + rows
     t = Table(data, colWidths=col_widths, repeatRows=1)
     style = [
@@ -69,7 +70,7 @@ def _table(headers, rows, col_widths=None):
     return t
 
 
-def _summary_cards(pairs):
+def _summary_cards(pairs: list[tuple[str, str]]) -> Table:
     """pairs: [(label, value), ...]"""
     header_row = [Paragraph(f'<font size="7" color="#6b7280">{label}</font>', ParagraphStyle('_', fontSize=7, alignment=TA_CENTER)) for label, _ in pairs]
     value_row = [Paragraph(f'<font size="14"><b>{value}</b></font>', ParagraphStyle('_', fontSize=14, alignment=TA_CENTER)) for _, value in pairs]
@@ -88,7 +89,7 @@ def _summary_cards(pairs):
     return t
 
 
-def _build(elements, title, is_landscape=True):
+def _build(elements: list, title: str, is_landscape: bool = True) -> io.BytesIO:
     buf = io.BytesIO()
     ps = landscape(A4) if is_landscape else A4
     doc = SimpleDocTemplate(buf, pagesize=ps, topMargin=18 * mm, bottomMargin=12 * mm, leftMargin=12 * mm, rightMargin=12 * mm, title=title)
@@ -99,7 +100,7 @@ def _build(elements, title, is_landscape=True):
 
 # ─── Report 1: Task Summary ────────────────────────────────────────
 
-def generate_task_summary_pdf(submissions, stores, tasks, date_str, user_email=""):
+def generate_task_summary_pdf(submissions: list[dict], stores: list[dict], tasks: list[dict], date_str: str, user_email: str = "") -> io.BytesIO:
     styles = _styles()
     els = _header(styles, "Task Summary Report", f"Date: {date_str}", user_email)
 
@@ -170,7 +171,7 @@ def generate_task_summary_pdf(submissions, stores, tasks, date_str, user_email="
 
 # ─── Report 2: Analytics ───────────────────────────────────────────
 
-def generate_analytics_pdf(analytics, period, user_email=""):
+def generate_analytics_pdf(analytics: dict[str, Any], period: str, user_email: str = "") -> io.BytesIO:
     styles = _styles()
     els = _header(styles, "Detailed Analytics Report", f"Period: {period.title()} (Last {'7' if period == 'daily' else '30'} days)", user_email)
 
@@ -236,7 +237,7 @@ def generate_analytics_pdf(analytics, period, user_email=""):
 
 # ─── Report 3: Attendance ──────────────────────────────────────────
 
-def generate_attendance_pdf(promoters, attendance_records, date_str, user_email=""):
+def generate_attendance_pdf(promoters: list[dict], attendance_records: list[dict], date_str: str, user_email: str = "") -> io.BytesIO:
     styles = _styles()
     els = _header(styles, "Promoter Attendance Report", f"Date: {date_str}", user_email)
 
@@ -289,7 +290,7 @@ def generate_attendance_pdf(promoters, attendance_records, date_str, user_email=
 
 # ─── Report 4: Mobile Audit ───────────────────────────────────────
 
-def generate_audit_pdf(audit_results, failed_audits, stats, user_email=""):
+def generate_audit_pdf(audit_results: list[dict], failed_audits: dict | list, stats: dict | None, user_email: str = "") -> io.BytesIO:
     styles = _styles()
     els = _header(styles, "Mobile Inventory Audit Report", f"Date: {datetime.now(timezone.utc).strftime('%b %d, %Y')}", user_email)
 

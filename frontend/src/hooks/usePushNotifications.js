@@ -33,7 +33,6 @@ export const usePushNotifications = () => {
       const subscription = await registration.pushManager.getSubscription();
       setIsSubscribed(!!subscription);
     } catch (error) {
-      console.error('Error checking subscription:', error);
     }
   }, []);
 
@@ -52,10 +51,8 @@ export const usePushNotifications = () => {
   const registerServiceWorker = async () => {
     try {
       const registration = await navigator.serviceWorker.register('/sw.js');
-      console.log('Service Worker registered:', registration);
       return registration;
     } catch (error) {
-      console.error('Service Worker registration failed:', error);
       throw error;
     }
   };
@@ -108,7 +105,6 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
-      console.error('Error subscribing to push notifications:', error);
       toast.error('Failed to enable push notifications');
       setLoading(false);
       return false;
@@ -133,7 +129,6 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
-      console.error('Error unsubscribing:', error);
       toast.error('Failed to disable push notifications');
       setLoading(false);
       return false;

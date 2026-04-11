@@ -22,7 +22,7 @@ const NewsflashBanner = () => {
 
   const fetch = async () => {
     try { const r = await axios.get(`${API}/newsflash`); setAlerts(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 

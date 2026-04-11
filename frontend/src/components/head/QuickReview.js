@@ -285,7 +285,7 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
                 <div className="grid grid-cols-3 gap-3">
                   {currentImages.map((img, idx) => (
                     <div 
-                      key={idx} 
+                      key={`review-${idx}`} 
                       className="aspect-square rounded-lg overflow-hidden border bg-gray-100 cursor-pointer hover:ring-2 hover:ring-primary transition-all"
                       onClick={() => window.open(img, '_blank')}
                     >

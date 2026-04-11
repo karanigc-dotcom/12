@@ -22,7 +22,7 @@ const BrandMaster = () => {
   useEffect(() => { fetch(); }, []);
 
   const fetch = async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch { }
   };
 
   const handleSave = async () => {

@@ -18,14 +18,14 @@ const ManagerIncentives = () => {
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/my-incentives`); setData(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 
   const viewBills = async (month) => {
     setBillsMonth(month);
     try { const r = await axios.get(`${API}/manager/my-incentive-bills?month=${month}`); setBills(r.data.bills); }
-    catch (e) { console.error(e); }
+    catch { }
   };
 
   if (loading || (!data?.current && !data?.history?.length)) return null;

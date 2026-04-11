@@ -27,7 +27,6 @@ const LeadCreateForm = () => {
       const res = await axios.get(`${API}/admin/stores`);
       setStores(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
-      console.error(err);
     }
   }, []);
 

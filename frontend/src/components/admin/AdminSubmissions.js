@@ -34,10 +34,25 @@ const AdminSubmissions = ({ apiPrefix }) => {
     dateTo: '',
   });
 
+  const fetchStores = useCallback(async () => {
+    try {
+      const res = await axios.get(`${base}/stores`);
+      setStores(res.data);
+    } catch { }
+  }, [base]);
+
+  const fetchRetailHeads = useCallback(async () => {
+    try {
+      const res = await axios.get(`${base}/users`);
+      const heads = Array.isArray(res.data) ? res.data.filter(u => u.role === 'head') : res.data;
+      setRetailHeads(heads);
+    } catch { }
+  }, [base]);
+
   useEffect(() => {
     fetchStores();
     fetchRetailHeads();
-  }, []);
+  }, [fetchStores, fetchRetailHeads]);
 
   // Reset to page 1 when filters change, then fetch
   useEffect(() => {
@@ -45,26 +60,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
   }, [filters.status, filters.storeId, filters.retailHeadId, filters.dateFrom, filters.dateTo]);
 
   // Fetch when page or filters change
-  useEffect(() => {
-    fetchSubmissions();
-  }, [currentPage, filters.status, filters.storeId, filters.retailHeadId, filters.dateFrom, filters.dateTo]);
-
-  const fetchStores = async () => {
-    try {
-      const res = await axios.get(`${base}/stores`);
-      setStores(res.data);
-    } catch (e) { console.error(e); }
-  };
-
-  const fetchRetailHeads = async () => {
-    try {
-      const res = await axios.get(`${base}/users`);
-      const heads = Array.isArray(res.data) ? res.data.filter(u => u.role === 'head') : res.data;
-      setRetailHeads(heads);
-    } catch (e) { console.error(e); }
-  };
-
-  const fetchSubmissions = async () => {
+  const fetchSubmissions = useCallback(async () => {
     try {
       const params = new URLSearchParams();
       params.append('page', currentPage);
@@ -85,10 +81,13 @@ const AdminSubmissions = ({ apiPrefix }) => {
         setTotalCount(data.total || 0);
       }
     } catch (e) {
-      console.error(e);
       setLoadError(e.response?.data?.detail || e.message || 'Failed to load'); toast.error('Failed to load submissions');
     }
-  };
+  }, [base, currentPage, filters]);
+
+  useEffect(() => {
+    fetchSubmissions();
+  }, [fetchSubmissions]);
 
   const resetFilters = () => {
     setFilters({ status: 'all', storeId: 'all', retailHeadId: 'all', dateFrom: '', dateTo: '' });
@@ -272,7 +271,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
                 <Label className="text-xs text-muted-foreground">Submitted Photos ({selectedSubmission.images.length})</Label>
                 <div className="grid grid-cols-3 gap-3 mt-2">
                   {selectedSubmission.images.map((img, idx) => (
-                    <div key={idx} className="image-preview aspect-square cursor-pointer hover:ring-2 hover:ring-primary transition-all"
+                    <div key={`detail-${selectedSubmission.id}-${idx}`} className="image-preview aspect-square cursor-pointer hover:ring-2 hover:ring-primary transition-all"
                       onClick={() => setSelectedImage(img)} data-testid={`submission-image-${idx}`}>
                       <img src={img} alt={`Photo ${idx + 1}`} />
                     </div>
@@ -316,7 +315,7 @@ const SubmissionGrid = ({ submissions, onSelect }) => {
             <CardContent>
               <div className="grid grid-cols-3 gap-2">
                 {(sub.images || []).slice(0, 3).map((img, idx) => (
-                  <div key={idx} className="image-preview aspect-square"><img src={img} alt={`Photo ${idx + 1}`} /></div>
+                  <div key={`grid-${sub.id}-${idx}`} className="image-preview aspect-square"><img src={img} alt={`Photo ${idx + 1}`} /></div>
                 ))}
               </div>
               <div className="flex items-center justify-center mt-2 text-xs text-muted-foreground">

@@ -50,10 +50,10 @@ const IncentiveManagement = () => {
   useEffect(() => { fetchRules(); fetchOverview(); }, [month]);
 
   const fetchRules = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch { }
   };
   const fetchOverview = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch { }
   };
 
   const handleSave = async () => {
@@ -209,7 +209,7 @@ const IncentiveManagement = () => {
                     <div className="border rounded p-3 space-y-2">
                       <Label>Slabs</Label>
                       {form.slabs.map((s, i) => (
-                        <div key={i} className="flex items-center gap-2 text-sm">
+                        <div key={`slab-${s.minQty}-${s.amount}`} className="flex items-center gap-2 text-sm">
                           <span className="font-mono">{s.minQty}+ units → {form.rateType === 'percent' ? `${s.amount}%` : `₹${s.amount.toLocaleString()}`}</span>
                           <Button variant="ghost" size="sm" onClick={() => setForm({...form, slabs: form.slabs.filter((_, j) => j !== i)})}><Trash2 className="w-3 h-3 text-red-500" /></Button>
                         </div>

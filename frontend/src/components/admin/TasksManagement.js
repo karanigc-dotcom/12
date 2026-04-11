@@ -43,7 +43,6 @@ const TasksManagement = () => {
       const response = await axios.get(`${API}/admin/tasks`);
       setTasks(response.data);
     } catch (error) {
-      console.error('Failed to fetch tasks:', error);
     }
   };
 

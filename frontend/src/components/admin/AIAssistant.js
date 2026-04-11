@@ -27,6 +27,7 @@ const AIAssistant = () => {
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [sessionId, setSessionId] = useState(null);
+  const [msgCounter, setMsgCounter] = useState(0);
   const messagesEndRef = useRef(null);
 
   useEffect(() => { fetchHistory(); }, []);
@@ -34,21 +35,24 @@ const AIAssistant = () => {
 
   const fetchHistory = async () => {
     try { const r = await axios.get(`${API}/ai/history?limit=30`); setHistory(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
   };
 
   const handleSend = async (question) => {
     const q = question || input.trim();
     if (!q) return;
 
-    setMessages(prev => [...prev, { role: 'user', text: q }]);
+    const userMsgId = `msg-${Date.now()}-user`;
+    setMessages(prev => [...prev, { id: userMsgId, role: 'user', text: q }]);
     setInput('');
     setLoading(true);
 
     try {
       const r = await axios.post(`${API}/ai/chat`, { question: q, sessionId });
       if (!sessionId) setSessionId(r.data.sessionId);
+      const asstMsgId = `msg-${Date.now()}-asst`;
       setMessages(prev => [...prev, {
+        id: asstMsgId,
         role: 'assistant',
         text: r.data.response,
         intent: r.data.intent,
@@ -57,7 +61,8 @@ const AIAssistant = () => {
       fetchHistory();
     } catch (e) {
       const detail = e.response?.data?.detail || 'Failed to get response';
-      setMessages(prev => [...prev, { role: 'assistant', text: `Error: ${detail}`, error: true }]);
+      const errMsgId = `msg-${Date.now()}-err`;
+      setMessages(prev => [...prev, { id: errMsgId, role: 'assistant', text: `Error: ${detail}`, error: true }]);
       toast.error(detail);
     } finally { setLoading(false); }
   };
@@ -93,8 +98,8 @@ const AIAssistant = () => {
                   <p className="text-sm text-muted-foreground mt-1">I can analyze task compliance, audits, promoter attendance, store visits, sales, and incentives</p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-w-2xl mx-auto">
-                  {EXAMPLE_QUERIES.map((q, i) => (
-                    <button key={i} onClick={() => handleSend(q)}
+                  {EXAMPLE_QUERIES.map((q) => (
+                    <button key={q} onClick={() => handleSend(q)}
                       className="text-left p-3 rounded-lg border bg-muted/50 hover:bg-primary/5 hover:border-primary/30 transition-colors text-sm">
                       <Sparkles className="w-3 h-3 inline mr-2 text-primary" />{q}
                     </button>
@@ -103,8 +108,8 @@ const AIAssistant = () => {
               </div>
             )}
 
-            {messages.map((msg, i) => (
-              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            {messages.map((msg) => (
+              <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[85%] rounded-xl px-4 py-3 ${
                   msg.role === 'user'
                     ? 'bg-primary text-primary-foreground'
@@ -159,8 +164,8 @@ const AIAssistant = () => {
               <p className="text-xs text-muted-foreground">No history yet</p>
             ) : (
               <div className="space-y-2">
-                {history.map((h, i) => (
-                  <button key={i} onClick={() => loadFromHistory(h)}
+                {history.map((h) => (
+                  <button key={`${h.timestamp}-${h.question?.slice(0, 20)}`} onClick={() => loadFromHistory(h)}
                     className="w-full text-left p-2 rounded-lg border hover:bg-muted/50 transition-colors">
                     <p className="text-xs font-medium truncate">{h.question}</p>
                     <div className="flex items-center gap-2 mt-1">

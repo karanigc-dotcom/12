@@ -29,7 +29,6 @@ const HeadMobileAudit = () => {
       const response = await axios.get(`${API}/head/mobile-audit-results?date=${selectedDate}`);
       setAuditResults(response.data);
     } catch (error) {
-      console.error('Failed to fetch audit results:', error);
       toast.error('Failed to load audit data');
     } finally {
       setLoading(false);

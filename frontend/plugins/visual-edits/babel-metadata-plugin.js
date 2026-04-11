@@ -913,7 +913,8 @@ const babelMetadataPlugin = ({ types: t }) => {
 
       let result = null;
 
-      traverse(ast, {
+      try {
+        traverse(ast, {
         ImportDeclaration(importPath) {
           if (result) return;
 
@@ -932,8 +933,10 @@ const babelMetadataPlugin = ({ types: t }) => {
           }
           if (!localName) return;
 
-          // Search for usages of this component
-          importPath.parentPath.parentPath.traverse({
+          // Search for usages of this component (guard against null parent paths)
+          const traverseRoot = importPath.parentPath && importPath.parentPath.parentPath;
+          if (!traverseRoot) return;
+          traverseRoot.traverse({
             JSXOpeningElement(jsxPath) {
               if (result) return;
 
@@ -970,6 +973,10 @@ const babelMetadataPlugin = ({ types: t }) => {
           });
         }
       });
+      } catch (traverseErr) {
+        // Skip files where traverse fails (e.g., null parent paths)
+        continue;
+      }
 
       if (result) return result;
     }

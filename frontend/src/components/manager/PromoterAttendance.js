@@ -49,12 +49,12 @@ const PromoterAttendance = () => {
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/store-promoters`); setData(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 
   const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch { }
   };
 
   const handleAddRequest = async () => {

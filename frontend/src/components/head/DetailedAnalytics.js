@@ -36,7 +36,6 @@ const DetailedAnalytics = () => {
       const response = await axios.get(`${API}/head/detailed-analytics?period=${period}`);
       setAnalytics(response.data);
     } catch (error) {
-      console.error('Failed to fetch analytics:', error);
       toast.error('Failed to load analytics');
     } finally {
       setLoading(false);
@@ -60,7 +59,6 @@ const DetailedAnalytics = () => {
       
       toast.success('Report exported successfully!');
     } catch (error) {
-      console.error('Export failed:', error);
       toast.error('Failed to export report');
     } finally {
       setExporting(false);

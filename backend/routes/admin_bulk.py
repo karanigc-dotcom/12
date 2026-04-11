@@ -22,6 +22,61 @@ def require_admin(current_user: User):
         raise HTTPException(status_code=403, detail='Admin access required')
 
 
+def _parse_header_columns(ws):
+    """Parse header row and return column mapping."""
+    headers = [str(c.value or '').strip().lower() for c in ws[1]]
+    col_map = {}
+    for i, h in enumerate(headers):
+        if 'login' in h or 'email' in h:
+            col_map['email'] = i
+        elif 'password' in h or 'pwd' in h:
+            col_map['password'] = i
+        elif 'role' in h:
+            col_map['role'] = i
+        elif 'store' in h and ('id' in h or 'code' in h):
+            col_map['storeId'] = i
+    return col_map
+
+
+def _get_cell(row, col_map, key, default=''):
+    """Safely extract a cell value from a row using the column mapping."""
+    idx = col_map.get(key)
+    if idx is not None and idx < len(row) and row[idx] is not None:
+        val = str(row[idx]).strip()
+        if val in ('None', 'nan', '#REF!', '#N/A'):
+            return default
+        return val
+    return default
+
+
+def _validate_user_row(email, password, role, store_id, valid_roles, manager_roles, existing_emails, row_idx):
+    """Validate a single user row. Returns error string or None."""
+    if not email or not password:
+        return {'row': row_idx, 'email': email or 'N/A', 'error': 'Login ID and Password required'}
+    if role not in valid_roles:
+        return {'row': row_idx, 'email': email, 'error': f'Invalid role: {role}. Valid: {", ".join(sorted(valid_roles))}'}
+    if role in manager_roles and not store_id:
+        return {'row': row_idx, 'email': email, 'error': f'{role} requires StoreId'}
+    if email in existing_emails:
+        return 'skip'
+    return None
+
+
+def _build_user_doc(email, password, role, store_id, store_names, manager_roles):
+    """Build a user document for insertion."""
+    return {
+        'id': str(uuid.uuid4()),
+        'email': email,
+        'password': hash_password(password),
+        'role': role,
+        'storeId': store_id if role in manager_roles else None,
+        'storeName': store_names.get(store_id, '') if store_id else None,
+        'assignedStores': [],
+        'assignedRetailHeads': [],
+        'createdAt': datetime.now(timezone.utc).isoformat(),
+    }
+
+
 @router.post('/bulk-upload-users')
 async def bulk_upload_users(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk upload users — supports all 11 roles. Header-aware."""
@@ -40,29 +95,8 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
         ws = wb.active
         results = {'created': 0, 'skipped': 0, 'errors': [], 'total': 0}
 
-        # Header-aware column mapping
-        headers = [str(c.value or '').strip().lower() for c in ws[1]]
-        col_map = {}
-        for i, h in enumerate(headers):
-            if 'login' in h or 'email' in h:
-                col_map['email'] = i
-            elif 'password' in h or 'pwd' in h:
-                col_map['password'] = i
-            elif 'role' in h:
-                col_map['role'] = i
-            elif 'store' in h and ('id' in h or 'code' in h):
-                col_map['storeId'] = i
+        col_map = _parse_header_columns(ws)
 
-        def get(row, key, default=''):
-            idx = col_map.get(key)
-            if idx is not None and idx < len(row) and row[idx] is not None:
-                val = str(row[idx]).strip()
-                if val in ('None', 'nan', '#REF!', '#N/A'):
-                    return default
-                return val
-            return default
-
-        # Pre-load existing emails for fast dupe check
         existing_emails = {u['email'] for u in await db.users.find({}, {'_id': 0, 'email': 1}).to_list(10000)}
         store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
 
@@ -74,38 +108,20 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
                 continue
             results['total'] += 1
             try:
-                email = get(row, 'email')
-                password = get(row, 'password')
-                role = get(row, 'role', 'manager').lower()
-                store_id = get(row, 'storeId')
+                email = _get_cell(row, col_map, 'email')
+                password = _get_cell(row, col_map, 'password')
+                role = _get_cell(row, col_map, 'role', 'manager').lower()
+                store_id = _get_cell(row, col_map, 'storeId')
 
-                if not email or not password:
-                    results['errors'].append({'row': row_idx, 'email': email or 'N/A', 'error': 'Login ID and Password required'})
-                    continue
-
-                if role not in VALID_ROLES:
-                    results['errors'].append({'row': row_idx, 'email': email, 'error': f'Invalid role: {role}. Valid: {", ".join(sorted(VALID_ROLES))}'})
-                    continue
-
-                if role in MANAGER_ROLES and not store_id:
-                    results['errors'].append({'row': row_idx, 'email': email, 'error': f'{role} requires StoreId'})
-                    continue
-
-                if email in existing_emails:
+                validation = _validate_user_row(email, password, role, store_id, VALID_ROLES, MANAGER_ROLES, existing_emails, row_idx)
+                if validation == 'skip':
                     results['skipped'] += 1
                     continue
+                if validation is not None:
+                    results['errors'].append(validation)
+                    continue
 
-                user_doc = {
-                    'id': str(uuid.uuid4()),
-                    'email': email,
-                    'password': hash_password(password),
-                    'role': role,
-                    'storeId': store_id if role in MANAGER_ROLES else None,
-                    'storeName': store_names.get(store_id, '') if store_id else None,
-                    'assignedStores': [],
-                    'assignedRetailHeads': [],
-                    'createdAt': datetime.now(timezone.utc).isoformat(),
-                }
+                user_doc = _build_user_doc(email, password, role, store_id, store_names, MANAGER_ROLES)
                 user_ops.append(InsertOne(user_doc))
                 existing_emails.add(email)
                 results['created'] += 1
@@ -117,7 +133,7 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
                     await db.stores.update_one({'storeId': store_id}, {'$set': {'storeAccountsId': user_doc['id'], 'storeAccountsName': email}})
 
             except Exception as e:
-                results['errors'].append({'row': row_idx, 'email': get(row, 'email', 'N/A'), 'error': str(e)})
+                results['errors'].append({'row': row_idx, 'email': _get_cell(row, col_map, 'email', 'N/A'), 'error': str(e)})
 
         if user_ops:
             await db.users.bulk_write(user_ops, ordered=False)
@@ -126,6 +142,30 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
 
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
+
+
+async def _resolve_store_roles(row, results, row_idx, store_id):
+    """Resolve optional head/manager users by email from row columns."""
+    optional_roles = {
+        'retailHeadMobile': (str(row[3]).strip() if len(row) > 3 and row[3] else None, 'head_mobile'),
+        'marketingHead': (str(row[4]).strip() if len(row) > 4 and row[4] else None, 'head_marketing'),
+        'accountsHead': (str(row[5]).strip() if len(row) > 5 and row[5] else None, 'head_accounts'),
+        'storeManagerMobile': (str(row[6]).strip() if len(row) > 6 and row[6] else None, 'manager_mobile'),
+        'storeAccounts': (str(row[7]).strip() if len(row) > 7 and row[7] else None, 'manager_accounts'),
+    }
+    resolved = {}
+    for field, (email, role) in optional_roles.items():
+        if email:
+            u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+            if u:
+                resolved[f'{field}Id'] = u['id']
+                resolved[f'{field}Name'] = u['email']
+            else:
+                results['errors'].append({
+                    'row': row_idx, 'storeId': store_id,
+                    'error': f'{field} with email {email} (role={role}) not found — skipping this field'
+                })
+    return resolved
 
 
 @router.post('/bulk-upload-stores')
@@ -141,11 +181,7 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
         
-        results = {
-            'success': [],
-            'errors': [],
-            'total': 0
-        }
+        results = {'success': [], 'errors': [], 'total': 0}
         
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
@@ -157,61 +193,24 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
                 store_id = str(row[0]).strip() if row[0] else None
                 name = str(row[1]).strip() if row[1] else None
                 retail_head_email = str(row[2]).strip() if row[2] else None
-                rh_mobile_email = str(row[3]).strip() if len(row) > 3 and row[3] else None
-                marketing_head_email = str(row[4]).strip() if len(row) > 4 and row[4] else None
-                accounts_head_email = str(row[5]).strip() if len(row) > 5 and row[5] else None
-                sm_mobile_email = str(row[6]).strip() if len(row) > 6 and row[6] else None
-                sm_accounts_email = str(row[7]).strip() if len(row) > 7 and row[7] else None
                 latitude = float(row[8]) if len(row) > 8 and row[8] else None
                 longitude = float(row[9]) if len(row) > 9 and row[9] else None
                 
                 if not store_id or not name or not retail_head_email:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id or 'N/A',
-                        'error': 'StoreId, Name, and RetailHeadEmail are required'
-                    })
+                    results['errors'].append({'row': row_idx, 'storeId': store_id or 'N/A', 'error': 'StoreId, Name, and RetailHeadEmail are required'})
                     continue
                 
                 retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
                 if not retail_head:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': f'Retail head with email {retail_head_email} not found'
-                    })
+                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Retail head with email {retail_head_email} not found'})
                     continue
                 
                 existing = await db.stores.find_one({'storeId': store_id})
                 if existing:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': 'Store already exists'
-                    })
+                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store already exists'})
                     continue
 
-                # Resolve optional heads/managers by email
-                optional_roles = {
-                    'retailHeadMobile': (rh_mobile_email, 'head_mobile'),
-                    'marketingHead': (marketing_head_email, 'head_marketing'),
-                    'accountsHead': (accounts_head_email, 'head_accounts'),
-                    'storeManagerMobile': (sm_mobile_email, 'manager_mobile'),
-                    'storeAccounts': (sm_accounts_email, 'manager_accounts'),
-                }
-                resolved = {}
-                for field, (email, role) in optional_roles.items():
-                    if email:
-                        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
-                        if u:
-                            resolved[f'{field}Id'] = u['id']
-                            resolved[f'{field}Name'] = u['email']
-                        else:
-                            results['errors'].append({
-                                'row': row_idx,
-                                'storeId': store_id,
-                                'error': f'{field} with email {email} (role={role}) not found — skipping this field'
-                            })
+                resolved = await _resolve_store_roles(row, results, row_idx, store_id)
 
                 store_dict = {
                     'id': str(uuid.uuid4()),

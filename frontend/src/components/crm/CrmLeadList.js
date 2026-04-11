@@ -49,7 +49,6 @@ const CrmLeadList = ({ filterEscalated = false }) => {
       setLeads(res.data.leads || []);
       setTotal(res.data.total || 0);
     } catch (err) {
-      console.error('Fetch leads error:', err);
     } finally {
       setLoading(false);
     }

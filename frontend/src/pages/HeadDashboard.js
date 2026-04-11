@@ -46,7 +46,6 @@ const HeadDashboard = () => {
       const response = await axios.get(`${API}/head/submissions`);
       setSubmissions(response.data);
     } catch (error) {
-      console.error('Failed to fetch submissions:', error);
     }
   }, []);
 
@@ -56,7 +55,6 @@ const HeadDashboard = () => {
       setAnalytics(response.data);
       setPeriod(selectedPeriod);
     } catch (error) {
-      console.error('Failed to fetch analytics:', error);
     }
   }, []);
 

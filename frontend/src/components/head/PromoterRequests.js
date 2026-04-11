@@ -17,7 +17,7 @@ const PromoterRequests = () => {
   const fetch = async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoter-requests`); setRequests(r.data); }
-    catch (e) { console.error(e); }
+    catch { }
     finally { setLoading(false); }
   };
 

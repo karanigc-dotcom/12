@@ -63,7 +63,6 @@ const PendingResolutions = () => {
       
       setCapturedImage(compressedBase64);
     } catch (error) {
-      console.error('Image processing error:', error);
       toast.error('Failed to process image');
     }
   };
@@ -90,7 +89,6 @@ const PendingResolutions = () => {
         latitude = position.coords.latitude;
         longitude = position.coords.longitude;
       } catch (geoError) {
-        console.warn('Could not get location:', geoError);
       }
 
       const response = await axios.post(`${API}/manager/submit-resolution`, {

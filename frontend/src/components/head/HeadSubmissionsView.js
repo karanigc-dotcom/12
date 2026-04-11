@@ -179,7 +179,7 @@ const HeadSubmissionsView = ({
                   <CardContent>
                     <div className="grid grid-cols-3 gap-2">
                       {(submission.images || []).slice(0, 3).map((img, idx) => (
-                        <div key={idx} className="image-preview aspect-square">
+                        <div key={`sub-${submission.id}-${idx}`} className="image-preview aspect-square">
                           <img src={img} alt={`Submission ${idx + 1}`} />
                         </div>
                       ))}

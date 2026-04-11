@@ -5,10 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { toast } from 'sonner';
-import { CheckCircle2, Clock, Upload, LogOut, Image as ImageIcon, Calendar, MapPin, TimerOff, MessageSquare } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { LogOut, Calendar } from 'lucide-react';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { format } from 'date-fns';
 import DeadlineReminder from '@/components/manager/DeadlineReminder';
@@ -21,6 +19,8 @@ import ManagerIncentives from '@/components/manager/ManagerIncentives';
 import ManagerLeads from '@/components/manager/ManagerLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
+import TaskCard from '@/components/manager/TaskCard';
+import SubmitTaskDialog from '@/components/manager/SubmitTaskDialog';
 import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -49,7 +49,6 @@ const ManagerDashboard = () => {
       const response = await axios.get(`${API}/manager/tasks`);
       setTasks(response.data);
     } catch (error) {
-      console.error('Failed to fetch tasks:', error);
     }
   }, []);
 
@@ -58,7 +57,6 @@ const ManagerDashboard = () => {
       const response = await axios.get(`${API}/manager/today-status`);
       setTodayStatus(response.data);
     } catch (error) {
-      console.error('Failed to fetch status:', error);
     }
   }, []);
 
@@ -67,7 +65,6 @@ const ManagerDashboard = () => {
       const response = await axios.get(`${API}/manager/submissions`);
       setSubmissions(response.data);
     } catch (error) {
-      console.error('Failed to fetch submissions:', error);
     }
   }, []);
 
@@ -101,7 +98,6 @@ const ManagerDashboard = () => {
       setUploadedImages([...uploadedImages, ...compressedImages]);
       toast.success('Images compressed and ready');
     } catch (error) {
-      console.error('Image compression error:', error);
       toast.error('Failed to process images');
     } finally {
       setUploading(false);
@@ -275,101 +271,18 @@ const ManagerDashboard = () => {
           </TabsList>
 
           <TabsContent value="today" className="space-y-4 mt-6">
-            {(todayStatus?.tasks || tasks).map((task) => {
-              const isCompleted = task.isCompleted || false;
-              // IST = UTC + 5:30 — start times are in IST
-              const nowUtc = new Date(currentMinute);
-              const istMs = nowUtc.getTime() + (5 * 60 + 30) * 60 * 1000;
-              const istDate = new Date(istMs);
-              let beforeStartTime = false;
-              if (task.hasStartTime && task.startTime) {
-                const [sh, sm] = task.startTime.split(':').map(Number);
-                const istH = istDate.getUTCHours();
-                const istM = istDate.getUTCMinutes();
-                beforeStartTime = (istH < sh) || (istH === sh && istM < sm);
-              }
-              return (
-                <Card
-                  key={task.id}
-                  className={`card-hover ${isCompleted ? 'border-green-200' : ''}`}
-                  data-testid={`task-card-${task.id}`}
-                >
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <CardTitle className="text-base flex items-center space-x-2">
-                          <span>{task.title}</span>
-                          {isCompleted && <CheckCircle2 className="w-5 h-5 text-green-600" />}
-                        </CardTitle>
-                        <CardDescription className="text-sm mt-1">
-                          {task.description}
-                        </CardDescription>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-4 mt-3 text-xs text-muted-foreground flex-wrap">
-                      {task.requiresImages && (
-                        <div className="flex items-center space-x-1">
-                          <ImageIcon className="w-4 h-4" />
-                          <span>Max {task.maxImages} photos</span>
-                        </div>
-                      )}
-                      {task.requiresText && (
-                        <div className="flex items-center space-x-1">
-                          <MessageSquare className="w-4 h-4" />
-                          <span>Text input</span>
-                        </div>
-                      )}
-                      {task.hasStartTime && task.startTime && (
-                        <div className={`flex items-center space-x-1 ${beforeStartTime ? 'text-orange-600 font-medium' : ''}`}>
-                          <TimerOff className="w-4 h-4" />
-                          <span>Opens: {task.startTime}</span>
-                        </div>
-                      )}
-                      {task.hasDeadline && (
-                        <div className="flex items-center space-x-1">
-                          <Clock className="w-4 h-4" />
-                          <span>Due: {task.deadlineTime}</span>
-                        </div>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    {isCompleted ? (
-                      <Button
-                        disabled
-                        className="w-full bg-green-600 hover:bg-green-600 text-white cursor-not-allowed"
-                        data-testid={`submit-task-button-${task.id}`}
-                      >
-                        <CheckCircle2 className="w-4 h-4 mr-2" />
-                        SUBMITTED
-                      </Button>
-                    ) : beforeStartTime ? (
-                      <Button
-                        disabled
-                        variant="outline"
-                        className="w-full cursor-not-allowed"
-                        data-testid={`submit-task-button-${task.id}`}
-                      >
-                        <TimerOff className="w-4 h-4 mr-2" />
-                        Available at {task.startTime}
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => {
-                          setSelectedTask(task);
-                          setUploadedImages([]);
-                          setTextResponse('');
-                        }}
-                        className="w-full btn-primary"
-                        data-testid={`submit-task-button-${task.id}`}
-                      >
-                        Submit Task
-                      </Button>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {(todayStatus?.tasks || tasks).map((task) => (
+              <TaskCard
+                key={task.id}
+                task={task}
+                currentMinute={currentMinute}
+                onSelect={(t) => {
+                  setSelectedTask(t);
+                  setUploadedImages([]);
+                  setTextResponse('');
+                }}
+              />
+            ))}
           </TabsContent>
 
           <TabsContent value="leads" className="mt-6">
@@ -425,82 +338,17 @@ const ManagerDashboard = () => {
         </Tabs>
       </main>
 
-      <Dialog open={!!selectedTask} onOpenChange={() => setSelectedTask(null)}>
-        <DialogContent data-testid="submit-task-dialog">
-          <DialogHeader>
-            <DialogTitle>{selectedTask?.title}</DialogTitle>
-            <DialogDescription>{selectedTask?.description}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {selectedTask?.requiresImages && (
-              <div className="space-y-3">
-                <Label>Upload Images (Max {selectedTask.maxImages})</Label>
-                <div className="grid grid-cols-3 gap-3">
-                  {uploadedImages.map((img, idx) => (
-                    <div key={idx} className="image-preview aspect-square">
-                      <img src={img} alt={`Upload ${idx + 1}`} />
-                    </div>
-                  ))}
-                  {uploadedImages.length < selectedTask.maxImages && (
-                    <label className="aspect-square border-2 border-dashed border-border rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-secondary transition-colors">
-                      <Upload className="w-6 h-6 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground mt-1">Capture</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        multiple
-                        onChange={handleImageUpload}
-                        className="hidden"
-                        disabled={uploading}
-                        data-testid="image-upload-input"
-                      />
-                    </label>
-                  )}
-                </div>
-              </div>
-            )}
-            
-            {selectedTask?.requiresText && (
-              <div className="space-y-2">
-                <Label className="font-medium">{selectedTask.textPrompt || 'Your Response'}</Label>
-                <Textarea
-                  value={textResponse}
-                  onChange={(e) => setTextResponse(e.target.value)}
-                  placeholder="Type your answer here..."
-                  rows={3}
-                  data-testid="text-response-input"
-                />
-              </div>
-            )}
-            
-            {/* Location Notice */}
-            <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-              <MapPin className="w-4 h-4 flex-shrink-0" />
-              <span>Your location will be verified when you submit. Make sure you're at the store.</span>
-            </div>
-            
-            <div className="flex space-x-3">
-              <Button
-                variant="outline"
-                onClick={() => setSelectedTask(null)}
-                className="flex-1"
-                data-testid="cancel-submit-button"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSubmit}
-                disabled={submitting || uploading}
-                className="flex-1 btn-primary"
-                data-testid="confirm-submit-button"
-              >
-                {submitting ? 'Submitting...' : 'Submit'}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SubmitTaskDialog
+        task={selectedTask}
+        onClose={() => setSelectedTask(null)}
+        uploadedImages={uploadedImages}
+        onImageUpload={handleImageUpload}
+        uploading={uploading}
+        textResponse={textResponse}
+        onTextChange={setTextResponse}
+        onSubmit={handleSubmit}
+        submitting={submitting}
+      />
     </div>
   );
 };

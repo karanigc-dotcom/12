@@ -45,7 +45,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
       const params = brandFilter !== 'all' ? `?brand=${brandFilter}` : '';
       const r = await axios.get(`${base}/promoter-dashboard${params}`);
       setData(r.data);
-    } catch (e) { console.error(e); }
+    } catch { }
     finally { setLoading(false); }
   };
 

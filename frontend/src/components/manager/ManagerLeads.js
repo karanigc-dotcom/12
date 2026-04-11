@@ -38,7 +38,6 @@ const ManagerLeads = () => {
       setDashboard(dashRes.data);
       setLeads(leadsRes.data.leads || []);
     } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -151,7 +150,6 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
       } catch (err) {
-        console.error(err);
       }
     })();
   }, [lead.id]);

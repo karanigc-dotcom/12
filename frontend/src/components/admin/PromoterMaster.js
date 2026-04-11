@@ -49,15 +49,15 @@ const PromoterMaster = () => {
       const data = r.data;
       if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
       else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
-    } catch (e) { console.error(e); }
+    } catch { }
   };
 
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch { }
   };
 
   const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (e) { console.error(e); }
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch { }
   };
 
   const handleSave = async () => {

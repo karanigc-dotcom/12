@@ -34,7 +34,7 @@ const StoreVisitFlow = ({ onClose }) => {
   }, []);
 
   const fetchStores = async () => {
-    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (e) { console.error(e); }
+    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch { }
   };
 
   const fetchChecklist = async () => {
@@ -44,7 +44,7 @@ const StoreVisitFlow = ({ onClose }) => {
       const init = {};
       res.data.forEach(item => { init[item.id] = { rating: 5, comment: '', photo: null }; });
       setRatings(init);
-    } catch (e) { console.error(e); }
+    } catch { }
   };
 
   const checkActiveVisit = async () => {
@@ -57,7 +57,7 @@ const StoreVisitFlow = ({ onClose }) => {
         setSelectedStore({ storeId: v.storeId, name: v.storeName });
         setStep(v.status === 'checklist_done' ? 'checkout' : 'checklist');
       }
-    } catch (e) { console.error(e); }
+    } catch { }
   };
 
   const getLocation = () => new Promise((resolve, reject) => {

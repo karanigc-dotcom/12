@@ -29,7 +29,7 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
       if (actionFilter !== 'all') p.append('action', actionFilter);
       const r = await axios.get(`${base}/promoter-audit-log?${p}`);
       setData(r.data);
-    } catch (e) { console.error(e); }
+    } catch { }
     finally { setLoading(false); }
   };
 
@@ -118,8 +118,8 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
                   <th className="text-left py-2 px-3">Date</th>
                 </tr></thead>
                 <tbody>
-                  {data.logs.map((l, i) => (
-                    <tr key={i} className={`border-b ${actionColor(l.action)}`}>
+                  {data.logs.map((l) => (
+                    <tr key={l.id || l.timestamp} className={`border-b ${actionColor(l.action)}`}>
                       <td className="py-2 px-3 flex items-center gap-1">
                         {actionIcon(l.action)}
                         <span className="text-xs font-semibold uppercase">{l.action}</span>

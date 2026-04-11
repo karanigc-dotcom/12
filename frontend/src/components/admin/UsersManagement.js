@@ -43,7 +43,6 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/users`);
       setUsers(response.data);
     } catch (error) {
-      console.error('Failed to fetch users:', error);
     }
   };
 
@@ -52,7 +51,6 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/stores`);
       setStores(response.data);
     } catch (error) {
-      console.error('Failed to fetch stores:', error);
     }
   };
 

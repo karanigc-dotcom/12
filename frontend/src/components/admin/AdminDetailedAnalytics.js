@@ -36,7 +36,6 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       const response = await axios.get(`${base}/stores`);
       setStores(response.data);
     } catch (error) {
-      console.error('Failed to fetch stores:', error);
     }
   };
 
@@ -51,7 +50,6 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       const response = await axios.get(`${base}/detailed-analytics?${params.toString()}`);
       setAnalytics(response.data);
     } catch (error) {
-      console.error('Failed to fetch analytics:', error);
       setLoadError(error.response?.data?.detail || error.message || 'Failed to load analytics — server may be busy');
       toast.error('Failed to load analytics — retrying may help');
     } finally {
@@ -72,7 +70,6 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       link.remove();
       toast.success('Report exported successfully!');
     } catch (error) {
-      console.error('Export failed:', error);
       toast.error('Failed to export report');
     } finally {
       setExporting(false);
