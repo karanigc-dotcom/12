@@ -43,13 +43,12 @@ const HeadDashboard = () => {
 
   const fetchSubmissions = useCallback(async (selectedPeriod) => {
     try {
-      const p = selectedPeriod || period;
-      const response = await axios.get(`${API}/head/submissions?period=${p}`);
+      const response = await axios.get(`${API}/head/submissions?period=${selectedPeriod}`);
       setSubmissions(response.data);
     } catch (error) {
       toast.error('Failed to load submissions');
     }
-  }, [period]);
+  }, []);
 
   const fetchAnalytics = useCallback(async (selectedPeriod) => {
     try {
@@ -70,7 +69,8 @@ const HeadDashboard = () => {
     if (location.pathname === '/head' || location.pathname === '/head/submissions') {
       fetchData('daily');
     }
-  }, [location, fetchData]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   const handleSubmissionClick = async (submission) => {
     try {
