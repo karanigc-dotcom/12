@@ -34,15 +34,23 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Lead Reports** tab on Power User Dashboard
 
 ## Code Quality Refactoring (April 2026)
-### Backend (Python)
-- Extracted helper functions from complex admin/bulk routes
+### Backend (Python) — Phase 1 + 2
+- Removed 37 unused imports, 40 f-string placeholders, 1639 whitespace issues
+- Fixed 3 unused variables (ai_verification.py, test files)
+- Fixed re-exports in models/__init__.py and services/__init__.py (explicit `as` syntax)
+- Fixed 33 E712 comparisons in test files (`== True` → `is True`)
 - Added type hints to pdf_service.py
-- Fixed `random` -> `secrets` in tests
+- Extracted helper functions from complex admin/bulk routes
+- Fixed `random` → `secrets` in tests
 
-### Frontend (React)
-- Fixed React hook dependencies, empty catch blocks, array index keys
-- Extracted nested ternaries into helper functions
+### Frontend (React) — Phase 1 + 2
+- Converted 10+ shadowed `fetch()` functions to proper `useCallback` hooks with dependency arrays
+- Fixed 39+ empty catch blocks → added `console.debug` / `toast.error` error handling
+- Replaced nested ternaries with explicit if/else in NotificationSettings, MyIncentives, PromoterLeads, PromoterInchargeDashboard
+- Fixed array index keys → stable identifiers (PromoterDashboard, VisitReports, NewsflashAdmin)
+- Added `useMemo` for AuthContext value object to prevent unnecessary re-renders
 - Removed 83 console.log statements
+- Fixed React hook dependencies, array index keys
 - Fixed Babel metadata plugin crash
 
 ## Bug Fixes (April 2026)
