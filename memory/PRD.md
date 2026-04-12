@@ -57,6 +57,11 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Store Manager**: Tab toggle in ManagerLeads (Today Actions / All Leads / Voice Notes)
 - Dashboard shows: 4 summary cards, sentiment trend bar chart, top action items, recent voice notes list
 
+### Promoter Lead Visibility Bug Fix (April 2026)
+- **Root Cause:** `forward_to_promoter` stored `promoter.id` (promoters collection) as `assignedPromoterId`, but promoter queries used `current_user.id` (users collection) — two different IDs
+- **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
+- **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
+
 ## Pending / Backlog
 ### P1 - Upcoming
 - PDF export for MIS reports
