@@ -80,6 +80,18 @@ class LeadReturnToManager(BaseModel):
 
 
 # --- Helper Functions ---
+async def _resolve_promoter_id(user: User) -> str:
+    """Resolve the promoter collection ID for a promoter user.
+    
+    Leads store promoter['id'] from the promoters collection as assignedPromoterId,
+    but current_user.id is from the users collection. This maps user.id -> promoter.id.
+    """
+    if user.role not in PROMOTER_ROLES:
+        return user.id
+    promoter_rec = await db.promoters.find_one({'userId': user.id}, {'_id': 0, 'id': 1})
+    return promoter_rec['id'] if promoter_rec else user.id
+
+
 async def _enrich_lead(lead: dict) -> dict:
     """Add computed fields to a lead document for API response."""
     store = await db.stores.find_one({'storeId': lead.get('assignedStoreId')}, {'_id': 0, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1})
@@ -253,7 +265,7 @@ async def list_leads(
     elif current_user.role in MANAGER_ROLES:
         query['assignedManagerId'] = current_user.id
     elif current_user.role in PROMOTER_ROLES:
-        query['assignedPromoterId'] = current_user.id
+        query['assignedPromoterId'] = await _resolve_promoter_id(current_user)
 
     if status and status != 'all':
         query['status'] = status
@@ -307,7 +319,7 @@ async def get_lead_detail(lead_id: str, current_user: User = Depends(get_current
 
     if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
         raise HTTPException(status_code=403, detail='Not your lead')
-    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != current_user.id:
+    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != await _resolve_promoter_id(current_user):
         raise HTTPException(status_code=403, detail='Not your lead')
     if current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
@@ -328,7 +340,7 @@ async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depen
     # Access check: managers and promoters can only update their own leads
     if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
         raise HTTPException(status_code=403, detail='Not your lead')
-    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != current_user.id:
+    if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != await _resolve_promoter_id(current_user):
         raise HTTPException(status_code=403, detail='Not your lead')
 
     if data.status in ('Closed Won', 'Closed Lost') and not data.notes:
@@ -775,7 +787,7 @@ async def return_to_manager(lead_id: str, data: LeadReturnToManager, current_use
     lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
-    if lead.get('assignedPromoterId') != current_user.id:
+    if lead.get('assignedPromoterId') != await _resolve_promoter_id(current_user):
         raise HTTPException(status_code=403, detail='Not your lead')
 
     event = {
@@ -1155,7 +1167,8 @@ async def promoter_lead_dashboard(current_user: User = Depends(get_current_user)
         raise HTTPException(status_code=403, detail='Promoter access required')
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    base_q = {'assignedPromoterId': current_user.id}
+    promoter_id = await _resolve_promoter_id(current_user)
+    base_q = {'assignedPromoterId': promoter_id}
     open_q = {**base_q, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
 
     total = await db.leads.count_documents(base_q)

@@ -1,0 +1,72 @@
+{
+  "summary": "Promoter Lead Visibility Bug Fix - Iteration 35. Backend: 15/15 tests passed (100%). The bug fix using _resolve_promoter_id() helper function is working correctly. Full end-to-end flow tested: CRM creates lead -> Manager forwards to promoter -> Promoter sees lead, updates it, and returns to manager.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_promoter_lead_visibility.py",
+    "/app/test_reports/pytest/pytest_promoter_lead_visibility.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: _resolve_promoter_id() helper at line 83 correctly maps user.id -> promoter.id via promoters collection's userId field",
+    "VERIFIED: GET /api/leads/list for promoter role uses _resolve_promoter_id() and returns correct leads",
+    "VERIFIED: GET /api/leads/dashboard/promoter uses _resolve_promoter_id() and returns correct counts",
+    "VERIFIED: GET /api/leads/detail/{lead_id} allows promoter to view their assigned lead",
+    "VERIFIED: POST /api/leads/update/{lead_id} allows promoter to update their assigned lead",
+    "VERIFIED: POST /api/leads/return-to-manager/{lead_id} allows promoter to return their assigned lead",
+    "VERIFIED: Promoter cannot access leads assigned to other promoters (403)",
+    "VERIFIED: Regression tests pass - admin, crm, manager, head roles still work correctly"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_promoter_lead_visibility.py"
+  ],
+  "success_rate": {
+    "backend": "100% (15/15 passed)",
+    "frontend": "N/A (backend only testing)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"},
+    "crm": {"email": "crm@retailflow.com", "password": "crm123"},
+    "head": {"email": "head@retailflow.com", "password": "head123"},
+    "manager": {"email": "manager@retailflow.com", "password": "manager123"},
+    "promoter": {"email": "promoter@test.com", "password": "123"}
+  },
+  "seed_data_creation": "Created promoter record in promoters collection for test user promoter@test.com with userId mapping. This was required because the test user existed in users collection but had no corresponding promoter record in promoters collection.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The promoter lead visibility bug fix is verified working. The _resolve_promoter_id() helper function correctly maps user.id (from users collection) to promoter.id (from promoters collection) via the userId field. Test promoter user promoter@test.com now has a matching promoter record (id=552a6813-1420-4c62-b37c-6b6f387cc987, userId=d06302f6-7dc8-47e5-8d73-c9af33c24fc0) in the promoters collection at store STR001.",
+  "features_tested": {
+    "promoter_login": "PASS - promoter@test.com can log in",
+    "promoter_list_leads": "PASS - GET /api/leads/list returns 200 with correct leads",
+    "promoter_dashboard": "PASS - GET /api/leads/dashboard/promoter returns correct counts",
+    "promoter_view_lead_detail": "PASS - GET /api/leads/detail/{lead_id} allows access to assigned lead",
+    "promoter_update_lead": "PASS - POST /api/leads/update/{lead_id} allows updating assigned lead",
+    "promoter_return_to_manager": "PASS - POST /api/leads/return-to-manager/{lead_id} works",
+    "promoter_access_control": "PASS - Promoter cannot access leads not assigned to them",
+    "admin_regression": "PASS - Admin can list leads",
+    "crm_regression": "PASS - CRM can list leads and dashboard works",
+    "manager_regression": "PASS - Manager can list leads and dashboard works",
+    "head_regression": "PASS - Head can list leads and dashboard works",
+    "full_flow_e2e": "PASS - CRM create -> Manager forward -> Promoter sees/updates/returns"
+  },
+  "bug_fix_verification": {
+    "bug_description": "Leads forwarded to a promoter by a store manager show 'assigned to PROMOTER_NAME' in the head/manager view, but the promoter's app shows 0 leads and 'No leads assigned to you yet'",
+    "root_cause": "forward_to_promoter stores promoter['id'] (from promoters collection) as assignedPromoterId, but promoter queries used current_user.id (from users collection). These are different IDs.",
+    "fix_applied": "Added _resolve_promoter_id() helper that maps user.id -> promoter.id via the promoters collection's userId field",
+    "fix_verified": true,
+    "affected_endpoints_fixed": [
+      "GET /api/leads/list (line 268)",
+      "GET /api/leads/detail/{lead_id} (line 322)",
+      "POST /api/leads/update/{lead_id} (line 343)",
+      "POST /api/leads/return-to-manager/{lead_id} (line 790)",
+      "GET /api/leads/dashboard/promoter (line 1170)"
+    ]
+  }
+}
