@@ -7,7 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Phone, X, Brain, MessageSquare, ArrowRightLeft, AlertTriangle, Clock, User, Zap } from 'lucide-react';
+import { Phone, X, Brain, MessageSquare, ArrowRightLeft, AlertTriangle, Clock, User, Zap, Mic } from 'lucide-react';
+import VoiceNoteRecorder from '@/components/crm/VoiceNoteRecorder';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -114,6 +115,9 @@ const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
             {ai.intent && <p className="text-[11px] text-blue-600 mt-1">{ai.intent}</p>}
           </div>
 
+          {/* Voice Note Recorder — after calling */}
+          <VoiceNoteRecorder leadId={lead.id} onComplete={onRefresh} />
+
           {/* Quick Update */}
           <div className="border rounded-lg p-3 space-y-2" data-testid="lead-update-panel">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Quick Update</p>
@@ -151,13 +155,18 @@ const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
             <div className="space-y-2 max-h-[200px] overflow-y-auto">
               {timeline.map((event) => (
                 <div key={event.id} className={`flex gap-2 text-xs border-l-2 pl-3 py-1 ${
+                  event.type === 'voice_note' ? 'border-green-400' :
                   event.type === 'escalation' ? 'border-orange-400' :
                   event.type === 'ai_score' ? 'border-blue-400' :
                   event.type === 'remark' ? 'border-purple-400' :
                   'border-gray-200'
                 }`}>
                   <div className="flex-1">
+                    {event.type === 'voice_note' && <span className="inline-flex items-center gap-1 text-green-700 font-medium"><Mic className="w-3 h-3" />Voice Note</span>}
                     <p className="text-foreground">{event.note}</p>
+                    {event.transcript && event.type === 'voice_note' && (
+                      <p className="text-muted-foreground italic mt-0.5">"{event.transcript.slice(0, 150)}{event.transcript.length > 150 ? '...' : ''}"</p>
+                    )}
                     <p className="text-muted-foreground">{event.userEmail} • {event.timestamp?.slice(0, 16).replace('T', ' ')}</p>
                   </div>
                 </div>

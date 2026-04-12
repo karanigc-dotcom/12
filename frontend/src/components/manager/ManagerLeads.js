@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Phone, Flame, Clock, AlertTriangle, Target, Brain, Zap, ChevronRight, UserPlus, Undo2 } from 'lucide-react';
+import { Phone, Flame, Clock, AlertTriangle, Target, Brain, Zap, ChevronRight, UserPlus, Undo2, Mic } from 'lucide-react';
+import VoiceNoteRecorder from '@/components/crm/VoiceNoteRecorder';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
@@ -284,6 +285,9 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           </div>
         )}
 
+        {/* Voice Note Recorder */}
+        <VoiceNoteRecorder leadId={lead.id} onComplete={onRefresh} />
+
         {/* AI Insights */}
         <div className="bg-blue-50 p-3 rounded-lg border border-blue-100" data-testid="mgr-ai-insights">
           <div className="flex items-center gap-1 mb-2">
@@ -372,11 +376,16 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
             {timeline.map((e) => (
               <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${
+                e.type === 'voice_note' ? 'border-green-400' :
                 e.type === 'forwarded_to_promoter' ? 'border-purple-400' :
                 e.type === 'returned_to_manager' ? 'border-green-400' :
                 'border-gray-200'
               }`}>
+                {e.type === 'voice_note' && <span className="inline-flex items-center gap-1 text-green-700 font-medium"><Mic className="w-3 h-3" />Voice Note</span>}
                 <p>{e.note}</p>
+                {e.transcript && e.type === 'voice_note' && (
+                  <p className="text-muted-foreground italic">"{e.transcript.slice(0, 120)}{e.transcript.length > 120 ? '...' : ''}"</p>
+                )}
                 <p className="text-muted-foreground">{e.timestamp?.slice(0, 16).replace('T', ' ')}</p>
               </div>
             ))}

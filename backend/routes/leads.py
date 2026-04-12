@@ -1,6 +1,6 @@
 """Lead Management & CRM Routes — full lifecycle CRUD with AI scoring."""
-from fastapi import APIRouter, HTTPException, Depends
-from datetime import datetime, timezone
+from fastapi import APIRouter, HTTPException, Depends, Request
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 from pydantic import BaseModel, field_validator
 import uuid
@@ -425,6 +425,135 @@ async def add_remark(lead_id: str, data: LeadRemark, current_user: User = Depend
         '$set': {'lastUpdateAt': datetime.now(timezone.utc).isoformat()},
     })
     return {'success': True}
+
+
+
+@router.post('/voice-note-upload/{lead_id}')
+async def upload_voice_note(lead_id: str, request: Request, current_user: User = Depends(get_current_user)):
+    """Upload audio blob, transcribe with Whisper, extract insights with GPT-4o."""
+    import tempfile
+    import os as _os
+    from emergentintegrations.llm.openai import OpenAISpeechToText
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    from core.config import EMERGENT_LLM_KEY
+
+    if current_user.role not in MANAGER_ROLES + PROMOTER_ROLES:
+        raise HTTPException(status_code=403, detail='Only managers and promoters can add voice notes')
+
+    lead = await db.leads.find_one({'id': lead_id}, {'_id': 0, 'id': 1, 'customerName': 1, 'status': 1, 'productInterested': 1})
+    if not lead:
+        raise HTTPException(status_code=404, detail='Lead not found')
+
+    # Read raw audio from request body
+    audio_bytes = await request.body()
+    if not audio_bytes or len(audio_bytes) < 1000:
+        raise HTTPException(status_code=400, detail='No audio data received')
+
+    if len(audio_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail='Audio file too large (max 25MB)')
+
+    # Step 1: Transcribe with Whisper
+    transcript_text = ''
+    try:
+        stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+        with tempfile.NamedTemporaryFile(suffix='.webm', delete=False) as tmp:
+            tmp.write(audio_bytes)
+            tmp_path = tmp.name
+
+        with open(tmp_path, 'rb') as audio_file:
+            response = await stt.transcribe(
+                file=audio_file,
+                model='whisper-1',
+                response_format='json',
+                language='en',
+                prompt=f'Call summary about customer {lead.get("customerName", "")} regarding {lead.get("productInterested", "product")}.',
+            )
+        transcript_text = response.text
+        _os.unlink(tmp_path)
+    except Exception as e:
+        logger.error(f'Whisper transcription failed: {e}')
+        raise HTTPException(status_code=500, detail=f'Transcription failed: {str(e)}')
+
+    if not transcript_text.strip():
+        raise HTTPException(status_code=400, detail='Could not transcribe audio — no speech detected')
+
+    # Step 2: Extract insights with GPT-4o
+    ai_insights = {}
+    try:
+        chat = LlmChat(api_key=EMERGENT_LLM_KEY, model='gpt-4o')
+        insight_prompt = f"""Analyze this call summary note for a retail CRM lead.
+
+Lead context:
+- Customer: {lead.get('customerName', 'Unknown')}
+- Product interested: {lead.get('productInterested', 'Unknown')}
+- Current status: {lead.get('status', 'Unknown')}
+
+Transcript of the call note:
+"{transcript_text}"
+
+Respond in JSON format only:
+{{
+  "summary": "2-3 sentence summary of the call",
+  "sentiment": "positive" or "neutral" or "negative",
+  "actionItems": ["list of action items mentioned"],
+  "suggestedFollowUpDays": number of days until next follow-up (1-30),
+  "suggestedStatus": "same" or a new status like "Contacted", "Interested", "Negotiation", "Closed Won", "Closed Lost",
+  "keyInsight": "one key takeaway from the conversation"
+}}"""
+
+        ai_response = await chat.chat(messages=[UserMessage(content=insight_prompt)])
+        import json as _json
+        raw = ai_response.content.strip()
+        if raw.startswith('```'):
+            raw = raw.split('\n', 1)[1].rsplit('```', 1)[0]
+        ai_insights = _json.loads(raw)
+    except Exception as e:
+        logger.warning(f'AI insight extraction failed: {e}')
+        ai_insights = {'summary': transcript_text[:200], 'sentiment': 'neutral', 'keyInsight': 'AI analysis unavailable'}
+
+    # Step 3: Save to lead timeline
+    now_iso = datetime.now(timezone.utc).isoformat()
+    timeline_event = {
+        'id': str(uuid.uuid4()),
+        'type': 'voice_note',
+        'note': f'Voice note: {ai_insights.get("summary", transcript_text[:100])}',
+        'transcript': transcript_text,
+        'aiInsights': ai_insights,
+        'userEmail': current_user.email,
+        'userRole': current_user.role,
+        'timestamp': now_iso,
+        'audioDurationBytes': len(audio_bytes),
+    }
+
+    update_doc = {
+        'lastUpdateAt': now_iso,
+        'lastUpdateBy': current_user.email,
+    }
+
+    # Auto-update status if AI suggests
+    suggested = ai_insights.get('suggestedStatus', 'same')
+    if suggested and suggested != 'same' and suggested != lead.get('status'):
+        update_doc['status'] = suggested
+        timeline_event['note'] += f' | Status auto-updated to {suggested}'
+
+    # Auto-set follow-up date if suggested
+    follow_days = ai_insights.get('suggestedFollowUpDays')
+    if follow_days and isinstance(follow_days, (int, float)) and 1 <= follow_days <= 30:
+        follow_date = (datetime.now(timezone.utc) + timedelta(days=int(follow_days))).strftime('%Y-%m-%d')
+        update_doc['nextFollowUpDate'] = follow_date
+
+    await db.leads.update_one({'id': lead_id}, {
+        '$set': update_doc,
+        '$push': {'timeline': timeline_event},
+    })
+
+    return {
+        'success': True,
+        'transcript': transcript_text,
+        'aiInsights': ai_insights,
+        'statusUpdated': suggested if suggested != 'same' else None,
+    }
+
 
 
 @router.post('/reassign/{lead_id}')

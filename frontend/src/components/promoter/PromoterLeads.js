@@ -7,7 +7,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Phone, Flame, Clock, Target, Brain, Zap, ChevronRight, Undo2 } from 'lucide-react';
+import { Phone, Flame, Clock, Target, Brain, Zap, ChevronRight, Undo2, Mic } from 'lucide-react';
+import VoiceNoteRecorder from '@/components/crm/VoiceNoteRecorder';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
@@ -177,6 +178,9 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
           </Button>
         </a>
 
+        {/* Voice Note Recorder */}
+        <VoiceNoteRecorder leadId={lead.id} onComplete={onRefresh} />
+
         {/* AI Insights */}
         <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
           <div className="flex items-center gap-1 mb-2">
@@ -238,12 +242,17 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
           <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Timeline</p>
           <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
             {timeline.map((e) => {
-              const borderClass = e.type === 'forwarded_to_promoter' ? 'border-purple-400'
+              const borderClass = e.type === 'voice_note' ? 'border-green-400'
+                : e.type === 'forwarded_to_promoter' ? 'border-purple-400'
                 : e.type === 'returned_to_manager' ? 'border-green-400'
                 : 'border-gray-200';
               return (
                 <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${borderClass}`}>
+                  {e.type === 'voice_note' && <span className="inline-flex items-center gap-1 text-green-700 font-medium"><Mic className="w-3 h-3" />Voice Note</span>}
                   <p>{e.note}</p>
+                  {e.transcript && e.type === 'voice_note' && (
+                    <p className="text-muted-foreground italic">"{e.transcript.slice(0, 100)}{e.transcript.length > 100 ? '...' : ''}"</p>
+                  )}
                   <p className="text-muted-foreground">{e.timestamp?.slice(0, 16).replace('T', ' ')}</p>
                 </div>
               );
