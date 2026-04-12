@@ -20,7 +20,7 @@ CRM_ROLES = ['crm', 'admin']
 HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
 MANAGER_ROLES = ['manager', 'manager_mobile', 'manager_accounts']
 PROMOTER_ROLES = ['promoter']
-ALL_LEAD_ROLES = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES + PROMOTER_ROLES
+ALL_LEAD_ROLES = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES + PROMOTER_ROLES + ['power_user']
 
 
 def require_lead_access(user: User):
@@ -243,6 +243,10 @@ async def list_leads(
     # Role-based filtering
     if current_user.role in CRM_ROLES:
         pass
+    elif current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids
+        visible = await get_visible_store_ids(current_user)
+        query['assignedStoreId'] = {'$in': visible} if visible else '__none__'
     elif current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
         query['assignedStoreId'] = {'$in': assigned} if assigned else '__none__'
@@ -763,6 +767,138 @@ async def head_lead_dashboard(
     }
 
 
+@router.get('/dashboard/power')
+async def power_lead_dashboard(
+    retail_head_id: str = None,
+    store_id: str = None,
+    promoter_id: str = None,
+    date_from: str = None,
+    date_to: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Power user lead dashboard — aggregated across assigned retail heads' stores."""
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Power user access required')
+
+    from routes.power import get_visible_store_ids
+    visible = await get_visible_store_ids(current_user)
+    if not visible:
+        return {'stores': [], 'promoterBreakdown': [], 'summary': {}, 'headBreakdown': []}
+
+    base_q = {'assignedStoreId': {'$in': visible}}
+
+    # Narrow by retail head
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(500)
+        head_sids = [s['storeId'] for s in head_stores if s['storeId'] in visible]
+        base_q['assignedStoreId'] = {'$in': head_sids} if head_sids else '__none__'
+    if store_id and store_id != 'all':
+        base_q['assignedStoreId'] = store_id
+    if promoter_id and promoter_id != 'all':
+        base_q['assignedPromoterId'] = promoter_id
+    date_q = _build_date_range_q(date_from, date_to)
+    if date_q:
+        base_q.update(date_q)
+
+    open_q = {**base_q, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+    # Store-level aggregation
+    pipeline = [
+        {'$match': base_q},
+        {'$group': {
+            '_id': '$assignedStoreId',
+            'total': {'$sum': 1},
+            'closedWon': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+            'closedLost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+            'hot': {'$sum': {'$cond': [{'$and': [{'$eq': ['$priority', 'Hot']}, {'$not': {'$in': ['$status', ['Closed Won', 'Closed Lost']]}}]}, 1, 0]}},
+            'escalated': {'$sum': {'$cond': [{'$eq': ['$aiScore.updateQuality', 'poor']}, 1, 0]}},
+        }}
+    ]
+    store_agg = await db.leads.aggregate(pipeline).to_list(500)
+
+    all_stores = await db.stores.find({'storeId': {'$in': visible}}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1}).to_list(500)
+    store_map = {s['storeId']: s for s in all_stores}
+
+    # Retail head names
+    head_ids = list(set(s.get('retailHeadId') for s in all_stores if s.get('retailHeadId')))
+    heads = await db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'id': 1, 'email': 1}).to_list(len(head_ids) or 1)
+    head_email_map = {h['id']: h.get('email', '') for h in heads}
+
+    store_data = []
+    for sa in store_agg:
+        sid = sa['_id']
+        si = store_map.get(sid, {})
+        total = sa['total']
+        won = sa['closedWon']
+        store_data.append({
+            'storeId': sid,
+            'storeName': si.get('name', sid),
+            'retailHeadId': si.get('retailHeadId', ''),
+            'retailHeadEmail': head_email_map.get(si.get('retailHeadId', ''), ''),
+            'totalLeads': total,
+            'closedWon': won,
+            'closedLost': sa['closedLost'],
+            'conversionRate': round(won / total * 100, 1) if total else 0,
+            'hotPending': sa['hot'],
+            'escalations': sa['escalated'],
+        })
+
+    # Head-level aggregation
+    head_agg = {}
+    for sd in store_data:
+        hid = sd['retailHeadId']
+        if hid not in head_agg:
+            head_agg[hid] = {'retailHeadId': hid, 'retailHeadEmail': sd['retailHeadEmail'], 'totalLeads': 0, 'closedWon': 0, 'closedLost': 0, 'hotPending': 0, 'storeCount': 0}
+        head_agg[hid]['totalLeads'] += sd['totalLeads']
+        head_agg[hid]['closedWon'] += sd['closedWon']
+        head_agg[hid]['closedLost'] += sd['closedLost']
+        head_agg[hid]['hotPending'] += sd['hotPending']
+        head_agg[hid]['storeCount'] += 1
+    for ha in head_agg.values():
+        ha['conversionRate'] = round(ha['closedWon'] / ha['totalLeads'] * 100, 1) if ha['totalLeads'] else 0
+
+    hot_total = await db.leads.count_documents({**open_q, 'priority': 'Hot'})
+    overdue = await db.leads.count_documents({**open_q, 'nextFollowUpDate': {'$lt': today}})
+
+    # Promoter-wise breakdown
+    promoter_pipeline = [
+        {'$match': {**base_q, 'assignedPromoterId': {'$ne': None}}},
+        {'$group': {
+            '_id': '$assignedPromoterId',
+            'promoterName': {'$first': '$assignedPromoterName'},
+            'total': {'$sum': 1},
+            'closedWon': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+            'closedLost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+        }}
+    ]
+    promoter_agg = await db.leads.aggregate(promoter_pipeline).to_list(200)
+    promoter_data = []
+    for pa in promoter_agg:
+        pt = pa['total']
+        pw = pa['closedWon']
+        promoter_data.append({
+            'promoterId': pa['_id'],
+            'promoterName': pa['promoterName'] or 'Unknown',
+            'totalLeads': pt,
+            'closedWon': pw,
+            'closedLost': pa['closedLost'],
+            'conversionRate': round(pw / pt * 100, 1) if pt else 0,
+        })
+
+    return {
+        'stores': store_data,
+        'headBreakdown': sorted(head_agg.values(), key=lambda x: x['totalLeads'], reverse=True),
+        'promoterBreakdown': sorted(promoter_data, key=lambda x: x['closedWon'], reverse=True),
+        'summary': {
+            'hotLeads': hot_total,
+            'overdueFollowups': overdue,
+            'totalStores': len(visible),
+        },
+    }
+
+
+
 @router.get('/dashboard/promoter')
 async def promoter_lead_dashboard(current_user: User = Depends(get_current_user)):
     """Promoter's own lead dashboard."""
@@ -808,14 +944,22 @@ async def lead_report_summary(
         raise HTTPException(status_code=403, detail='No report access')
 
     base_q = {}
-    if current_user.role in HEAD_ROLES:
+    if current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids
+        visible = await get_visible_store_ids(current_user)
+        base_q['assignedStoreId'] = {'$in': visible}
+    elif current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
         base_q['assignedStoreId'] = {'$in': assigned}
 
-    # Apply filters
+    # Apply filters — narrow within the already-scoped base
     if retail_head_id and retail_head_id != 'all':
         head_stores = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(500)
-        base_q['assignedStoreId'] = {'$in': [s['storeId'] for s in head_stores]}
+        scoped_sids = [s['storeId'] for s in head_stores]
+        # Intersect with existing scope
+        if '$in' in (base_q.get('assignedStoreId') or {}):
+            scoped_sids = [sid for sid in scoped_sids if sid in base_q['assignedStoreId']['$in']]
+        base_q['assignedStoreId'] = {'$in': scoped_sids}
     if store_id and store_id != 'all':
         base_q['assignedStoreId'] = store_id
     if promoter_id and promoter_id != 'all':
@@ -903,16 +1047,28 @@ async def lead_filter_options(current_user: User = Depends(get_current_user)):
     result = {}
 
     # Retail heads (for CRM / power_user)
-    if current_user.role in CRM_ROLES + ['power_user']:
+    if current_user.role in CRM_ROLES:
         heads = await db.users.find(
             {'role': {'$in': ['head', 'head_mobile', 'head_marketing', 'head_accounts']}},
             {'_id': 0, 'id': 1, 'email': 1, 'role': 1}
         ).to_list(200)
         result['retailHeads'] = heads
+    elif current_user.role == 'power_user':
+        # Only show heads assigned to this power user
+        head_ids = current_user.assignedRetailHeads or []
+        heads = await db.users.find(
+            {'id': {'$in': head_ids}},
+            {'_id': 0, 'id': 1, 'email': 1, 'role': 1}
+        ).to_list(200)
+        result['retailHeads'] = heads
 
     # Stores
-    if current_user.role in CRM_ROLES + ['power_user']:
+    if current_user.role in CRM_ROLES:
         stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
+    elif current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids
+        visible = await get_visible_store_ids(current_user)
+        stores = await db.stores.find({'storeId': {'$in': visible}}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
     elif current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
         stores = await db.stores.find({'storeId': {'$in': assigned}}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
@@ -925,6 +1081,10 @@ async def lead_filter_options(current_user: User = Depends(get_current_user)):
     if current_user.role in HEAD_ROLES:
         assigned = current_user.assignedStores or []
         promo_q['storeId'] = {'$in': assigned}
+    elif current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids as _pv
+        pv = await _pv(current_user)
+        promo_q['storeId'] = {'$in': pv}
     promoters = await db.promoters.find(
         {**promo_q, 'status': {'$regex': '^active$', '$options': 'i'}},
         {'_id': 0, 'id': 1, 'name': 1, 'brand': 1, 'storeId': 1}
