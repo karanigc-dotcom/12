@@ -47,8 +47,19 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Type hints → admin.py, admin_bulk.py key functions
 - Backend refactor → extracted _update_original_audit_on_approve helper
 
+### Voice Notes Dashboard (April 2026)
+- **GET /api/leads/voice-notes-dashboard** — aggregates voice note sentiment, trends, action items, recent notes
+- Role-scoped: Admin sees all, Power User/Head scoped to assigned stores, Manager scoped to own store
+- Supports filters: date_from, date_to, store_id, retail_head_id
+- **Admin**: Sidebar nav link at /admin/voice-notes with retail head + store filters
+- **Power User**: Top nav link at /power/voice-notes with retail head + store filters
+- **Retail Head**: Tab toggle in HeadLeads (Leads / Voice Notes) with store filter
+- **Store Manager**: Tab toggle in ManagerLeads (Today Actions / All Leads / Voice Notes)
+- Dashboard shows: 4 summary cards, sentiment trend bar chart, top action items, recent voice notes list
+
 ## Pending / Backlog
 ### P1 - Upcoming
+- PDF export for MIS reports
 - Native mobile app (React Native/Flutter) for background location tracking
 - Multi-language support (Hindi/regional)
 
