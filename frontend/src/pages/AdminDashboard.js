@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -29,6 +29,7 @@ import CrmLeadList from '@/components/crm/CrmLeadList';
 import LeadCreateForm from '@/components/crm/LeadCreateForm';
 import CrmDashboardView from '@/components/crm/CrmDashboardView';
 import LeadReporting from '@/components/crm/LeadReporting';
+import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -93,9 +94,18 @@ const navGroups = [
       { path: '/admin/leads', label: 'All Leads', icon: Users },
       { path: '/admin/lead-create', label: 'New Lead', icon: UserCheck },
       { path: '/admin/lead-reports', label: 'Lead Reports', icon: TrendingUp },
+      { path: '/admin/voice-notes', label: 'Voice Notes', icon: Mic },
     ],
   },
 ];
+
+const AdminVoiceNotes = () => {
+  const [filterOptions, setFilterOptions] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/leads/filter-options`).then(res => setFilterOptions(res.data)).catch(() => {});
+  }, []);
+  return <VoiceNotesDashboard filterOptions={filterOptions} />;
+};
 
 const AdminDashboard = () => {
   const { user, logout } = useAuth();
@@ -204,6 +214,7 @@ const AdminDashboard = () => {
             <Route path="/leads" element={<CrmLeadList />} />
             <Route path="/lead-create" element={<LeadCreateForm />} />
             <Route path="/lead-reports" element={<LeadReporting />} />
+            <Route path="/voice-notes" element={<AdminVoiceNotes />} />
           </Routes>
         </main>
       </div>

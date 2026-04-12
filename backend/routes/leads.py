@@ -556,6 +556,126 @@ Respond in JSON format only:
 
 
 
+@router.get('/voice-notes-dashboard')
+async def voice_notes_dashboard(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    store_id: Optional[str] = None,
+    retail_head_id: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Voice Notes Dashboard — sentiment trends, top action items, recent notes."""
+    allowed = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES + ['power_user']
+    if current_user.role not in allowed:
+        raise HTTPException(status_code=403, detail='No access to voice notes dashboard')
+
+    # Build store scope
+    scoped_stores = None
+    if current_user.role in MANAGER_ROLES:
+        scoped_stores = [current_user.storeId] if current_user.storeId else []
+    elif current_user.role in HEAD_ROLES:
+        scoped_stores = current_user.assignedStores or []
+    elif current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids
+        scoped_stores = await get_visible_store_ids(current_user)
+
+    # Build base query for leads that have voice notes
+    match_q: dict = {'timeline': {'$elemMatch': {'type': 'voice_note'}}}
+    if scoped_stores is not None:
+        match_q['assignedStoreId'] = {'$in': scoped_stores}
+    if store_id and store_id != 'all':
+        match_q['assignedStoreId'] = store_id
+    if retail_head_id and retail_head_id != 'all':
+        head_stores_cursor = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(500)
+        rh_sids = [s['storeId'] for s in head_stores_cursor]
+        if scoped_stores is not None:
+            rh_sids = [s for s in rh_sids if s in scoped_stores]
+        match_q['assignedStoreId'] = {'$in': rh_sids}
+
+    # Unwind timeline and filter only voice_note entries
+    pipeline = [
+        {'$match': match_q},
+        {'$project': {'_id': 0, 'id': 1, 'customerName': 1, 'assignedStoreId': 1, 'storeName': 1, 'status': 1, 'timeline': 1}},
+        {'$unwind': '$timeline'},
+        {'$match': {'timeline.type': 'voice_note'}},
+    ]
+
+    # Date filter on voice note timestamp
+    if date_from or date_to:
+        ts_filter = {}
+        if date_from:
+            ts_filter['$gte'] = date_from + 'T00:00:00'
+        if date_to:
+            ts_filter['$lte'] = date_to + 'T23:59:59'
+        if ts_filter:
+            pipeline.append({'$match': {'timeline.timestamp': ts_filter}})
+
+    pipeline.append({'$sort': {'timeline.timestamp': -1}})
+
+    all_notes = await db.leads.aggregate(pipeline).to_list(500)
+
+    # Build response
+    sentiment_counts = {'positive': 0, 'neutral': 0, 'negative': 0}
+    daily_sentiment: dict = {}
+    all_actions: list = []
+    recent_notes: list = []
+
+    for doc in all_notes:
+        tl = doc.get('timeline', {})
+        insights = tl.get('aiInsights', {})
+        sentiment = insights.get('sentiment', 'neutral')
+        sentiment_counts[sentiment] = sentiment_counts.get(sentiment, 0) + 1
+
+        # Daily bucketing
+        ts = tl.get('timestamp', '')[:10]
+        if ts:
+            if ts not in daily_sentiment:
+                daily_sentiment[ts] = {'date': ts, 'positive': 0, 'neutral': 0, 'negative': 0}
+            daily_sentiment[ts][sentiment] = daily_sentiment[ts].get(sentiment, 0) + 1
+
+        # Collect action items
+        for action in (insights.get('actionItems') or []):
+            if action and action.strip():
+                all_actions.append(action.strip())
+
+        # Recent notes list
+        recent_notes.append({
+            'leadId': doc.get('id'),
+            'customerName': doc.get('customerName', ''),
+            'storeName': doc.get('storeName', ''),
+            'storeId': doc.get('assignedStoreId', ''),
+            'transcript': tl.get('transcript', ''),
+            'summary': insights.get('summary', ''),
+            'sentiment': sentiment,
+            'keyInsight': insights.get('keyInsight', ''),
+            'actionItems': insights.get('actionItems', []),
+            'userEmail': tl.get('userEmail', ''),
+            'timestamp': tl.get('timestamp', ''),
+        })
+
+    # Top action items (frequency count)
+    action_freq: dict = {}
+    for a in all_actions:
+        key = a.lower()
+        action_freq[key] = action_freq.get(key, 0) + 1
+    top_actions = sorted(
+        [{'action': a, 'count': c} for a, c in action_freq.items()],
+        key=lambda x: x['count'], reverse=True,
+    )[:15]
+
+    # Sort daily sentiment by date
+    trend_data = sorted(daily_sentiment.values(), key=lambda x: x['date'])
+
+    return {
+        'totalNotes': len(all_notes),
+        'sentimentCounts': sentiment_counts,
+        'sentimentTrend': trend_data,
+        'topActions': top_actions,
+        'recentNotes': recent_notes[:50],
+    }
+
+
+
 @router.post('/reassign/{lead_id}')
 async def reassign_lead(lead_id: str, data: LeadReassign, current_user: User = Depends(get_current_user)):
     require_crm(current_user)

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { Phone, Flame, Clock, AlertTriangle, Target, Brain, Zap, ChevronRight, UserPlus, Undo2, Mic } from 'lucide-react';
 import VoiceNoteRecorder from '@/components/crm/VoiceNoteRecorder';
+import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
@@ -82,8 +83,15 @@ const ManagerLeads = () => {
           data-testid="view-action">Today Actions</Button>
         <Button variant={view === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setView('all')}
           data-testid="view-all">All Leads</Button>
+        <Button variant={view === 'voice-notes' ? 'default' : 'outline'} size="sm" onClick={() => setView('voice-notes')}
+          data-testid="view-voice-notes">
+          <Mic className="w-3.5 h-3.5 mr-1.5" />Voice Notes
+        </Button>
       </div>
 
+      {view === 'voice-notes' ? (
+        <VoiceNotesDashboard />
+      ) : (
       <div className="space-y-2">
         {displayLeads.length === 0 ? (
           <Card><CardContent className="py-8 text-center text-muted-foreground">
@@ -133,6 +141,7 @@ const ManagerLeads = () => {
           ))
         )}
       </div>
+      )}
 
       {selectedLead && (
         <ManagerLeadDetail lead={selectedLead} onClose={() => setSelectedLead(null)} onRefresh={() => { setSelectedLead(null); fetchData(); }} />

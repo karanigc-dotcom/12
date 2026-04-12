@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users } from 'lucide-react';
+import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Mic } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
+import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -21,6 +22,7 @@ const HeadLeads = () => {
   const [filterPromoter, setFilterPromoter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [activeTab, setActiveTab] = useState('leads');
 
   const fetchOptions = useCallback(async () => {
     try {
@@ -72,6 +74,22 @@ const HeadLeads = () => {
 
   return (
     <div className="space-y-4">
+      {/* Tab Toggle */}
+      <div className="flex gap-2">
+        <Button variant={activeTab === 'leads' ? 'default' : 'outline'} size="sm" onClick={() => setActiveTab('leads')}
+          data-testid="head-tab-leads">
+          <Target className="w-3.5 h-3.5 mr-1.5" />Leads
+        </Button>
+        <Button variant={activeTab === 'voice-notes' ? 'default' : 'outline'} size="sm" onClick={() => setActiveTab('voice-notes')}
+          data-testid="head-tab-voice-notes">
+          <Mic className="w-3.5 h-3.5 mr-1.5" />Voice Notes
+        </Button>
+      </div>
+
+      {activeTab === 'voice-notes' ? (
+        <VoiceNotesDashboard filterOptions={{ stores: options.stores }} />
+      ) : (
+      <>
       {/* Summary */}
       <div className="grid grid-cols-3 gap-2">
         <Card className="bg-red-50 border-none">
@@ -265,6 +283,8 @@ const HeadLeads = () => {
       {selectedLead && (
         <LeadDetailDrawer lead={selectedLead} onClose={() => setSelectedLead(null)}
           onRefresh={() => { setSelectedLead(null); fetchData(); }} />
+      )}
+      </>
       )}
     </div>
   );

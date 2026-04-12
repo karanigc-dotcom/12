@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag, Zap, Target } from 'lucide-react';
+import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag, Zap, Target, Mic } from 'lucide-react';
 import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
@@ -16,9 +16,18 @@ import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
+import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+
+const PowerVoiceNotes = () => {
+  const [filterOptions, setFilterOptions] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/leads/filter-options`).then(res => setFilterOptions(res.data)).catch(() => {});
+  }, []);
+  return <VoiceNotesDashboard filterOptions={filterOptions} />;
+};
 
 const PowerUserDashboard = () => {
   const { user, logout } = useAuth();
@@ -45,6 +54,7 @@ const PowerUserDashboard = () => {
     { path: '/power/visit-reports', label: 'Visit Reports', icon: Store },
     { path: '/power/leads', label: 'CRM Leads', icon: Target },
     { path: '/power/lead-reports', label: 'Lead Reports', icon: Zap },
+    { path: '/power/voice-notes', label: 'Voice Notes', icon: Mic },
     { path: '/power/promoter-dashboard', label: 'Promoters', icon: UserCheck },
     { path: '/power/promoter-log', label: 'Promoter Log', icon: UserCheck },
     { path: '/power/ai-assistant', label: 'AI Assistant', icon: Bot },
@@ -93,6 +103,7 @@ const PowerUserDashboard = () => {
           <Route path="/visit-reports" element={<VisitReports apiPrefix="/api/power" />} />
           <Route path="/leads" element={<PowerLeads />} />
           <Route path="/lead-reports" element={<LeadReporting />} />
+          <Route path="/voice-notes" element={<PowerVoiceNotes />} />
           <Route path="/promoter-dashboard" element={<PromoterDashboard apiPrefix="/api/power" />} />
           <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/power" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />
