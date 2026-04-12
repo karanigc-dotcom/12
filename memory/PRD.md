@@ -34,14 +34,26 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Code Quality Refactoring (React hooks, ESLint, Python cleanup) — 3 rounds
 
 ### Retail Head Submissions View Fixes (April 2026)
-- **Issue 1 Fix**: Submissions now filtered by period (daily/monthly) to match analytics — no stale/empty data on refresh
-- **Issue 2 Fix**: Analytics cards (Total, Approved, Pending, Avg Rating) synced with submission list via shared period filter
-- **Issue 3 Fix**: "Stores Pending Submission" section shows stores that haven't submitted for selected period
-- **Issue 5 Fix**: Date+time displayed on every submission card (both Pending and Reviewed tabs)
-- **Issue 6 Fix**: Monthly/daily toggle now updates both submissions list AND analytics cards consistently
-- New backend endpoint: `GET /api/head/pending-stores?period=daily|monthly`
-- Updated `GET /api/head/submissions` to accept `period` param
-- Updated `GET /api/head/analytics` to use `build_date_filter` for BSON+string date compatibility
+- Issue 1: Submissions now filtered by period (daily/monthly) to match analytics
+- Issue 2: Analytics cards synced with submission list
+- Issue 3: "Stores Pending Submission" section shows missing stores
+- Issue 5: Date+time displayed on every submission card
+- Issue 6: Monthly/daily toggle updates both submissions and analytics consistently
+- New endpoint: `GET /api/head/pending-stores?period=daily|monthly`
+- Fixed Daily/Monthly toggle re-render loop in HeadDashboard.js
+
+### Power User CRM Module (April 2026)
+- New `GET /api/leads/dashboard/power` endpoint with head/store/promoter/date filters
+- Power user added to `ALL_LEAD_ROLES` for lead list and detail access
+- `GET /api/leads/list` scoped to power user's visible stores
+- `GET /api/leads/report/summary` scoped to power user's visible stores
+- `GET /api/leads/filter-options` scoped to assigned heads + their stores only
+- New `PowerLeads.js` component with:
+  - Summary cards (Hot Leads, Overdue, Stores)
+  - Retail Head Performance table (head-level aggregation)
+  - Store Performance section (expandable store rows with lead details)
+  - Filter dropdowns (Retail Head, Store, Promoter, Date range)
+- Added "CRM Leads" nav item to Power User dashboard at `/power/leads`
 
 ## Pending / Backlog
 ### P1 - Upcoming
