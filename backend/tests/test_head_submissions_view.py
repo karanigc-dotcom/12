@@ -10,12 +10,7 @@ Tests the 5 issues fixed:
 import pytest
 import requests
 import os
-
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
-
-# Test credentials
-HEAD_EMAIL = "head@retailflow.com"
-HEAD_PASSWORD = "head123"
+from tests.test_config import BASE_URL, HEAD_EMAIL, HEAD_PASSWORD
 
 
 class TestHeadAuth:
@@ -104,14 +99,14 @@ class TestHeadAnalyticsEndpoint:
         """GET /api/head/analytics?period=daily should return 200"""
         response = requests.get(f"{BASE_URL}/api/head/analytics?period=daily", headers=auth_headers)
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        data = response.json()
+        response.json()  # validate parseable
         print(f"✓ Daily analytics endpoint returns 200")
     
     def test_analytics_monthly_returns_200(self, auth_headers):
         """GET /api/head/analytics?period=monthly should return 200"""
         response = requests.get(f"{BASE_URL}/api/head/analytics?period=monthly", headers=auth_headers)
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
-        data = response.json()
+        response.json()  # validate parseable
         print(f"✓ Monthly analytics endpoint returns 200")
     
     def test_analytics_structure(self, auth_headers):
@@ -142,14 +137,14 @@ class TestHeadAnalyticsEndpoint:
         analytics_response = requests.get(f"{BASE_URL}/api/head/analytics?period=daily", headers=auth_headers)
         analytics = analytics_response.json()
         
-        # Count submissions by status
-        pending_count = len([s for s in submissions if s.get("status") == "pending"])
-        approved_count = len([s for s in submissions if s.get("status") == "approved"])
+        # Count submissions by status and verify alignment
         total_count = len(submissions)
+        sub_pending = len([s for s in submissions if s.get("status") == "pending"])
+        sub_approved = len([s for s in submissions if s.get("status") == "approved"])
         
         # Analytics should match (or be close - pagination may affect this)
         # Note: submissions endpoint is paginated, analytics counts all
-        print(f"✓ Daily - Submissions: {total_count}, Analytics total: {analytics['total']}, pending: {analytics['pending']}, approved: {analytics['approved']}")
+        print(f"✓ Daily - Submissions: {total_count} (pending={sub_pending}, approved={sub_approved}), Analytics total: {analytics['total']}, pending: {analytics['pending']}, approved: {analytics['approved']}")
         
         # Do same for monthly
         subs_response_m = requests.get(f"{BASE_URL}/api/head/submissions?period=monthly", headers=auth_headers)

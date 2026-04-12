@@ -1,6 +1,7 @@
 """Admin routes - user, task, store management and analytics."""
 from fastapi import APIRouter, HTTPException, Depends, Header
-from typing import Optional
+from fastapi.responses import StreamingResponse
+from typing import Optional, Any
 from datetime import datetime, timezone, timedelta
 import uuid
 import logging
@@ -19,7 +20,7 @@ from routes.utils import build_date_filter, normalize_date_expr
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 
-def require_admin(current_user: User):
+def require_admin(current_user: User) -> None:
     """Verify user is admin."""
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
@@ -299,7 +300,13 @@ async def get_admin_analytics(current_user: User = Depends(get_current_user)):
     }
 
 
-async def _build_submission_filters(date_from, date_to, status, store_id, retail_head_id):
+async def _build_submission_filters(
+    date_from: Optional[str],
+    date_to: Optional[str],
+    status: Optional[str],
+    store_id: Optional[str],
+    retail_head_id: Optional[str],
+) -> tuple[dict, bool]:
     """Build MongoDB query filters for submissions."""
     extra = {}
     if status and status != 'all':
@@ -461,7 +468,12 @@ async def _aggregate_audit_stats(date_from_str, end_date_str, store_filter):
             'failedAudits': d['failed'], 'correctPercentage': round(d['verified'] / d['total'] * 100, 1) if d['total'] else 0}
 
 
-async def _get_detailed_analytics(period='monthly', custom_start=None, custom_end=None, store_id=None):
+async def _get_detailed_analytics(
+    period: str = 'monthly',
+    custom_start: Optional[str] = None,
+    custom_end: Optional[str] = None,
+    store_id: Optional[str] = None,
+) -> dict[str, Any]:
     now_utc = datetime.now(timezone.utc)
     end_date_str = now_utc.strftime('%Y-%m-%d')
 
@@ -903,6 +915,26 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
 
 
 @router.post('/failed-audits/review')
+async def _update_original_audit_on_approve(resolution: dict, user_id: str, approval_type: str):
+    """Update the original mobile audit task when a resolution is approved."""
+    await db.mobile_audit_tasks.update_one(
+        {
+            'storeId': resolution.get('storeId'),
+            'date': resolution.get('auditDate'),
+            'submittedImages.mobileId': resolution.get('mobileId'),
+        },
+        {
+            '$set': {
+                'submittedImages.$.verification.status': 'verified',
+                'submittedImages.$.verification.manuallyApproved': True,
+                'submittedImages.$.verification.approvedBy': user_id,
+                'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat(),
+                'submittedImages.$.verification.approvalType': approval_type,
+            }
+        },
+    )
+
+
 async def admin_review_failed_audit(
     resolution_id: str,
     action: str,
@@ -919,42 +951,23 @@ async def admin_review_failed_audit(
     if action not in ('approve', 'reject', 'request_resubmit'):
         raise HTTPException(status_code=400, detail='Invalid action. Must be: approve, reject, or request_resubmit')
 
+    now_iso = datetime.now(timezone.utc).isoformat()
     update_data = {
         'reviewedBy': current_user.id,
         'reviewedByEmail': current_user.email,
-        'reviewedAt': datetime.now(timezone.utc).isoformat(),
+        'reviewedAt': now_iso,
         'reviewNote': note,
-        'updatedAt': datetime.now(timezone.utc).isoformat(),
+        'updatedAt': now_iso,
     }
-
-    current_status = resolution.get('status', '')
 
     if action == 'approve':
         update_data['status'] = 'approved'
-        if current_status == 'pending' and not resolution.get('resolutionImageUrl'):
-            update_data['directApprovalByAdmin'] = True
-            update_data['approvalType'] = 'direct_admin_verification'
+        is_direct = resolution.get('status', '') == 'pending' and not resolution.get('resolutionImageUrl')
+        update_data['directApprovalByAdmin'] = is_direct or None
+        update_data['approvalType'] = 'direct_admin_verification' if is_direct else 'admin_resolution_reviewed'
+        if is_direct:
             logger.info(f"Admin direct approval for resolution {resolution_id}")
-        else:
-            update_data['approvalType'] = 'admin_resolution_reviewed'
-
-        # Also update the original audit task submission status
-        await db.mobile_audit_tasks.update_one(
-            {
-                'storeId': resolution.get('storeId'),
-                'date': resolution.get('auditDate'),
-                'submittedImages.mobileId': resolution.get('mobileId'),
-            },
-            {
-                '$set': {
-                    'submittedImages.$.verification.status': 'verified',
-                    'submittedImages.$.verification.manuallyApproved': True,
-                    'submittedImages.$.verification.approvedBy': current_user.id,
-                    'submittedImages.$.verification.approvedAt': datetime.now(timezone.utc).isoformat(),
-                    'submittedImages.$.verification.approvalType': update_data.get('approvalType', 'admin_manual'),
-                }
-            },
-        )
+        await _update_original_audit_on_approve(resolution, current_user.id, update_data['approvalType'])
     elif action == 'reject':
         update_data['status'] = 'rejected'
     else:

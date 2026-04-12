@@ -57,6 +57,7 @@ const PowerMobileAudit = () => {
       setAuditResults(auditRes.data);
       setFailedAudits(failedRes.data);
     } catch (error) {
+      console.error('Failed to fetch power mobile audit data:', error.message);
     } finally { setLoading(false); }
   };
 

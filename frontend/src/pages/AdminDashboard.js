@@ -110,6 +110,7 @@ const AdminDashboard = () => {
     } catch (err) {
       toast.error('Failed to load analytics');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { fetchStats(); }, [fetchStats]);

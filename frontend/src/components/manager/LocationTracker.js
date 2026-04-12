@@ -27,11 +27,12 @@ const LocationTracker = () => {
             setLastPing(res.data);
           }
         } catch (err) {
+          console.error('Location tracking error:', err.message);
         } finally {
           setTracking(false);
         }
       },
-      (err) => { },
+      (geoErr) => { console.debug('Geolocation unavailable:', geoErr.message); },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
   }, []);

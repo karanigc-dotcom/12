@@ -106,10 +106,12 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
+      console.error('Push subscribe failed:', error.message);
       toast.error('Failed to enable push notifications');
       setLoading(false);
       return false;
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSupported]);
 
   const unsubscribe = useCallback(async () => {
@@ -130,10 +132,12 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
+      console.error('Push unsubscribe failed:', error.message);
       toast.error('Failed to disable push notifications');
       setLoading(false);
       return false;
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {

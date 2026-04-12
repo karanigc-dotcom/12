@@ -50,6 +50,7 @@ const MobileAuditTask = () => {
       const response = await axios.get(`${API}/manager/mobile-audit`);
       setAuditData(response.data);
     } catch (error) {
+      console.error('Failed to fetch mobile audit task:', error.message);
     } finally {
       setLoading(false);
     }

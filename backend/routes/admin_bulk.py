@@ -22,10 +22,10 @@ def require_admin(current_user: User):
         raise HTTPException(status_code=403, detail='Admin access required')
 
 
-def _parse_header_columns(ws):
+def _parse_header_columns(ws) -> dict[str, int]:
     """Parse header row and return column mapping."""
     headers = [str(c.value or '').strip().lower() for c in ws[1]]
-    col_map = {}
+    col_map: dict[str, int] = {}
     for i, h in enumerate(headers):
         if 'login' in h or 'email' in h:
             col_map['email'] = i
@@ -38,7 +38,7 @@ def _parse_header_columns(ws):
     return col_map
 
 
-def _get_cell(row, col_map, key, default=''):
+def _get_cell(row, col_map: dict[str, int], key: str, default: str = '') -> str:
     """Safely extract a cell value from a row using the column mapping."""
     idx = col_map.get(key)
     if idx is not None and idx < len(row) and row[idx] is not None:

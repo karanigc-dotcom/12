@@ -51,6 +51,7 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load tasks');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchTodayStatus = useCallback(async () => {
@@ -60,6 +61,7 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load status');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchSubmissions = useCallback(async () => {
@@ -69,6 +71,7 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load submissions');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
