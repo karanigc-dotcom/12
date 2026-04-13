@@ -12,6 +12,15 @@ import CrmDashboard from '@/pages/CrmDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
+// Role constants extracted to avoid re-renders from inline arrays
+const ADMIN_ROLES = ['admin'];
+const MANAGER_ROLES = ['manager', 'manager_mobile', 'manager_accounts'];
+const HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts'];
+const POWER_ROLES = ['power_user'];
+const PROMOTER_ROLES = ['promoter'];
+const INCHARGE_ROLES = ['promoter_incharge'];
+const CRM_ROLES = ['crm', 'admin'];
+
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { user, loading } = useAuth();
 
@@ -43,7 +52,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/*"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute allowedRoles={ADMIN_ROLES}>
             <AdminDashboard />
           </ProtectedRoute>
         }
@@ -51,7 +60,7 @@ const AppRoutes = () => {
       <Route
         path="/manager/*"
         element={
-          <ProtectedRoute allowedRoles={['manager', 'manager_mobile', 'manager_accounts']}>
+          <ProtectedRoute allowedRoles={MANAGER_ROLES}>
             <ManagerDashboard />
           </ProtectedRoute>
         }
@@ -59,7 +68,7 @@ const AppRoutes = () => {
       <Route
         path="/head/*"
         element={
-          <ProtectedRoute allowedRoles={['head', 'head_mobile', 'head_marketing', 'head_accounts']}>
+          <ProtectedRoute allowedRoles={HEAD_ROLES}>
             <HeadDashboard />
           </ProtectedRoute>
         }
@@ -67,7 +76,7 @@ const AppRoutes = () => {
       <Route
         path="/power/*"
         element={
-          <ProtectedRoute allowedRoles={['power_user']}>
+          <ProtectedRoute allowedRoles={POWER_ROLES}>
             <PowerUserDashboard />
           </ProtectedRoute>
         }
@@ -75,7 +84,7 @@ const AppRoutes = () => {
       <Route
         path="/promoter/*"
         element={
-          <ProtectedRoute allowedRoles={['promoter']}>
+          <ProtectedRoute allowedRoles={PROMOTER_ROLES}>
             <PromoterDashboardPage />
           </ProtectedRoute>
         }
@@ -83,7 +92,7 @@ const AppRoutes = () => {
       <Route
         path="/incharge/*"
         element={
-          <ProtectedRoute allowedRoles={['promoter_incharge']}>
+          <ProtectedRoute allowedRoles={INCHARGE_ROLES}>
             <PromoterInchargeDashboard />
           </ProtectedRoute>
         }
@@ -91,7 +100,7 @@ const AppRoutes = () => {
       <Route
         path="/crm/*"
         element={
-          <ProtectedRoute allowedRoles={['crm', 'admin']}>
+          <ProtectedRoute allowedRoles={CRM_ROLES}>
             <CrmDashboard />
           </ProtectedRoute>
         }
@@ -104,7 +113,7 @@ const AppRoutes = () => {
               <Navigate to="/admin" replace />
             ) : user.role === 'crm' ? (
               <Navigate to="/crm" replace />
-            ) : ['manager', 'manager_mobile', 'manager_accounts'].includes(user.role) ? (
+            ) : MANAGER_ROLES.includes(user.role) ? (
               <Navigate to="/manager" replace />
             ) : user.role === 'power_user' ? (
               <Navigate to="/power" replace />
@@ -112,7 +121,7 @@ const AppRoutes = () => {
               <Navigate to="/promoter" replace />
             ) : user.role === 'promoter_incharge' ? (
               <Navigate to="/incharge" replace />
-            ) : ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(user.role) ? (
+            ) : HEAD_ROLES.includes(user.role) ? (
               <Navigate to="/head" replace />
             ) : (
               <Navigate to="/head" replace />

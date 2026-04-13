@@ -197,8 +197,8 @@ const VoiceNotesDashboard = ({ filterOptions }) => {
               <p className="text-xs text-muted-foreground text-center py-4">No action items yet</p>
             ) : (
               <div className="space-y-1.5">
-                {(data?.topActions || []).slice(0, 10).map((item, i) => (
-                  <div key={i} className="flex items-center gap-2 text-xs">
+                {(data?.topActions || []).slice(0, 10).map((item) => (
+                  <div key={item.action} className="flex items-center gap-2 text-xs">
                     <span className="w-5 h-5 flex items-center justify-center rounded-full bg-muted text-muted-foreground text-[10px] font-medium shrink-0">
                       {item.count}
                     </span>
@@ -223,10 +223,10 @@ const VoiceNotesDashboard = ({ filterOptions }) => {
             <p className="text-sm text-muted-foreground text-center py-8">No voice notes recorded yet. Managers and promoters can record call summaries from lead detail views.</p>
           ) : (
             <div className="divide-y">
-              {(data?.recentNotes || []).map((note, i) => {
+              {(data?.recentNotes || []).map((note) => {
                 const cfg = SENTIMENT_CONFIG[note.sentiment] || SENTIMENT_CONFIG.neutral;
                 return (
-                  <div key={i} className="p-3 hover:bg-muted/30 transition-colors" data-testid={`vn-note-${i}`}>
+                  <div key={`${note.leadId}-${note.timestamp}`} className="p-3 hover:bg-muted/30 transition-colors" data-testid={`vn-note-${note.leadId}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -244,8 +244,8 @@ const VoiceNotesDashboard = ({ filterOptions }) => {
                         )}
                         {note.actionItems?.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
-                            {note.actionItems.map((a, j) => (
-                              <span key={j} className="text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                            {note.actionItems.map((a) => (
+                              <span key={a} className="text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded">
                                 {a}
                               </span>
                             ))}

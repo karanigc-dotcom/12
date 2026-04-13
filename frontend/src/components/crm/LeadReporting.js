@@ -37,6 +37,7 @@ const LeadReporting = () => {
       const res = await axios.get(`${API}/leads/report/summary?${params}`);
       setData(res.data);
     } catch (err) {
+      console.error('Failed to load lead report:', err.message);
     } finally {
       setLoading(false);
     }

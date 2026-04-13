@@ -24,6 +24,12 @@ const STATUS_COLORS = {
   'Closed Won': 'bg-emerald-100 text-emerald-800', 'Closed Lost': 'bg-red-100 text-red-800',
 };
 
+const TIMELINE_BORDERS = {
+  voice_note: 'border-green-400',
+  forwarded_to_promoter: 'border-purple-400',
+  returned_to_manager: 'border-green-400',
+};
+
 const ManagerLeads = () => {
   const [dashboard, setDashboard] = useState(null);
   const [leads, setLeads] = useState([]);
@@ -389,12 +395,7 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
           <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Timeline</p>
           <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
             {timeline.map((e) => (
-              <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${
-                e.type === 'voice_note' ? 'border-green-400' :
-                e.type === 'forwarded_to_promoter' ? 'border-purple-400' :
-                e.type === 'returned_to_manager' ? 'border-green-400' :
-                'border-gray-200'
-              }`}>
+              <div key={e.id} className={`text-xs border-l-2 pl-2 py-0.5 ${TIMELINE_BORDERS[e.type] || 'border-gray-200'}`}>
                 {e.type === 'voice_note' && <span className="inline-flex items-center gap-1 text-green-700 font-medium"><Mic className="w-3 h-3" />Voice Note</span>}
                 <p>{e.note}</p>
                 {e.transcript && e.type === 'voice_note' && (

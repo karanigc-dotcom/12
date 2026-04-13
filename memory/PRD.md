@@ -62,6 +62,14 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Code Quality Fixes Round 4 (April 2026)
+- Fixed empty catch blocks in HeadLeads, LeadReporting, CrmDashboardView (added error logging)
+- Added eslint-disable for stable-ref hook deps in HeadDashboard, PromoterInchargeDashboard
+- Fixed array index as key in VoiceNotesDashboard (used unique IDs)
+- Extracted inline allowedRoles arrays to constants in App.js (prevents re-renders)
+- Extracted nested ternaries to lookup maps (TIMELINE_BORDERS) in ManagerLeads, PromoterLeads
+- Removed unnecessary try/catch re-throw in usePushNotifications
+
 ### Contacted Leads Feature (April 2026)
 - **Manager/Promoter Tabs:** Added "Contacted" tab showing leads moved past "New" status (not closed). Today Actions now only shows New hot leads + any non-closed leads with follow-up due today
 - **Backend:** All dashboards (CRM, Manager, Promoter, Head, Power) and Report Summary now return `contacted`, `contactedRate` fields

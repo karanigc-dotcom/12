@@ -50,12 +50,8 @@ export const usePushNotifications = () => {
   }, [checkSubscription]);
 
   const registerServiceWorker = async () => {
-    try {
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      return registration;
-    } catch (error) {
-      throw error;
-    }
+    const registration = await navigator.serviceWorker.register('/sw.js');
+    return registration;
   };
 
   const subscribe = useCallback(async () => {

@@ -42,6 +42,7 @@ const HeadLeads = () => {
       const res = await axios.get(`${API}/leads/dashboard/head?${params}`);
       setData(res.data);
     } catch (err) {
+      console.error('Failed to load head leads:', err.message);
     } finally {
       setLoading(false);
     }

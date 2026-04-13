@@ -33,6 +33,7 @@ const CrmDashboardView = () => {
       const res = await axios.get(`${API}/leads/dashboard/crm?${params}`);
       setData(res.data);
     } catch (err) {
+      console.error('Failed to load CRM dashboard:', err.message);
     } finally {
       setLoading(false);
     }

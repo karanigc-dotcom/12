@@ -45,6 +45,7 @@ const InchargePromoterMaster = () => {
     if (search) p.append('search', search);
     if (storeFilter !== 'all') p.append('store_id', storeFilter);
     try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (err) { toast.error('Failed to load promoters'); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, search, storeFilter]);
 
   useEffect(() => { fetchPromoters(); }, [fetchPromoters]);
