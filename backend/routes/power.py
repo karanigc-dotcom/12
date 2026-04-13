@@ -541,5 +541,8 @@ async def power_daily_tracker(date: str = None, current_user: User = Depends(get
     if not head_ids:
         return {'date': query_date, 'expectedTasks': 0, 'heads': []}
 
-    data = await _fetch_tracker_data(query_date, store_filter={'retailHeadId': {'$in': head_ids}})
+    # Match stores where ANY head field matches the assigned retail heads
+    from routes.admin import HEAD_FIELD_MAP
+    head_filter = {'$or': [{field: {'$in': head_ids}} for field in HEAD_FIELD_MAP.values()]}
+    data = await _fetch_tracker_data(query_date, store_filter=head_filter)
     return {'date': query_date, 'expectedTasks': data['expected_tasks'], 'heads': _build_tracker_result(data)}

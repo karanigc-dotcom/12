@@ -54,9 +54,9 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
   if (!data) return <div className="text-center py-12 text-red-500">Failed to load</div>;
 
   const heads = data.heads || [];
-  const totalManagers = heads.reduce((s, h) => s + h.totalManagers, 0);
-  const totalSubmitted = heads.reduce((s, h) => s + h.submittedManagers, 0);
   const totalStores = heads.reduce((s, h) => s + h.totalStores, 0);
+  const totalManagers = heads.reduce((s, h) => s + h.totalManagers, 0);
+  const totalSubmitted = heads.reduce((s, h) => s + h.submittedStores, 0);
   const totalAuditDone = heads.reduce((s, h) => s + h.auditDone, 0);
   const totalAttDone = heads.reduce((s, h) => s + h.attendanceDone, 0);
 
@@ -91,12 +91,12 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
             <div className="text-[9px] uppercase text-muted-foreground">Total Managers</div>
           </CardContent>
         </Card>
-        <Card className={`border-none ${totalSubmitted === totalManagers ? 'bg-green-50' : 'bg-yellow-50'}`}>
+        <Card className={`border-none ${totalSubmitted === totalStores ? 'bg-green-50' : 'bg-yellow-50'}`}>
           <CardContent className="p-3 text-center">
-            <div className={`text-2xl font-bold ${totalSubmitted === totalManagers ? 'text-green-600' : 'text-yellow-600'}`}>
-              {totalSubmitted}/{totalManagers}
+            <div className={`text-2xl font-bold ${totalSubmitted === totalStores ? 'text-green-600' : 'text-yellow-600'}`}>
+              {totalSubmitted}/{totalStores}
             </div>
-            <div className="text-[9px] uppercase text-muted-foreground">Submissions</div>
+            <div className="text-[9px] uppercase text-muted-foreground">Stores Submitted</div>
           </CardContent>
         </Card>
         <Card className={`border-none ${totalAuditDone === totalStores ? 'bg-green-50' : 'bg-orange-50'}`}>
@@ -123,7 +123,7 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
       ) : (
         <Card data-testid="tracker-table">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Retail Head-wise Breakdown</CardTitle>
+            <CardTitle className="text-base">Head-wise Breakdown</CardTitle>
             <CardDescription>Click a row to see store-level details</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -131,7 +131,7 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40">
-                    <th className="text-left py-2.5 px-4 font-medium">Retail Head</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Head</th>
                     <th className="text-center py-2.5 px-3 font-medium">Stores</th>
                     <th className="text-center py-2.5 px-3 font-medium">Submissions</th>
                     <th className="text-center py-2.5 px-3 font-medium">Audit</th>
@@ -142,7 +142,7 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
                 <tbody className="divide-y">
                   {heads.map((head) => {
                     const isExpanded = expandedHead === head.retailHeadId;
-                    const allDone = head.pendingManagers === 0 && head.auditDone === head.totalStores && head.attendanceDone === head.totalStores;
+                    const allDone = head.pendingStores === 0 && head.auditDone === head.totalStores && head.attendanceDone === head.totalStores;
                     return (
                       <Fragment key={head.retailHeadId}>
                         <tr className={`cursor-pointer hover:bg-muted/30 transition-colors ${allDone ? 'bg-green-50/50' : ''}`}
@@ -153,13 +153,16 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
                               {isExpanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
                               <div>
                                 <div className="font-medium">{head.retailHeadEmail}</div>
-                                <div className="text-[10px] text-muted-foreground">{head.totalStores} stores, {head.totalManagers} managers</div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  <span className="inline-block px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium mr-1">{head.headType || 'Retail Head'}</span>
+                                  {head.totalStores} stores, {head.totalManagers} managers
+                                </div>
                               </div>
                             </div>
                           </td>
                           <td className="text-center py-2.5 px-3">{head.totalStores}</td>
                           <td className="text-center py-2.5 px-3">
-                            <CompletionBar done={head.submittedManagers} total={head.totalManagers} />
+                            <CompletionBar done={head.submittedStores} total={head.totalStores} />
                           </td>
                           <td className="text-center py-2.5 px-3">
                             <CompletionBar done={head.auditDone} total={head.totalStores} />
@@ -168,7 +171,7 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
                             <CompletionBar done={head.attendanceDone} total={head.totalStores} />
                           </td>
                           <td className="py-2.5 px-3">
-                            {head.pendingManagers > 0 ? (
+                            {head.pendingStores > 0 ? (
                               <div className="flex flex-wrap gap-1">
                                 {head.pendingNames.slice(0, 3).map(name => (
                                   <Badge key={name} variant="outline" className="text-[10px] bg-red-50 text-red-700 border-red-200">
@@ -196,10 +199,10 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
                                       <span className="font-medium">{store.storeName}</span>
                                       <span className="text-muted-foreground ml-2">({store.storeId})</span>
                                     </div>
-                                    <div className="flex items-center gap-1" title="Submissions">
+                                    <div className="flex items-center gap-1" title="Tasks Submitted">
                                       <Users className="w-3 h-3 text-muted-foreground" />
-                                      <span className={store.submittedCount === store.managers ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
-                                        {store.submittedCount}/{store.managers}
+                                      <span className={store.hasSubmissions ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                                        {store.tasksSubmitted}/{store.expectedTasks}
                                       </span>
                                     </div>
                                     <div className="flex items-center gap-1" title="Mobile Audit">
@@ -210,9 +213,9 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
                                       <ShieldCheck className="w-3 h-3 text-muted-foreground" />
                                       <StatusDot ok={store.attendanceConfirmed} />
                                     </div>
-                                    {store.pendingNames.length > 0 && (
+                                    {!store.hasSubmissions && store.managerEmails?.length > 0 && (
                                       <div className="flex flex-wrap gap-1">
-                                        {store.pendingNames.map(n => (
+                                        {store.managerEmails.map(n => (
                                           <Badge key={n} variant="outline" className="text-[10px] bg-red-50 text-red-700 border-red-200">
                                             {n.split('@')[0]}
                                           </Badge>

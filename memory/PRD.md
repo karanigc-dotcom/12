@@ -71,12 +71,12 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Added Python type hints: `_update_original_audit_on_approve`, `require_lead_access`, `require_crm`
 
 ### Daily Task Tracker (April 2026)
-- New dedicated sidebar page for Admin (`/admin/daily-tracker`) and Power User (`/power/daily-tracker`)
-- Retail head-wise tabular summary: stores, submissions (done/total), mobile audit status, attendance confirmation
-- Shows pending manager names as red badges for quick identification
-- Click-to-expand store-level details with per-store submission/audit/attendance status
-- Date picker for viewing any day's tracker
-- Backend: `GET /api/admin/daily-tracker` and `GET /api/power/daily-tracker` (scoped to assigned heads)
+- New dedicated sidebar page for Admin and Power User
+- Shows ALL head types (Retail Head, Head Mobile, Accounts Head, Marketing Head) — not just retail
+- Tracks submissions at store level (tasks submitted per store vs expected), mobile audit status, attendance confirmation
+- Fixed: submissions now correctly use `storeManagerId` field (was querying wrong `userId` field)
+- Shows pending store manager names as red badges
+- Click-to-expand store-level details with per-store task count, audit/attendance dots
 
 ### Lead Excel Export (April 2026)
 - `GET /api/leads/export-excel` — Exports all leads as Excel with 15 columns (role-scoped, supports status/priority/store filters). Color-coded status & priority cells.

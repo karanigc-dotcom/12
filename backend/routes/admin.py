@@ -1106,15 +1106,31 @@ async def sap_push_inventory(
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
+HEAD_FIELD_MAP = {
+    'Retail Head': 'retailHeadId',
+    'Head Mobile': 'retailHeadMobileId',
+    'Accounts Head': 'accountsHeadId',
+    'Marketing Head': 'marketingHeadId',
+}
+
+
 async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dict:
     """Fetch all data needed for the daily tracker."""
     sf = store_filter or {}
-    stores = await db.stores.find(sf, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1}).to_list(500)
+    store_fields = {'_id': 0, 'storeId': 1, 'name': 1}
+    for field in HEAD_FIELD_MAP.values():
+        store_fields[field] = 1
+    stores = await db.stores.find(sf, store_fields).to_list(500)
+
+    # Build head -> stores mapping for ALL head types
     head_store_map: dict[str, list] = {}
+    head_type_map: dict[str, str] = {}  # headId -> head type label
     for s in stores:
-        hid = s.get('retailHeadId', '')
-        if hid:
-            head_store_map.setdefault(hid, []).append(s)
+        for label, field in HEAD_FIELD_MAP.items():
+            hid = s.get(field, '')
+            if hid:
+                head_store_map.setdefault(hid, []).append(s)
+                head_type_map.setdefault(hid, label)
 
     head_ids = list(head_store_map.keys())
     head_users = await db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'id': 1, 'email': 1}).to_list(200)
@@ -1132,7 +1148,9 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
     sub_filter = {'date': query_date}
     if all_store_ids:
         sub_filter['storeId'] = {'$in': all_store_ids}
-    submissions = await db.submissions.find(sub_filter, {'_id': 0, 'storeId': 1, 'userId': 1, 'taskId': 1}).to_list(10000)
+    submissions = await db.submissions.find(
+        sub_filter, {'_id': 0, 'storeId': 1, 'storeManagerId': 1, 'taskTemplateId': 1}
+    ).to_list(10000)
 
     audit_filter = {'date': query_date}
     if all_store_ids:
@@ -1146,6 +1164,7 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
 
     return {
         'head_store_map': head_store_map,
+        'head_type_map': head_type_map,
         'head_email_map': {h['id']: h['email'] for h in head_users},
         'store_manager_map': _group_by(managers, 'storeId'),
         'expected_tasks': len(task_templates),
@@ -1163,29 +1182,30 @@ def _group_by(items: list, key: str) -> dict[str, list]:
 
 
 def _build_submission_index(submissions: list) -> dict[str, set]:
+    """Index submissions by storeId for quick lookup. Tracks unique task IDs per store."""
     index: dict[str, set] = {}
     for sub in submissions:
-        k = f"{sub.get('storeId')}|{sub.get('userId')}"
-        index.setdefault(k, set()).add(sub.get('taskId'))
+        sid = sub.get('storeId', '')
+        task_id = sub.get('taskTemplateId') or sub.get('taskId') or ''
+        if sid and task_id:
+            index.setdefault(sid, set()).add(task_id)
     return index
 
 
 def _build_store_detail(store: dict, store_mgrs: list, expected_tasks: int,
-                        store_user_tasks: dict, audit_status_map: dict, att_confirmed_stores: set) -> dict:
+                        store_sub_tasks: dict, audit_status_map: dict, att_confirmed_stores: set) -> dict:
     """Build detail dict for a single store."""
     sid = store['storeId']
-    submitted, pending = [], []
-    for mgr in store_mgrs:
-        if len(store_user_tasks.get(f"{sid}|{mgr['id']}", set())) > 0:
-            submitted.append(mgr['email'])
-        else:
-            pending.append(mgr['email'])
+    tasks_submitted = len(store_sub_tasks.get(sid, set()))
+    # A store counts as "submitted" if at least one task was submitted
+    has_submissions = tasks_submitted > 0
     return {
         'storeId': sid, 'storeName': store.get('name', sid),
         'managers': len(store_mgrs),
-        'submittedCount': len(submitted), 'submittedNames': submitted,
-        'pendingCount': len(pending), 'pendingNames': pending,
+        'tasksSubmitted': tasks_submitted,
         'expectedTasks': expected_tasks,
+        'hasSubmissions': has_submissions,
+        'managerEmails': [m['email'] for m in store_mgrs],
         'auditComplete': audit_status_map.get(sid, '') == 'completed',
         'attendanceConfirmed': sid in att_confirmed_stores,
     }
@@ -1196,31 +1216,42 @@ def _build_tracker_result(data: dict) -> list[dict]:
     result = []
     for hid, head_stores in data['head_store_map'].items():
         store_details = []
-        total_mgrs, sub_mgrs, audit_done, att_done = 0, 0, 0, 0
+        total_mgrs, sub_stores, audit_done, att_done = 0, 0, 0, 0
         all_pending: list[str] = []
 
+        # Deduplicate stores (a store may appear under multiple head types)
+        seen_stores = set()
+        unique_stores = []
         for store in head_stores:
+            if store['storeId'] not in seen_stores:
+                seen_stores.add(store['storeId'])
+                unique_stores.append(store)
+
+        for store in unique_stores:
             mgrs = data['store_manager_map'].get(store['storeId'], [])
             sd = _build_store_detail(store, mgrs, data['expected_tasks'],
                                      data['store_user_tasks'], data['audit_status_map'], data['att_confirmed_stores'])
             store_details.append(sd)
             total_mgrs += sd['managers']
-            sub_mgrs += sd['submittedCount']
+            if sd['hasSubmissions']:
+                sub_stores += 1
+            else:
+                all_pending.extend(sd['managerEmails'])
             if sd['auditComplete']:
                 audit_done += 1
             if sd['attendanceConfirmed']:
                 att_done += 1
-            all_pending.extend(sd['pendingNames'])
 
         result.append({
             'retailHeadId': hid, 'retailHeadEmail': data['head_email_map'].get(hid, hid),
-            'totalStores': len(head_stores), 'totalManagers': total_mgrs,
-            'submittedManagers': sub_mgrs, 'pendingManagers': total_mgrs - sub_mgrs,
+            'headType': data.get('head_type_map', {}).get(hid, 'Retail Head'),
+            'totalStores': len(unique_stores), 'totalManagers': total_mgrs,
+            'submittedStores': sub_stores, 'pendingStores': len(unique_stores) - sub_stores,
             'pendingNames': all_pending, 'auditDone': audit_done, 'attendanceDone': att_done,
             'stores': store_details,
         })
 
-    result.sort(key=lambda x: x['pendingManagers'], reverse=True)
+    result.sort(key=lambda x: x['pendingStores'], reverse=True)
     return result
 
 
