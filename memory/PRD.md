@@ -62,6 +62,11 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Lead Excel Export (April 2026)
+- `GET /api/leads/export-excel` — Exports all leads as Excel with 15 columns (role-scoped, supports status/priority/store filters). Color-coded status & priority cells.
+- `GET /api/leads/export-report-excel` — Exports lead report as 3-sheet Excel (Summary, By Store, By Promoter) with contacted%/won% metrics. Supports head/store/promoter/date filters.
+- Export buttons added to: CRM Dashboard (Admin), Lead Reports (Admin/CRM), Head Leads, Power User Leads
+
 ### Promoter Visibility Bug Fix (April 2026)
 - **Root Cause:** Production data stored promoter status as `'active'` (lowercase) but all queries used `'Active'` (uppercase) — case mismatch returned 0 results
 - **Fix:** Added `ACTIVE_STATUS` constant using case-insensitive regex. Applied to 7 read queries across `promoter.py`: manager store-promoters, head promoters-for-verification, head promoters list, promoter dashboard, promoter detail list

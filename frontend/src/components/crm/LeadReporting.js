@@ -4,8 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users, Phone } from 'lucide-react';
+import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users, Phone, Download } from 'lucide-react';
 import { devLog } from '@/utils/logger';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -53,12 +54,54 @@ const LeadReporting = () => {
   };
   const hasFilters = selectedHead !== 'all' || selectedStore !== 'all' || selectedPromoter !== 'all' || dateFrom || dateTo;
 
+  const handleExportReport = async () => {
+    try {
+      toast.info('Generating report...');
+      const params = new URLSearchParams();
+      if (selectedHead !== 'all') params.append('retail_head_id', selectedHead);
+      if (selectedStore !== 'all') params.append('store_id', selectedStore);
+      if (selectedPromoter !== 'all') params.append('promoter_id', selectedPromoter);
+      if (dateFrom) params.append('date_from', dateFrom);
+      if (dateTo) params.append('date_to', dateTo);
+      const res = await axios.get(`${API}/leads/export-report-excel?${params}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a'); link.href = url;
+      link.setAttribute('download', `Lead_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link); link.click(); link.remove();
+      toast.success('Report downloaded');
+    } catch { toast.error('Export failed'); }
+  };
+
+  const handleExportLeads = async () => {
+    try {
+      toast.info('Generating leads export...');
+      const params = new URLSearchParams();
+      if (selectedStore !== 'all') params.append('store_id', selectedStore);
+      const res = await axios.get(`${API}/leads/export-excel?${params}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a'); link.href = url;
+      link.setAttribute('download', `Leads_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link); link.click(); link.remove();
+      toast.success('Export downloaded');
+    } catch { toast.error('Export failed'); }
+  };
+
   if (loading && !data) return <div className="text-center py-12 text-muted-foreground">Loading reports...</div>;
   if (!data) return <div className="text-center py-12 text-red-500">Failed to load reports</div>;
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-bold">Lead Reports</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold">Lead Reports</h2>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={handleExportLeads} data-testid="report-export-leads-btn">
+            <Download className="w-4 h-4 mr-1.5" />Export Leads
+          </Button>
+          <Button size="sm" variant="outline" onClick={handleExportReport} data-testid="report-export-report-btn">
+            <Download className="w-4 h-4 mr-1.5" />Export Report
+          </Button>
+        </div>
+      </div>
 
       {/* Filters */}
       <Card className="border-dashed" data-testid="report-filters">

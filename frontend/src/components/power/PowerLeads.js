@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { Flame, Clock, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Building2 } from 'lucide-react';
+import { Flame, Clock, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Building2, Download } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
 import { devLog } from '@/utils/logger';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -67,6 +68,18 @@ const PowerLeads = () => {
     } catch (err) { devLog('Failed to load store leads:', err.message); }
   }, [expandedStore]);
 
+  const handleExportLeads = async () => {
+    try {
+      toast.info('Generating Excel...');
+      const res = await axios.get(`${API}/leads/export-excel`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a'); link.href = url;
+      link.setAttribute('download', `Leads_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link); link.click(); link.remove();
+      toast.success('Export downloaded');
+    } catch { toast.error('Export failed'); }
+  };
+
   if (loading && !data) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;
   if (!data) return <div className="text-center py-8 text-red-500">Failed to load</div>;
 
@@ -74,6 +87,13 @@ const PowerLeads = () => {
 
   return (
     <div className="space-y-4">
+      {/* Header with Export */}
+      <div className="flex items-center justify-end">
+        <Button variant="outline" size="sm" onClick={handleExportLeads} data-testid="power-export-leads-btn">
+          <Download className="w-3.5 h-3.5 mr-1.5" />Export Leads
+        </Button>
+      </div>
+
       {/* Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <Card className="bg-blue-50 border-none" data-testid="power-leads-total">

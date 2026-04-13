@@ -5,10 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Mic } from 'lucide-react';
+import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Mic, Download } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import { devLog } from '@/utils/logger';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -69,6 +70,18 @@ const HeadLeads = () => {
     }
   }, [expandedStore]);
 
+  const handleExportLeads = async () => {
+    try {
+      toast.info('Generating Excel...');
+      const res = await axios.get(`${API}/leads/export-excel`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a'); link.href = url;
+      link.setAttribute('download', `Leads_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link); link.click(); link.remove();
+      toast.success('Export downloaded');
+    } catch { toast.error('Export failed'); }
+  };
+
   if (loading && !data) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;
   if (!data) return <div className="text-center py-8 text-red-500">Failed to load</div>;
 
@@ -77,7 +90,7 @@ const HeadLeads = () => {
   return (
     <div className="space-y-4">
       {/* Tab Toggle */}
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <Button variant={activeTab === 'leads' ? 'default' : 'outline'} size="sm" onClick={() => setActiveTab('leads')}
           data-testid="head-tab-leads">
           <Target className="w-3.5 h-3.5 mr-1.5" />Leads
@@ -85,6 +98,9 @@ const HeadLeads = () => {
         <Button variant={activeTab === 'voice-notes' ? 'default' : 'outline'} size="sm" onClick={() => setActiveTab('voice-notes')}
           data-testid="head-tab-voice-notes">
           <Mic className="w-3.5 h-3.5 mr-1.5" />Voice Notes
+        </Button>
+        <Button variant="outline" size="sm" onClick={handleExportLeads} className="ml-auto" data-testid="head-export-leads-btn">
+          <Download className="w-3.5 h-3.5 mr-1.5" />Export
         </Button>
       </div>
 

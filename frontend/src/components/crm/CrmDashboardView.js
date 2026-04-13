@@ -4,8 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter, RotateCcw } from 'lucide-react';
+import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter, RotateCcw, Download } from 'lucide-react';
 import { devLog } from '@/utils/logger';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -45,6 +46,20 @@ const CrmDashboardView = () => {
 
   const clearFilters = () => { setSelectedHead('all'); setDateFrom(''); setDateTo(''); };
 
+  const handleExportLeads = async () => {
+    try {
+      toast.info('Generating Excel...');
+      const params = new URLSearchParams();
+      if (selectedHead !== 'all') params.append('store_id', selectedHead);
+      const res = await axios.get(`${API}/leads/export-excel?${params}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a'); link.href = url;
+      link.setAttribute('download', `Leads_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+      document.body.appendChild(link); link.click(); link.remove();
+      toast.success('Export downloaded');
+    } catch { toast.error('Export failed'); }
+  };
+
   if (loading) return <div className="text-center py-12 text-muted-foreground">Loading dashboard...</div>;
   if (!data) return <div className="text-center py-12 text-red-500">Failed to load dashboard</div>;
 
@@ -52,9 +67,14 @@ const CrmDashboardView = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold mb-1">CRM Control Center</h2>
-        <p className="text-sm text-muted-foreground">Real-time lead overview {data ? `• ${data.totalLeads} total leads` : ''}</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold mb-1">CRM Control Center</h2>
+          <p className="text-sm text-muted-foreground">Real-time lead overview {data ? `• ${data.totalLeads} total leads` : ''}</p>
+        </div>
+        <Button size="sm" variant="outline" onClick={handleExportLeads} data-testid="crm-export-leads-btn">
+          <Download className="w-4 h-4 mr-1.5" />Export Leads
+        </Button>
       </div>
 
       {/* Filters */}

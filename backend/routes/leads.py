@@ -1,10 +1,12 @@
 """Lead Management & CRM Routes — full lifecycle CRUD with AI scoring."""
 from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from pydantic import BaseModel, field_validator
 import uuid
 import logging
+import io
 
 from core.security import User, get_current_user
 from core.database import db
@@ -1370,6 +1372,224 @@ async def lead_report_summary(
         'promoterReport': sorted(promoter_report, key=lambda x: x['closedWon'], reverse=True),
     }
 
+
+
+async def _build_role_query(current_user: User) -> dict:
+    """Build the role-based query filter for leads."""
+    query: dict = {}
+    if current_user.role in CRM_ROLES:
+        pass
+    elif current_user.role == 'power_user':
+        from routes.power import get_visible_store_ids
+        visible = await get_visible_store_ids(current_user)
+        query['assignedStoreId'] = {'$in': visible} if visible else '__none__'
+    elif current_user.role in HEAD_ROLES:
+        assigned = current_user.assignedStores or []
+        query['assignedStoreId'] = {'$in': assigned} if assigned else '__none__'
+    elif current_user.role in MANAGER_ROLES:
+        query['assignedManagerId'] = current_user.id
+    elif current_user.role in PROMOTER_ROLES:
+        query['assignedPromoterId'] = await _resolve_promoter_id(current_user)
+    return query
+
+
+@router.get('/export-excel')
+async def export_leads_excel(
+    status: str = None, priority: str = None, store_id: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Export all leads to Excel (role-scoped)."""
+    require_lead_access(current_user)
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    query = await _build_role_query(current_user)
+    if status and status != 'all':
+        query['status'] = status
+    if priority and priority != 'all':
+        query['priority'] = priority
+    if store_id and store_id != 'all':
+        query['assignedStoreId'] = store_id
+
+    leads = await db.leads.find(query, {'_id': 0, 'timeline': 0}).sort('lastUpdateAt', -1).to_list(5000)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Leads'
+
+    headers = ['Customer Name', 'Mobile', 'Product Interested', 'Status', 'Priority',
+               'Store', 'Assigned Manager', 'Assigned Promoter', 'Source',
+               'Next Follow-Up', 'AI Score', 'Contacted', 'Notes', 'Created', 'Last Update']
+    header_fill = PatternFill(start_color='1E3A5F', end_color='1E3A5F', fill_type='solid')
+    header_font = Font(color='FFFFFF', bold=True, size=11)
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+
+    status_colors = {
+        'Closed Won': ('ECFDF5', '10B981'), 'Closed Lost': ('FEF2F2', 'EF4444'),
+        'New': ('EFF6FF', '3B82F6'), 'Contacted': ('F5F3FF', '8B5CF6'),
+    }
+    priority_colors = {'Hot': ('FEF2F2', 'EF4444'), 'Warm': ('FFFBEB', 'F59E0B'), 'Cold': ('EFF6FF', '3B82F6')}
+
+    for idx, lead in enumerate(leads, 2):
+        ws.cell(row=idx, column=1, value=lead.get('customerName', ''))
+        ws.cell(row=idx, column=2, value=lead.get('mobileNumber', ''))
+        ws.cell(row=idx, column=3, value=lead.get('productInterested', ''))
+        ws.cell(row=idx, column=4, value=lead.get('status', ''))
+        ws.cell(row=idx, column=5, value=lead.get('priority', ''))
+        ws.cell(row=idx, column=6, value=lead.get('assignedStoreName', lead.get('assignedStoreId', '')))
+        ws.cell(row=idx, column=7, value=lead.get('assignedManagerName', ''))
+        ws.cell(row=idx, column=8, value=lead.get('assignedPromoterName', ''))
+        ws.cell(row=idx, column=9, value=lead.get('source', ''))
+        ws.cell(row=idx, column=10, value=lead.get('nextFollowUpDate', ''))
+        ai = lead.get('aiScore', {})
+        ws.cell(row=idx, column=11, value=ai.get('priorityScore', ''))
+        ws.cell(row=idx, column=12, value='Yes' if lead.get('status') != 'New' else 'No')
+        ws.cell(row=idx, column=13, value=lead.get('notes', ''))
+        ws.cell(row=idx, column=14, value=lead.get('createdAt', ''))
+        ws.cell(row=idx, column=15, value=lead.get('lastUpdateAt', ''))
+
+        st = lead.get('status', '')
+        if st in status_colors:
+            bg, fg = status_colors[st]
+            ws.cell(row=idx, column=4).fill = PatternFill(start_color=bg, end_color=bg, fill_type='solid')
+            ws.cell(row=idx, column=4).font = Font(color=fg, bold=True)
+        pr = lead.get('priority', '')
+        if pr in priority_colors:
+            bg, fg = priority_colors[pr]
+            ws.cell(row=idx, column=5).fill = PatternFill(start_color=bg, end_color=bg, fill_type='solid')
+            ws.cell(row=idx, column=5).font = Font(color=fg, bold=True)
+
+    widths = [20, 14, 22, 14, 10, 20, 20, 20, 12, 14, 10, 10, 30, 20, 20]
+    for i, w in enumerate(widths):
+        ws.column_dimensions[chr(65 + i)].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f'Leads_Export_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")}.xlsx'
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': f'attachment; filename={fname}'})
+
+
+@router.get('/export-report-excel')
+async def export_lead_report_excel(
+    retail_head_id: str = None, store_id: str = None, promoter_id: str = None,
+    date_from: str = None, date_to: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Export lead report (summary + store + promoter tables) as Excel."""
+    if current_user.role not in CRM_ROLES + HEAD_ROLES + ['power_user']:
+        raise HTTPException(status_code=403, detail='Report access required')
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    base_q = await _build_role_query(current_user)
+    if retail_head_id and retail_head_id != 'all':
+        head_stores = await db.stores.find({'retailHeadId': retail_head_id}, {'_id': 0, 'storeId': 1}).to_list(200)
+        base_q['assignedStoreId'] = {'$in': [s['storeId'] for s in head_stores]}
+    if store_id and store_id != 'all':
+        base_q['assignedStoreId'] = store_id
+    if promoter_id and promoter_id != 'all':
+        base_q['assignedPromoterId'] = promoter_id
+    if date_from:
+        base_q.setdefault('createdAt', {})['$gte'] = date_from
+    if date_to:
+        base_q.setdefault('createdAt', {})['$lte'] = date_to + 'T23:59:59'
+
+    total = await db.leads.count_documents(base_q)
+    won = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
+    lost = await db.leads.count_documents({**base_q, 'status': 'Closed Lost'})
+    contacted = await db.leads.count_documents({**base_q, 'status': {'$ne': 'New'}})
+
+    # Store aggregation
+    store_agg = await db.leads.aggregate([
+        {'$match': base_q},
+        {'$group': {'_id': '$assignedStoreId', 'total': {'$sum': 1},
+                    'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+                    'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}}}}
+    ]).to_list(500)
+    stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(500)
+    sn = {s['storeId']: s.get('name', s['storeId']) for s in stores}
+
+    # Promoter aggregation
+    promo_agg = await db.leads.aggregate([
+        {'$match': {**base_q, 'assignedPromoterId': {'$ne': None}}},
+        {'$group': {'_id': '$assignedPromoterId', 'name': {'$first': '$assignedPromoterName'},
+                    'storeId': {'$first': '$assignedStoreId'}, 'total': {'$sum': 1},
+                    'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+                    'lost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+                    'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}}}}
+    ]).to_list(500)
+
+    wb = Workbook()
+    hdr_fill = PatternFill(start_color='1E3A5F', end_color='1E3A5F', fill_type='solid')
+    hdr_font = Font(color='FFFFFF', bold=True)
+
+    # --- Summary Sheet ---
+    ws1 = wb.active
+    ws1.title = 'Summary'
+    for c, h in enumerate(['Metric', 'Value'], 1):
+        cell = ws1.cell(row=1, column=c, value=h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+    rows = [('Total Leads', total), ('Contacted', contacted),
+            ('Contacted %', f'{round(contacted / total * 100, 1) if total else 0}%'),
+            ('Closed Won', won), ('Closed Lost', lost), ('Active', total - won - lost),
+            ('Won %', f'{round(won / total * 100, 1) if total else 0}%')]
+    for i, (m, v) in enumerate(rows, 2):
+        ws1.cell(row=i, column=1, value=m)
+        ws1.cell(row=i, column=2, value=v)
+    ws1.column_dimensions['A'].width = 20
+    ws1.column_dimensions['B'].width = 15
+
+    # --- Store Sheet ---
+    ws2 = wb.create_sheet('By Store')
+    store_hdrs = ['Store', 'Total', 'Contacted', 'Contacted %', 'Won', 'Won %']
+    for c, h in enumerate(store_hdrs, 1):
+        cell = ws2.cell(row=1, column=c, value=h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+    for i, sa in enumerate(sorted(store_agg, key=lambda x: x['won'], reverse=True), 2):
+        sid = sa['_id']
+        t, w, ct = sa['total'], sa['won'], sa.get('contacted', 0)
+        ws2.cell(row=i, column=1, value=sn.get(sid, sid))
+        ws2.cell(row=i, column=2, value=t)
+        ws2.cell(row=i, column=3, value=ct)
+        ws2.cell(row=i, column=4, value=f'{round(ct / t * 100, 1) if t else 0}%')
+        ws2.cell(row=i, column=5, value=w)
+        ws2.cell(row=i, column=6, value=f'{round(w / t * 100, 1) if t else 0}%')
+    for c, w in zip('ABCDEF', [25, 10, 12, 12, 10, 10]):
+        ws2.column_dimensions[c].width = w
+
+    # --- Promoter Sheet ---
+    ws3 = wb.create_sheet('By Promoter')
+    promo_hdrs = ['Promoter', 'Store', 'Total', 'Contacted', 'Contacted %', 'Won', 'Lost', 'Won %']
+    for c, h in enumerate(promo_hdrs, 1):
+        cell = ws3.cell(row=1, column=c, value=h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+    for i, pa in enumerate(sorted(promo_agg, key=lambda x: x['won'], reverse=True), 2):
+        t, w, ct = pa['total'], pa['won'], pa.get('contacted', 0)
+        ws3.cell(row=i, column=1, value=pa.get('name') or 'Unknown')
+        ws3.cell(row=i, column=2, value=sn.get(pa.get('storeId', ''), pa.get('storeId', '')))
+        ws3.cell(row=i, column=3, value=t)
+        ws3.cell(row=i, column=4, value=ct)
+        ws3.cell(row=i, column=5, value=f'{round(ct / t * 100, 1) if t else 0}%')
+        ws3.cell(row=i, column=6, value=w)
+        ws3.cell(row=i, column=7, value=pa.get('lost', 0))
+        ws3.cell(row=i, column=8, value=f'{round(w / t * 100, 1) if t else 0}%')
+    for c, w in zip('ABCDEFGH', [20, 20, 10, 12, 12, 10, 10, 10]):
+        ws3.column_dimensions[c].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f'Lead_Report_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")}.xlsx'
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': f'attachment; filename={fname}'})
 
 
 @router.get('/filter-options')
