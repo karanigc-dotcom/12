@@ -14,6 +14,8 @@ import { devLog } from '@/utils/logger';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const HEAD_LABELS = { head: 'Retail Head', head_mobile: 'RH Mobile', head_marketing: 'Marketing Head', head_accounts: 'Accounts Head' };
 
+const ratingColor = (r) => r >= 7 ? 'text-green-600' : r >= 4 ? 'text-yellow-600' : 'text-red-600';
+
 const VisitReports = ({ apiPrefix = '/api/admin' }) => {
   const base = `${BACKEND_URL}${apiPrefix}`;
   const [report, setReport] = useState(null);
@@ -156,7 +158,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
                     <tr key={s.storeId} className="border-b hover:bg-muted/30">
                       <td className="py-2 px-3 font-medium">{s.storeName}</td>
                       <td className="text-center py-2 px-3 font-bold">{s.totalVisits}</td>
-                      <td className="text-center py-2 px-3"><span className={`font-bold ${s.avgRating >= 7 ? 'text-green-600' : s.avgRating >= 4 ? 'text-yellow-600' : 'text-red-600'}`}>{s.avgRating}/10</span></td>
+                      <td className="text-center py-2 px-3"><span className={`font-bold ${ratingColor(s.avgRating)}`}>{s.avgRating}/10</span></td>
                       <td className="text-center py-2 px-3">{s.avgTimeMinutes} min</td>
                       <td className="text-center py-2 px-3">{Math.round(s.totalTimeMinutes)} min</td>
                       <td className="py-2 px-3 text-xs">{s.lastVisited}</td>
@@ -219,7 +221,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
                       <td className="py-2 px-3">{v.date}</td>
                       <td className="py-2 px-3 text-xs">{v.retailHeadEmail}<br/><span className="text-muted-foreground">{HEAD_LABELS[v.retailHeadRole] || ''}</span></td>
                       <td className="py-2 px-3 font-medium">{v.storeName}</td>
-                      <td className="text-center py-2 px-3"><span className={`font-bold ${v.averageRating >= 7 ? 'text-green-600' : v.averageRating >= 4 ? 'text-yellow-600' : 'text-red-600'}`}>{v.averageRating || '-'}/10</span></td>
+                      <td className="text-center py-2 px-3"><span className={`font-bold ${ratingColor(v.averageRating)}`}>{v.averageRating || '-'}/10</span></td>
                       <td className="text-center py-2 px-3">{v.timeSpentMinutes ? `${Math.round(v.timeSpentMinutes)} min` : '-'}</td>
                       <td className="text-center py-2 px-3"><Button size="sm" variant="outline"><Eye className="w-3 h-3 mr-1" />View</Button></td>
                     </tr>
@@ -259,7 +261,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
                       <div className="flex-1"><span className="font-medium">{r.checklistTitle}</span>
                         {r.comment && <p className="text-xs text-muted-foreground mt-1">{r.comment}</p>}
                         {r.photo && <img src={r.photo} alt="" className="h-16 mt-2 rounded border object-contain" />}</div>
-                      <span className={`text-xl font-bold ${r.rating >= 7 ? 'text-green-600' : r.rating >= 4 ? 'text-yellow-600' : 'text-red-600'}`}>{r.rating}/10</span>
+                      <span className={`text-xl font-bold ${ratingColor(r.rating)}`}>{r.rating}/10</span>
                     </div>
                   </CardContent></Card>
                 ))}

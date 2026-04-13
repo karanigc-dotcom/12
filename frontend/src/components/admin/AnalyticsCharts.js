@@ -3,6 +3,7 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, L
 
 const TOOLTIP_STYLE = { backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' };
 
+const BAR_RADIUS = [2, 2, 0, 0];
 const formatShortDate = (value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const formatDayOnly = (value) => new Date(value).toLocaleDateString('en-US', { day: 'numeric' });
 const formatFullDate = (value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -56,8 +57,8 @@ const AnalyticsCharts = ({ chartData, monthlyChartData }) => (
               labelFormatter={formatFullDate}
             />
             <Legend />
-            <Bar dataKey="completed" fill="#10B981" name="Completed" radius={[2, 2, 0, 0]} />
-            <Bar dataKey="pending" fill="#F59E0B" name="Pending" radius={[2, 2, 0, 0]} />
+            <Bar dataKey="completed" fill="#10B981" name="Completed" radius={BAR_RADIUS} />
+            <Bar dataKey="pending" fill="#F59E0B" name="Pending" radius={BAR_RADIUS} />
           </BarChart>
         </ResponsiveContainer>
       </CardContent>

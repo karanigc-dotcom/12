@@ -105,6 +105,7 @@ const AdminVoiceNotes = () => {
   const [filterOptions, setFilterOptions] = useState(null);
   useEffect(() => {
     axios.get(`${API}/leads/filter-options`).then(res => setFilterOptions(res.data)).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <VoiceNotesDashboard filterOptions={filterOptions} />;
 };

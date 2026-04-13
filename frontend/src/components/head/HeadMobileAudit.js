@@ -9,6 +9,10 @@ import { Input } from '@/components/ui/input';
 import { format } from 'date-fns';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 
+const formatConfidence = (c) => c <= 1 ? Math.round(c * 100) : Math.round(c || 0);
+const VERIFICATION_BG = { failed: 'bg-red-100', review_needed: 'bg-yellow-100' };
+const CONFIDENCE_COLOR = (c) => c >= 70 ? 'text-green-700' : c >= 40 ? 'text-yellow-700' : 'text-red-700';
+
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
@@ -258,19 +262,19 @@ const HeadMobileAudit = () => {
                                 {isVerified && (
                                   <span className="flex items-center gap-1 text-xs text-green-700">
                                     <CheckCircle className="w-3 h-3" />
-                                    Verified ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
+                                    Verified ({formatConfidence(verification?.confidence)}%)
                                   </span>
                                 )}
                                 {isFailed && (
                                   <span className="flex items-center gap-1 text-xs text-red-700 font-semibold">
                                     <XCircle className="w-3 h-3" />
-                                    Serial NOT Found ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
+                                    Serial NOT Found ({formatConfidence(verification?.confidence)}%)
                                   </span>
                                 )}
                                 {isReview && (
                                   <span className="flex items-center gap-1 text-xs text-yellow-700 font-semibold">
                                     <AlertTriangle className="w-3 h-3" />
-                                    Needs Review ({verification?.confidence <= 1 ? Math.round(verification?.confidence * 100) : Math.round(verification?.confidence || 0)}%)
+                                    Needs Review ({formatConfidence(verification?.confidence)}%)
                                   </span>
                                 )}
                                 {(verification?.found_serials?.length > 0 || verification?.extracted_serial) && (
@@ -331,11 +335,7 @@ const HeadMobileAudit = () => {
           {selectedAudit && (
             <div className="space-y-4">
               {/* Mobile Info */}
-              <div className={`p-4 rounded-lg ${
-                selectedAudit.submission?.verification?.status === 'failed' ? 'bg-red-100' :
-                selectedAudit.submission?.verification?.status === 'review_needed' ? 'bg-yellow-100' :
-                'bg-green-100'
-              }`}>
+              <div className={`p-4 rounded-lg ${VERIFICATION_BG[selectedAudit.submission?.verification?.status] || 'bg-green-100'}`}>
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-muted-foreground">Store:</span>
@@ -351,11 +351,7 @@ const HeadMobileAudit = () => {
                   </div>
                   <div>
                     <span className="text-muted-foreground">AI Confidence:</span>
-                    <span className={`ml-2 font-bold ${
-                      selectedAudit.submission?.verification?.confidence >= 70 ? 'text-green-700' :
-                      selectedAudit.submission?.verification?.confidence >= 40 ? 'text-yellow-700' :
-                      'text-red-700'
-                    }`}>
+                    <span className={`ml-2 font-bold ${CONFIDENCE_COLOR(selectedAudit.submission?.verification?.confidence || 0)}`}>
                       {selectedAudit.submission?.verification?.confidence || 0}%
                     </span>
                   </div>

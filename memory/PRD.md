@@ -62,6 +62,12 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Code Quality Fixes Round 5 (April 2026)
+- Fixed remaining hook dependency warnings: AdminVoiceNotes, PowerVoiceNotes, PromoterDashboard fetchToday, PowerUserDashboard fetchStats
+- Refactored `daily_tracker()` 127L→10L route + 5 extracted helpers (`_fetch_tracker_data`, `_group_by`, `_build_submission_index`, `_build_store_detail`, `_build_tracker_result`). Power user reuses same helpers.
+- Extracted nested ternaries to lookup maps: LeadDetailDrawer (PRIORITY_BADGE/TEMP_COLOR), HeadMobileAudit (VERIFICATION_BG/CONFIDENCE_COLOR/formatConfidence), VisitReports (ratingColor), ManagerLeads (PRIORITY_TEXT/EMPTY_MESSAGES)
+- Extracted inline arrays: AnalyticsCharts BAR_RADIUS constant
+
 ### Daily Task Tracker (April 2026)
 - New dedicated sidebar page for Admin (`/admin/daily-tracker`) and Power User (`/power/daily-tracker`)
 - Retail head-wise tabular summary: stores, submissions (done/total), mobile audit status, attendance confirmation

@@ -19,6 +19,8 @@ const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 
 const PRIORITY_COLORS = {
   'Hot': 'bg-red-500 text-white', 'Warm': 'bg-yellow-500 text-white', 'Cold': 'bg-blue-400 text-white',
 };
+const PRIORITY_TEXT = { 'Hot': 'text-red-600', 'Warm': 'text-orange-500', 'Cold': 'text-blue-600' };
+const EMPTY_MESSAGES = { action: 'No actions needed today', contacted: 'No contacted leads yet', all: 'No leads assigned' };
 const STATUS_COLORS = {
   'New': 'bg-blue-100 text-blue-800', 'Contacted': 'bg-indigo-100 text-indigo-800',
   'Interested': 'bg-green-100 text-green-800', 'Follow-up Required': 'bg-yellow-100 text-yellow-800',
@@ -60,7 +62,7 @@ const ManagerLeads = () => {
 
   const actionList = dashboard?.actionList || [];
   const contactedList = dashboard?.contactedList || [];
-  const displayLeads = view === 'action' ? actionList : view === 'contacted' ? contactedList : leads;
+  const displayLeads = { action: actionList, contacted: contactedList, all: leads }[view] || leads;
 
   return (
     <div className="space-y-4">
@@ -107,7 +109,7 @@ const ManagerLeads = () => {
       <div className="space-y-2">
         {displayLeads.length === 0 ? (
           <Card><CardContent className="py-8 text-center text-muted-foreground">
-            {view === 'action' ? 'No actions needed today' : view === 'contacted' ? 'No contacted leads yet' : 'No leads assigned'}
+            {EMPTY_MESSAGES[view] || 'No leads'}
           </CardContent></Card>
         ) : (
           displayLeads.map((lead) => (
@@ -260,7 +262,7 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
             <span className="text-muted-foreground">Status</span>
             <span className="font-medium">{detail.status || '—'}</span>
             <span className="text-muted-foreground">Priority</span>
-            <span className={`font-medium ${detail.priority === 'Hot' ? 'text-red-600' : detail.priority === 'Warm' ? 'text-orange-500' : 'text-blue-600'}`}>
+            <span className={`font-medium ${PRIORITY_TEXT[detail.priority] || 'text-gray-600'}`}>
               {detail.priority || '—'}
             </span>
             <span className="text-muted-foreground">Source</span>

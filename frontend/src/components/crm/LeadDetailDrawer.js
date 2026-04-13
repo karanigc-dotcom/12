@@ -14,6 +14,9 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
 
+const PRIORITY_BADGE = { 'Hot': 'bg-red-500 text-white', 'Warm': 'bg-yellow-500 text-white', 'Cold': 'bg-blue-400 text-white' };
+const TEMP_COLOR = { 'Hot': 'text-red-600', 'Warm': 'text-yellow-600', 'Cold': 'text-blue-500' };
+
 const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
   const [updateStatus, setUpdateStatus] = useState('');
   const [updateNotes, setUpdateNotes] = useState('');
@@ -72,7 +75,7 @@ const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
                 <Phone className="w-4 h-4 mr-1" />Call {lead.mobileNumber}
               </Button>
             </a>
-            <Badge className={lead.priority === 'Hot' ? 'bg-red-500 text-white' : lead.priority === 'Warm' ? 'bg-yellow-500 text-white' : 'bg-blue-400 text-white'}>
+            <Badge className={PRIORITY_BADGE[lead.priority] || 'bg-gray-400 text-white'}>
               {lead.priority}
             </Badge>
             <Badge variant="outline">{lead.status}</Badge>
@@ -92,7 +95,7 @@ const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
             </div>
             <div className="grid grid-cols-3 gap-2 text-center mb-2">
               <div>
-                <div className={`text-lg font-bold ${ai.temperature === 'Hot' ? 'text-red-600' : ai.temperature === 'Warm' ? 'text-yellow-600' : 'text-blue-500'}`}>
+                <div className={`text-lg font-bold ${TEMP_COLOR[ai.temperature] || 'text-gray-500'}`}>
                   {ai.temperature || '—'}
                 </div>
                 <div className="text-[10px] text-muted-foreground">Temperature</div>
