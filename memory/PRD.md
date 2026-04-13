@@ -75,6 +75,7 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Refactored `_parse_header_columns` in admin_bulk.py — flattened nested conditionals with pattern dict
 - Refactored `sap_push_inventory` in admin.py — extracted `_parse_sap_item` helper
 - Added Python type hints to 15+ functions: admin.py helpers, admin_bulk.py helpers, leads.py helpers
+- Component splitting: DetailedAnalytics 484→225L, FailedAuditResolutions 449→158L, QuickReview 412→189L (extracted AuditStatsPanel, StoreSummaryTable, AuditReviewDialog, RatingPickerOverlay, ReviewActionBar)
 
 ### Contacted Leads Feature (April 2026)
 - **Manager/Promoter Tabs:** Added "Contacted" tab showing leads moved past "New" status (not closed). Today Actions now only shows New hot leads + any non-closed leads with follow-up due today
