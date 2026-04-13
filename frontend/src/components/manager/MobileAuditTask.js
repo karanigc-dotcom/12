@@ -196,6 +196,36 @@ const MobileAuditTask = () => {
   const submittedCount = task.submittedImages?.length || 0;
   const isComplete = task.status === 'completed';
 
+  // Filter out fully verified (green) mobiles — only show items needing action
+  const allVerified = task.assignedMobiles.every((mobile) => {
+    const sub = getSubmission(mobile.id);
+    return sub?.verification?.status === 'verified';
+  });
+
+  // If all mobiles are verified, show a compact completion card
+  if (isComplete && allVerified) {
+    return (
+      <Card className="border-green-200 bg-green-50/50" data-testid="mobile-audit-complete-card">
+        <CardContent className="py-4">
+          <div className="flex items-center gap-3">
+            <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
+            <div>
+              <p className="font-medium text-green-800">Daily Mobile Audit Complete</p>
+              <p className="text-xs text-green-600">{submittedCount} mobiles verified successfully</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Show only mobiles that still need action (not yet submitted, or submitted but not verified)
+  const pendingMobiles = task.assignedMobiles.filter((mobile) => {
+    const sub = getSubmission(mobile.id);
+    return !sub || sub.verification?.status !== 'verified';
+  });
+  const verifiedCount = task.assignedMobiles.length - pendingMobiles.length;
+
   return (
     <>
       <Card data-testid="mobile-audit-card" className={isComplete ? 'border-green-200 bg-green-50' : ''}>
@@ -205,16 +235,10 @@ const MobileAuditTask = () => {
               <Smartphone className="w-5 h-5 text-primary" />
               <CardTitle className="text-lg">Daily Mobile Audit</CardTitle>
             </div>
-            {isComplete ? (
-              <span className="flex items-center gap-1 text-sm text-green-600">
-                <CheckCircle className="w-4 h-4" />
-                Completed
-              </span>
-            ) : (
-              <span className="text-sm text-muted-foreground">
-                {submittedCount}/3 submitted
-              </span>
-            )}
+            <span className="text-sm text-muted-foreground">
+              {submittedCount}/{task.assignedMobiles.length} submitted
+              {verifiedCount > 0 && <span className="text-green-600 ml-1">({verifiedCount} verified)</span>}
+            </span>
           </div>
           <CardDescription>
             Take a photo of each mobile showing its serial number
@@ -222,7 +246,7 @@ const MobileAuditTask = () => {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {task.assignedMobiles.map((mobile, idx) => {
+            {pendingMobiles.map((mobile, idx) => {
               const submitted = isSubmitted(mobile.id);
               const submission = getSubmission(mobile.id);
               const verificationStatus = submission?.verification?.status;

@@ -62,6 +62,11 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Manager Mobile Audit Declutter (April 2026)
+- Verified audit items (green/AI-verified/manually approved) are hidden from the manager's mobile audit card
+- When ALL mobiles are verified, shows a compact "Daily Mobile Audit Complete" card instead of the full list
+- When partially verified, only shows items still needing action, with a verified count badge in the header
+
 ### Code Quality Fixes Round 4 (April 2026)
 - Fixed empty catch blocks in HeadLeads, LeadReporting, CrmDashboardView (added error logging)
 - Added eslint-disable for stable-ref hook deps in HeadDashboard, PromoterInchargeDashboard
