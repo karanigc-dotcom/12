@@ -74,7 +74,25 @@ const PowerLeads = () => {
   return (
     <div className="space-y-4">
       {/* Summary Cards */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <Card className="bg-blue-50 border-none" data-testid="power-leads-total">
+          <CardContent className="p-3 flex items-center gap-2">
+            <Target className="w-4 h-4 text-blue-600" />
+            <div>
+              <div className="text-xl font-bold text-blue-600">{summary.totalLeads || 0}</div>
+              <div className="text-[9px] uppercase text-muted-foreground">Total</div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="bg-indigo-50 border-none" data-testid="power-leads-contacted">
+          <CardContent className="p-3 flex items-center gap-2">
+            <Phone className="w-4 h-4 text-indigo-600" />
+            <div>
+              <div className="text-xl font-bold text-indigo-600">{summary.contacted || 0}</div>
+              <div className="text-[9px] uppercase text-muted-foreground">Contacted ({summary.contactedRate || 0}%)</div>
+            </div>
+          </CardContent>
+        </Card>
         <Card className="bg-red-50 border-none" data-testid="power-leads-hot">
           <CardContent className="p-3 flex items-center gap-2">
             <Flame className="w-4 h-4 text-red-600" />
@@ -93,12 +111,12 @@ const PowerLeads = () => {
             </div>
           </CardContent>
         </Card>
-        <Card className="bg-blue-50 border-none" data-testid="power-leads-stores">
+        <Card className="bg-green-50 border-none" data-testid="power-leads-won">
           <CardContent className="p-3 flex items-center gap-2">
-            <Store className="w-4 h-4 text-blue-600" />
+            <Target className="w-4 h-4 text-green-600" />
             <div>
-              <div className="text-xl font-bold text-blue-600">{summary.totalStores || 0}</div>
-              <div className="text-[9px] uppercase text-muted-foreground">Stores</div>
+              <div className="text-xl font-bold text-green-600">{summary.closedWon || 0}</div>
+              <div className="text-[9px] uppercase text-muted-foreground">Won ({summary.conversionRate || 0}%)</div>
             </div>
           </CardContent>
         </Card>
@@ -174,10 +192,12 @@ const PowerLeads = () => {
                     <th className="text-left py-2 px-3 font-medium">Retail Head</th>
                     <th className="text-center py-2 px-3 font-medium">Stores</th>
                     <th className="text-center py-2 px-3 font-medium">Total Leads</th>
+                    <th className="text-center py-2 px-3 font-medium">Contacted</th>
+                    <th className="text-center py-2 px-3 font-medium">Ctd %</th>
                     <th className="text-center py-2 px-3 font-medium">Won</th>
                     <th className="text-center py-2 px-3 font-medium">Lost</th>
                     <th className="text-center py-2 px-3 font-medium">Hot</th>
-                    <th className="text-center py-2 px-3 font-medium">Conv %</th>
+                    <th className="text-center py-2 px-3 font-medium">Won %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -186,6 +206,8 @@ const PowerLeads = () => {
                       <td className="py-2 px-3 font-medium">{h.retailHeadEmail || h.retailHeadId}</td>
                       <td className="py-2 px-3 text-center">{h.storeCount}</td>
                       <td className="py-2 px-3 text-center">{h.totalLeads}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600 font-medium">{h.contacted || 0}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600">{h.contactedRate || 0}%</td>
                       <td className="py-2 px-3 text-center text-green-600 font-semibold">{h.closedWon}</td>
                       <td className="py-2 px-3 text-center text-red-500">{h.closedLost}</td>
                       <td className="py-2 px-3 text-center">
@@ -229,6 +251,7 @@ const PowerLeads = () => {
                       <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
                         <span className="text-muted-foreground/70">{store.retailHeadEmail}</span>
                         <span>{store.totalLeads} leads</span>
+                        <span className="text-indigo-600">{store.contacted || 0} contacted ({store.contactedRate || 0}%)</span>
                         <span className="text-green-600">{store.closedWon} won</span>
                         <span className="font-medium">{store.conversionRate}%</span>
                         {store.hotPending > 0 && <Badge className="bg-red-500 text-white text-[9px] px-1 py-0">{store.hotPending} hot</Badge>}

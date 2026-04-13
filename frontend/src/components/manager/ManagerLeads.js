@@ -52,7 +52,8 @@ const ManagerLeads = () => {
   if (loading) return <div className="text-center py-8 text-muted-foreground">Loading leads...</div>;
 
   const actionList = dashboard?.actionList || [];
-  const displayLeads = view === 'action' ? actionList : leads;
+  const contactedList = dashboard?.contactedList || [];
+  const displayLeads = view === 'action' ? actionList : view === 'contacted' ? contactedList : leads;
 
   return (
     <div className="space-y-4">
@@ -81,6 +82,10 @@ const ManagerLeads = () => {
       <div className="flex gap-2">
         <Button variant={view === 'action' ? 'default' : 'outline'} size="sm" onClick={() => setView('action')}
           data-testid="view-action">Today Actions</Button>
+        <Button variant={view === 'contacted' ? 'default' : 'outline'} size="sm" onClick={() => setView('contacted')}
+          data-testid="view-contacted">
+          Contacted {dashboard?.contactedLeads > 0 && <span className="ml-1 text-xs opacity-70">({dashboard.contactedLeads})</span>}
+        </Button>
         <Button variant={view === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setView('all')}
           data-testid="view-all">All Leads</Button>
         <Button variant={view === 'voice-notes' ? 'default' : 'outline'} size="sm" onClick={() => setView('voice-notes')}
@@ -95,7 +100,7 @@ const ManagerLeads = () => {
       <div className="space-y-2">
         {displayLeads.length === 0 ? (
           <Card><CardContent className="py-8 text-center text-muted-foreground">
-            {view === 'action' ? 'No actions needed today' : 'No leads assigned'}
+            {view === 'action' ? 'No actions needed today' : view === 'contacted' ? 'No contacted leads yet' : 'No leads assigned'}
           </CardContent></Card>
         ) : (
           displayLeads.map((lead) => (

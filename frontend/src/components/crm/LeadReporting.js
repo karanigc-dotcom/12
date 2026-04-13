@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users } from 'lucide-react';
+import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users, Phone } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -115,7 +115,7 @@ const LeadReporting = () => {
       </Card>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Card className="bg-blue-50 border-none">
           <CardContent className="p-4 text-center">
             <BarChart3 className="w-5 h-5 mx-auto mb-1 text-blue-600" />
@@ -123,11 +123,18 @@ const LeadReporting = () => {
             <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Total Leads</div>
           </CardContent>
         </Card>
+        <Card className="bg-indigo-50 border-none">
+          <CardContent className="p-4 text-center">
+            <Phone className="w-5 h-5 mx-auto mb-1 text-indigo-600" />
+            <div className="text-2xl font-bold text-indigo-600">{data.contacted || 0}</div>
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Contacted ({data.contactedRate || 0}%)</div>
+          </CardContent>
+        </Card>
         <Card className="bg-green-50 border-none">
           <CardContent className="p-4 text-center">
             <Target className="w-5 h-5 mx-auto mb-1 text-green-600" />
             <div className="text-2xl font-bold text-green-600">{data.closedWon}</div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Closed Won</div>
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Won ({data.conversionRate}%)</div>
           </CardContent>
         </Card>
         <Card className="bg-red-50 border-none">
@@ -137,11 +144,11 @@ const LeadReporting = () => {
             <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Closed Lost</div>
           </CardContent>
         </Card>
-        <Card className="bg-indigo-50 border-none">
+        <Card className="bg-purple-50 border-none">
           <CardContent className="p-4 text-center">
-            <TrendingUp className="w-5 h-5 mx-auto mb-1 text-indigo-600" />
-            <div className="text-2xl font-bold text-indigo-600">{data.conversionRate}%</div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Conversion</div>
+            <TrendingUp className="w-5 h-5 mx-auto mb-1 text-purple-600" />
+            <div className="text-2xl font-bold text-purple-600">{data.active}</div>
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Active</div>
           </CardContent>
         </Card>
       </div>
@@ -159,8 +166,10 @@ const LeadReporting = () => {
                   <tr>
                     <th className="text-left py-2 px-3 font-medium">Store</th>
                     <th className="text-center py-2 px-3 font-medium">Total</th>
+                    <th className="text-center py-2 px-3 font-medium">Contacted</th>
+                    <th className="text-center py-2 px-3 font-medium">Ctd %</th>
                     <th className="text-center py-2 px-3 font-medium">Won</th>
-                    <th className="text-center py-2 px-3 font-medium">Conversion %</th>
+                    <th className="text-center py-2 px-3 font-medium">Won %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -168,6 +177,8 @@ const LeadReporting = () => {
                     <tr key={s.storeId}>
                       <td className="py-2 px-3">{s.storeName}</td>
                       <td className="py-2 px-3 text-center">{s.totalLeads}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600 font-medium">{s.contacted || 0}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600">{s.contactedRate || 0}%</td>
                       <td className="py-2 px-3 text-center text-green-600 font-medium">{s.closedWon}</td>
                       <td className="py-2 px-3 text-center">
                         <div className="flex items-center justify-center gap-2">
@@ -204,9 +215,11 @@ const LeadReporting = () => {
                     <th className="text-left py-2 px-3 font-medium">Promoter</th>
                     <th className="text-left py-2 px-3 font-medium">Store</th>
                     <th className="text-center py-2 px-3 font-medium">Assigned</th>
+                    <th className="text-center py-2 px-3 font-medium">Contacted</th>
+                    <th className="text-center py-2 px-3 font-medium">Ctd %</th>
                     <th className="text-center py-2 px-3 font-medium">Won</th>
                     <th className="text-center py-2 px-3 font-medium">Lost</th>
-                    <th className="text-center py-2 px-3 font-medium">Conversion %</th>
+                    <th className="text-center py-2 px-3 font-medium">Won %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -215,6 +228,8 @@ const LeadReporting = () => {
                       <td className="py-2 px-3 font-medium">{p.promoterName}</td>
                       <td className="py-2 px-3 text-muted-foreground">{p.storeName}</td>
                       <td className="py-2 px-3 text-center">{p.totalLeads}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600 font-medium">{p.contacted || 0}</td>
+                      <td className="py-2 px-3 text-center text-indigo-600">{p.contactedRate || 0}%</td>
                       <td className="py-2 px-3 text-center text-green-600 font-semibold">{p.closedWon}</td>
                       <td className="py-2 px-3 text-center text-red-500">{p.closedLost}</td>
                       <td className="py-2 px-3 text-center">

@@ -22,6 +22,7 @@ const PromoterLeads = () => {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedLead, setSelectedLead] = useState(null);
+  const [view, setView] = useState('action');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -67,13 +68,24 @@ const PromoterLeads = () => {
         })}
       </div>
 
+      <div className="flex gap-2">
+        <Button variant={view === 'action' ? 'default' : 'outline'} size="sm" onClick={() => setView('action')}
+          data-testid="promo-view-action">Today Actions</Button>
+        <Button variant={view === 'contacted' ? 'default' : 'outline'} size="sm" onClick={() => setView('contacted')}
+          data-testid="promo-view-contacted">
+          Contacted {dashboard?.contactedLeads > 0 && <span className="ml-1 text-xs opacity-70">({dashboard.contactedLeads})</span>}
+        </Button>
+        <Button variant={view === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setView('all')}
+          data-testid="promo-view-all">All Leads</Button>
+      </div>
+
       <div className="space-y-2">
-        {leads.length === 0 ? (
+        {(view === 'action' ? (dashboard?.actionList || []) : view === 'contacted' ? (dashboard?.contactedList || []) : leads).length === 0 ? (
           <Card><CardContent className="py-8 text-center text-muted-foreground">
-            No leads assigned to you yet
+            {view === 'action' ? 'No actions needed today' : view === 'contacted' ? 'No contacted leads yet' : 'No leads assigned to you yet'}
           </CardContent></Card>
         ) : (
-          leads.map((lead) => (
+          (view === 'action' ? (dashboard?.actionList || []) : view === 'contacted' ? (dashboard?.contactedList || []) : leads).map((lead) => (
             <Card key={lead.id} className="cursor-pointer hover:shadow-md transition-all"
               onClick={() => setSelectedLead(lead)} data-testid={`promo-lead-${lead.id}`}>
               <CardContent className="p-3">

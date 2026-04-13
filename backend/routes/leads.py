@@ -874,6 +874,8 @@ async def crm_dashboard(
             'todayClosures': [{'$match': {'status': 'Closed Won', 'lastUpdateAt': {'$regex': f'^{today}'}}}, {'$count': 'count'}],
             'escalated': [{'$match': {'aiScore.updateQuality': 'poor'}}, {'$count': 'count'}],
             'totalLeads': [{'$count': 'count'}],
+            'contacted': [{'$match': {'status': {'$ne': 'New'}}}, {'$count': 'count'}],
+            'closedWon': [{'$match': {'status': 'Closed Won'}}, {'$count': 'count'}],
         }}
     ]
     result = await db.leads.aggregate(pipeline).to_list(1)
@@ -886,8 +888,16 @@ async def crm_dashboard(
     status_map = {s['_id']: s['count'] for s in facets.get('byStatus', [])}
     priority_map = {p['_id']: p['count'] for p in facets.get('byPriority', [])}
 
+    total = _count('totalLeads')
+    contacted = _count('contacted')
+    won = _count('closedWon')
+
     return {
-        'totalLeads': _count('totalLeads'),
+        'totalLeads': total,
+        'contacted': contacted,
+        'contactedRate': round(contacted / total * 100, 1) if total else 0,
+        'closedWon': won,
+        'conversionRate': round(won / total * 100, 1) if total else 0,
         'hotPending': _count('hotPending'),
         'highProbNotClosed': _count('highProbNotClosed'),
         'overdueFollowups': _count('overdueFollowups'),
@@ -911,21 +921,31 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
     today_followups = await db.leads.count_documents({**base_q, 'nextFollowUpDate': today})
     escalations = await db.leads.count_documents({**base_q, 'aiScore.updateQuality': 'poor'})
     total = await db.leads.count_documents({'assignedManagerId': current_user.id})
+    contacted = await db.leads.count_documents({'assignedManagerId': current_user.id, 'status': {'$ne': 'New'}})
 
+    # Today Actions: New hot leads + any non-closed leads with follow-up today
     action_leads = await db.leads.find(
         {'assignedManagerId': current_user.id, '$or': [
-            {'nextFollowUpDate': today},
-            {'priority': 'Hot', 'status': {'$nin': ['Closed Won', 'Closed Lost']}},
+            {'nextFollowUpDate': today, 'status': {'$nin': ['Closed Won', 'Closed Lost']}},
+            {'priority': 'Hot', 'status': 'New'},
         ]},
         {'_id': 0, 'timeline': 0}
     ).sort('aiScore.priorityScore', -1).limit(20).to_list(20)
+
+    # Contacted: Leads moved past "New" but not yet closed
+    contacted_leads = await db.leads.find(
+        {'assignedManagerId': current_user.id, 'status': {'$nin': ['New', 'Closed Won', 'Closed Lost']}},
+        {'_id': 0, 'timeline': 0}
+    ).sort('lastUpdateAt', -1).limit(50).to_list(50)
 
     return {
         'hotLeads': hot,
         'todayFollowups': today_followups,
         'escalations': escalations,
         'totalLeads': total,
+        'contactedLeads': contacted,
         'actionList': action_leads,
+        'contactedList': contacted_leads,
     }
 
 
@@ -966,6 +986,7 @@ async def head_lead_dashboard(
             'closedLost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
             'hot': {'$sum': {'$cond': [{'$and': [{'$eq': ['$priority', 'Hot']}, {'$not': {'$in': ['$status', ['Closed Won', 'Closed Lost']]}}]}, 1, 0]}},
             'escalated': {'$sum': {'$cond': [{'$eq': ['$aiScore.updateQuality', 'poor']}, 1, 0]}},
+            'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}},
         }}
     ]
     store_agg = await db.leads.aggregate(pipeline).to_list(500)
@@ -978,10 +999,13 @@ async def head_lead_dashboard(
         sid = sa['_id']
         total = sa['total']
         won = sa['closedWon']
+        ctd = sa.get('contacted', 0)
         store_data.append({
             'storeId': sid,
             'storeName': store_names.get(sid, sid),
             'totalLeads': total,
+            'contacted': ctd,
+            'contactedRate': round(ctd / total * 100, 1) if total else 0,
             'closedWon': won,
             'closedLost': sa['closedLost'],
             'conversionRate': round(won / total * 100, 1) if total else 0,
@@ -991,6 +1015,9 @@ async def head_lead_dashboard(
 
     hot_total = await db.leads.count_documents({**open_q, 'priority': 'Hot'})
     overdue = await db.leads.count_documents({**open_q, 'nextFollowUpDate': {'$lt': today}})
+    total_all = await db.leads.count_documents(base_q)
+    contacted_all = await db.leads.count_documents({**base_q, 'status': {'$ne': 'New'}})
+    won_all = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
 
     # Promoter-wise breakdown for this head's stores
     promoter_pipeline = [
@@ -1024,6 +1051,11 @@ async def head_lead_dashboard(
             'hotLeads': hot_total,
             'overdueFollowups': overdue,
             'totalStores': len(assigned),
+            'totalLeads': total_all,
+            'contacted': contacted_all,
+            'contactedRate': round(contacted_all / total_all * 100, 1) if total_all else 0,
+            'closedWon': won_all,
+            'conversionRate': round(won_all / total_all * 100, 1) if total_all else 0,
         },
     }
 
@@ -1074,6 +1106,7 @@ async def power_lead_dashboard(
             'closedLost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
             'hot': {'$sum': {'$cond': [{'$and': [{'$eq': ['$priority', 'Hot']}, {'$not': {'$in': ['$status', ['Closed Won', 'Closed Lost']]}}]}, 1, 0]}},
             'escalated': {'$sum': {'$cond': [{'$eq': ['$aiScore.updateQuality', 'poor']}, 1, 0]}},
+            'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}},
         }}
     ]
     store_agg = await db.leads.aggregate(pipeline).to_list(500)
@@ -1092,12 +1125,15 @@ async def power_lead_dashboard(
         si = store_map.get(sid, {})
         total = sa['total']
         won = sa['closedWon']
+        ctd = sa.get('contacted', 0)
         store_data.append({
             'storeId': sid,
             'storeName': si.get('name', sid),
             'retailHeadId': si.get('retailHeadId', ''),
             'retailHeadEmail': head_email_map.get(si.get('retailHeadId', ''), ''),
             'totalLeads': total,
+            'contacted': ctd,
+            'contactedRate': round(ctd / total * 100, 1) if total else 0,
             'closedWon': won,
             'closedLost': sa['closedLost'],
             'conversionRate': round(won / total * 100, 1) if total else 0,
@@ -1110,17 +1146,22 @@ async def power_lead_dashboard(
     for sd in store_data:
         hid = sd['retailHeadId']
         if hid not in head_agg:
-            head_agg[hid] = {'retailHeadId': hid, 'retailHeadEmail': sd['retailHeadEmail'], 'totalLeads': 0, 'closedWon': 0, 'closedLost': 0, 'hotPending': 0, 'storeCount': 0}
+            head_agg[hid] = {'retailHeadId': hid, 'retailHeadEmail': sd['retailHeadEmail'], 'totalLeads': 0, 'contacted': 0, 'closedWon': 0, 'closedLost': 0, 'hotPending': 0, 'storeCount': 0}
         head_agg[hid]['totalLeads'] += sd['totalLeads']
+        head_agg[hid]['contacted'] += sd['contacted']
         head_agg[hid]['closedWon'] += sd['closedWon']
         head_agg[hid]['closedLost'] += sd['closedLost']
         head_agg[hid]['hotPending'] += sd['hotPending']
         head_agg[hid]['storeCount'] += 1
     for ha in head_agg.values():
+        ha['contactedRate'] = round(ha['contacted'] / ha['totalLeads'] * 100, 1) if ha['totalLeads'] else 0
         ha['conversionRate'] = round(ha['closedWon'] / ha['totalLeads'] * 100, 1) if ha['totalLeads'] else 0
 
     hot_total = await db.leads.count_documents({**open_q, 'priority': 'Hot'})
     overdue = await db.leads.count_documents({**open_q, 'nextFollowUpDate': {'$lt': today}})
+    total_all = await db.leads.count_documents(base_q)
+    contacted_all = await db.leads.count_documents({**base_q, 'status': {'$ne': 'New'}})
+    won_all = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
 
     # Promoter-wise breakdown
     promoter_pipeline = [
@@ -1155,6 +1196,11 @@ async def power_lead_dashboard(
             'hotLeads': hot_total,
             'overdueFollowups': overdue,
             'totalStores': len(visible),
+            'totalLeads': total_all,
+            'contacted': contacted_all,
+            'contactedRate': round(contacted_all / total_all * 100, 1) if total_all else 0,
+            'closedWon': won_all,
+            'conversionRate': round(won_all / total_all * 100, 1) if total_all else 0,
         },
     }
 
@@ -1174,19 +1220,32 @@ async def promoter_lead_dashboard(current_user: User = Depends(get_current_user)
     total = await db.leads.count_documents(base_q)
     active = await db.leads.count_documents(open_q)
     won = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
+    contacted = await db.leads.count_documents({**base_q, 'status': {'$ne': 'New'}})
     today_followups = await db.leads.count_documents({**open_q, 'nextFollowUpDate': today})
 
+    # Today actions: New leads + leads with follow-up today
     action_leads = await db.leads.find(
-        {**open_q},
+        {**base_q, '$or': [
+            {'nextFollowUpDate': today, 'status': {'$nin': ['Closed Won', 'Closed Lost']}},
+            {'status': 'New'},
+        ]},
         {'_id': 0, 'timeline': 0}
     ).sort('lastUpdateAt', -1).limit(20).to_list(20)
+
+    # Contacted: Leads moved past "New" but not yet closed
+    contacted_leads = await db.leads.find(
+        {**base_q, 'status': {'$nin': ['New', 'Closed Won', 'Closed Lost']}},
+        {'_id': 0, 'timeline': 0}
+    ).sort('lastUpdateAt', -1).limit(50).to_list(50)
 
     return {
         'totalLeads': total,
         'activeLeads': active,
         'closedWon': won,
+        'contactedLeads': contacted,
         'todayFollowups': today_followups,
         'actionList': action_leads,
+        'contactedList': contacted_leads,
     }
 
 
@@ -1233,6 +1292,7 @@ async def lead_report_summary(
     total = await db.leads.count_documents(base_q)
     won = await db.leads.count_documents({**base_q, 'status': 'Closed Won'})
     lost = await db.leads.count_documents({**base_q, 'status': 'Closed Lost'})
+    contacted = await db.leads.count_documents({**base_q, 'status': {'$ne': 'New'}})
     active = total - won - lost
 
     # Store-wise conversion
@@ -1242,6 +1302,7 @@ async def lead_report_summary(
             '_id': '$assignedStoreId',
             'total': {'$sum': 1},
             'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
+            'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}},
         }}
     ]
     store_conv = await db.leads.aggregate(store_pipeline).to_list(500)
@@ -1252,12 +1313,17 @@ async def lead_report_summary(
     store_report = []
     for sc in store_conv:
         sid = sc['_id']
+        st = sc['total']
+        sw = sc['won']
+        sctd = sc.get('contacted', 0)
         store_report.append({
             'storeId': sid,
             'storeName': sn.get(sid, sid),
-            'totalLeads': sc['total'],
-            'closedWon': sc['won'],
-            'conversionRate': round(sc['won'] / sc['total'] * 100, 1) if sc['total'] else 0,
+            'totalLeads': st,
+            'contacted': sctd,
+            'contactedRate': round(sctd / st * 100, 1) if st else 0,
+            'closedWon': sw,
+            'conversionRate': round(sw / st * 100, 1) if st else 0,
         })
 
     # Promoter-wise closures
@@ -1270,6 +1336,7 @@ async def lead_report_summary(
             'total': {'$sum': 1},
             'won': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Won']}, 1, 0]}},
             'lost': {'$sum': {'$cond': [{'$eq': ['$status', 'Closed Lost']}, 1, 0]}},
+            'contacted': {'$sum': {'$cond': [{'$ne': ['$status', 'New']}, 1, 0]}},
         }}
     ]
     promoter_conv = await db.leads.aggregate(promoter_pipeline).to_list(500)
@@ -1278,11 +1345,14 @@ async def lead_report_summary(
     for pc in promoter_conv:
         pt = pc['total']
         pw = pc['won']
+        pctd = pc.get('contacted', 0)
         promoter_report.append({
             'promoterId': pc['_id'],
             'promoterName': pc['promoterName'] or 'Unknown',
             'storeName': sn.get(pc['storeId'], pc['storeId']),
             'totalLeads': pt,
+            'contacted': pctd,
+            'contactedRate': round(pctd / pt * 100, 1) if pt else 0,
             'closedWon': pw,
             'closedLost': pc['lost'],
             'conversionRate': round(pw / pt * 100, 1) if pt else 0,
@@ -1290,6 +1360,8 @@ async def lead_report_summary(
 
     return {
         'totalLeads': total,
+        'contacted': contacted,
+        'contactedRate': round(contacted / total * 100, 1) if total else 0,
         'closedWon': won,
         'closedLost': lost,
         'active': active,

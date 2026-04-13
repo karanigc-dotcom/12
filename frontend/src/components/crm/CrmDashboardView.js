@@ -8,15 +8,6 @@ import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter,
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-const CARDS = [
-  { key: 'hotPending', label: 'Hot Leads Pending', icon: Flame, color: 'text-red-600', bg: 'bg-red-50' },
-  { key: 'highProbNotClosed', label: 'High Prob. Open', icon: TrendingUp, color: 'text-orange-600', bg: 'bg-orange-50' },
-  { key: 'overdueFollowups', label: 'Overdue Follow-ups', icon: Clock, color: 'text-yellow-600', bg: 'bg-yellow-50' },
-  { key: 'escalations', label: 'Escalations', icon: AlertTriangle, color: 'text-red-500', bg: 'bg-red-50' },
-  { key: 'todayFollowups', label: 'Today Follow-ups', icon: CalendarCheck, color: 'text-blue-600', bg: 'bg-blue-50' },
-  { key: 'todayClosures', label: 'Today Closures', icon: Target, color: 'text-green-600', bg: 'bg-green-50' },
-];
-
 const CrmDashboardView = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -96,8 +87,52 @@ const CrmDashboardView = () => {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {CARDS.map((card) => {
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Card className="bg-blue-50 border-none" data-testid="crm-card-totalLeads">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Target className="w-4 h-4 text-blue-600" />
+              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Leads</span>
+            </div>
+            <div className="text-3xl font-bold text-blue-600">{data.totalLeads || 0}</div>
+          </CardContent>
+        </Card>
+        <Card className="bg-indigo-50 border-none" data-testid="crm-card-contacted">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <TrendingUp className="w-4 h-4 text-indigo-600" />
+              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Contacted ({data.contactedRate || 0}%)</span>
+            </div>
+            <div className="text-3xl font-bold text-indigo-600">{data.contacted || 0}</div>
+          </CardContent>
+        </Card>
+        <Card className="bg-green-50 border-none" data-testid="crm-card-closedWon">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Target className="w-4 h-4 text-green-600" />
+              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Won ({data.conversionRate || 0}%)</span>
+            </div>
+            <div className="text-3xl font-bold text-green-600">{data.closedWon || 0}</div>
+          </CardContent>
+        </Card>
+        <Card className="bg-red-50 border-none" data-testid="crm-card-hotPending">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Flame className="w-4 h-4 text-red-600" />
+              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Hot Pending</span>
+            </div>
+            <div className="text-3xl font-bold text-red-600">{data.hotPending || 0}</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[
+          { key: 'highProbNotClosed', label: 'High Prob. Open', icon: TrendingUp, color: 'text-orange-600', bg: 'bg-orange-50' },
+          { key: 'overdueFollowups', label: 'Overdue Follow-ups', icon: Clock, color: 'text-yellow-600', bg: 'bg-yellow-50' },
+          { key: 'todayFollowups', label: 'Today Follow-ups', icon: CalendarCheck, color: 'text-blue-600', bg: 'bg-blue-50' },
+          { key: 'todayClosures', label: 'Today Closures', icon: Target, color: 'text-green-600', bg: 'bg-green-50' },
+        ].map((card) => {
           const Icon = card.icon;
           return (
             <Card key={card.key} className={`${card.bg} border-none shadow-sm`} data-testid={`crm-card-${card.key}`}>

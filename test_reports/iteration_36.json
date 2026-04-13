@@ -1,0 +1,77 @@
+{
+  "summary": "Contacted Leads Feature - Iteration 36. Backend: 14/14 tests passed (100%). Frontend: All UI components verified working. The 'Contacted' tab and 'Contacted %' reporting metrics are fully implemented across Manager, Promoter, Head, Power User, CRM dashboards, and Lead Reports.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Various tables", "issues": ["React hydration warnings in console for table elements (span inside tbody/tr) - cosmetic only, does not affect functionality"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_contacted_leads.py",
+    "/app/test_reports/pytest/pytest_contacted_leads.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: CRM dashboard (/api/leads/dashboard/crm) returns contacted, contactedRate, closedWon, conversionRate fields",
+    "VERIFIED: Manager dashboard (/api/leads/dashboard/manager) returns contactedLeads count and contactedList array",
+    "VERIFIED: Manager actionList logic: only New hot leads + leads with today follow-up (not hot contacted leads without follow-up)",
+    "VERIFIED: Manager contactedList excludes New, Closed Won, Closed Lost statuses",
+    "VERIFIED: Promoter dashboard (/api/leads/dashboard/promoter) returns contactedLeads count and contactedList array",
+    "VERIFIED: Head dashboard (/api/leads/dashboard/head) summary has contacted, contactedRate, closedWon, conversionRate",
+    "VERIFIED: Head dashboard stores have contacted and contactedRate per store",
+    "VERIFIED: Power dashboard (/api/leads/dashboard/power) summary has contacted, contactedRate, closedWon, conversionRate",
+    "VERIFIED: Power dashboard stores and headBreakdown have contacted and contactedRate",
+    "VERIFIED: Report summary (/api/leads/report/summary) has contacted, contactedRate at top level and per store/promoter",
+    "VERIFIED: Frontend CRM Dashboard shows 4 cards: Total Leads, Contacted (%), Won (%), Hot Pending",
+    "VERIFIED: Frontend Lead Reports shows Contacted card and contacted columns in store/promoter tables",
+    "VERIFIED: Frontend Manager view shows 3 tabs: Today Actions, Contacted (with count), All Leads",
+    "VERIFIED: Frontend Head dashboard shows 5 summary cards: Total, Contacted (%), Hot, Overdue, Won (%)",
+    "VERIFIED: Frontend Power dashboard shows 5 summary cards: Total, Contacted (%), Hot, Overdue, Won (%)",
+    "VERIFIED: Frontend Power dashboard Retail Head Performance table shows Contacted and Ctd % columns"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_contacted_leads.py"
+  ],
+  "success_rate": {
+    "backend": "100% (14/14 passed)",
+    "frontend": "100% (all UI components verified)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"},
+    "crm": {"email": "crm@retailflow.com", "password": "crm123"},
+    "head": {"email": "head@retailflow.com", "password": "head123"},
+    "manager": {"email": "manager@retailflow.com", "password": "manager123"},
+    "power": {"email": "power@retailflow.com", "password": "power123"},
+    "promoter": {"email": "promoter@test.com", "password": "123"}
+  },
+  "seed_data_creation": "None - used existing test data (11 leads: 9 New, 2 Contacted status)",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Contacted leads feature is fully implemented and tested. Backend returns contacted count and contactedRate across all dashboard endpoints. Frontend displays 'Contacted' tab in Manager/Promoter views and shows contacted metrics in all dashboards. Data shows: 11 total leads, 2 contacted (18.2%), 0 won (0%). The Manager view has 8 leads assigned with 2 contacted. Head/Power dashboards show 5 summary cards instead of 3.",
+  "features_tested": {
+    "crm_dashboard_contacted_fields": "PASS - Returns contacted, contactedRate, closedWon, conversionRate",
+    "manager_dashboard_contacted_fields": "PASS - Returns contactedLeads count and contactedList array",
+    "manager_action_list_logic": "PASS - Only New hot leads + leads with today follow-up",
+    "manager_contacted_list_logic": "PASS - Excludes New, Closed Won, Closed Lost",
+    "promoter_dashboard_contacted_fields": "PASS - Returns contactedLeads count and contactedList array",
+    "head_dashboard_summary_contacted": "PASS - Summary has contacted, contactedRate, closedWon, conversionRate",
+    "head_dashboard_stores_contacted": "PASS - Stores have contacted and contactedRate",
+    "power_dashboard_summary_contacted": "PASS - Summary has contacted, contactedRate, closedWon, conversionRate",
+    "power_dashboard_stores_contacted": "PASS - Stores have contacted and contactedRate",
+    "power_dashboard_head_breakdown_contacted": "PASS - headBreakdown has contacted and contactedRate",
+    "report_summary_contacted": "PASS - Top level has contacted, contactedRate",
+    "report_summary_store_contacted": "PASS - storeReport has contacted, contactedRate per store",
+    "report_summary_promoter_contacted": "PASS - promoterReport has contacted, contactedRate per promoter",
+    "data_consistency": "PASS - CRM dashboard and report summary totals match",
+    "frontend_crm_dashboard": "PASS - Shows Total, Contacted (%), Won (%), Hot Pending cards",
+    "frontend_lead_reports": "PASS - Shows Contacted card and columns in tables",
+    "frontend_manager_tabs": "PASS - Shows Today Actions, Contacted (2), All Leads tabs",
+    "frontend_head_dashboard": "PASS - Shows 5 summary cards with contacted metrics",
+    "frontend_power_dashboard": "PASS - Shows 5 summary cards and Retail Head Performance with contacted columns"
+  }
+}
