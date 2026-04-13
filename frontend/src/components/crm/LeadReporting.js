@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users, Phone } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -22,7 +23,7 @@ const LeadReporting = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch (err) { console.debug('Failed to load filter options:', err.message); }
+    } catch (err) { devLog('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchReport = useCallback(async () => {

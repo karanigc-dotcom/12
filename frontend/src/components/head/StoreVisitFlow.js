@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
 import { MapPin, Camera, Store, ArrowLeft, CheckCircle, Loader2, LogOut as CheckoutIcon, Clock } from 'lucide-react';
 import PromoterVerification from '@/components/head/PromoterVerification';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -28,7 +29,7 @@ const StoreVisitFlow = ({ onClose }) => {
   const fileRef = useRef(null);
 
   const fetchStores = useCallback(async () => {
-    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+    try { const res = await axios.get(`${API}/head/visit-stores`); setStores(res.data); } catch (err) { devLog('Failed to load stores:', err.message); }
   }, []);
 
   const fetchChecklist = useCallback(async () => {
@@ -38,7 +39,7 @@ const StoreVisitFlow = ({ onClose }) => {
       const init = {};
       res.data.forEach(item => { init[item.id] = { rating: 5, comment: '', photo: null }; });
       setRatings(init);
-    } catch (err) { console.debug('Failed to load checklist:', err.message); }
+    } catch (err) { devLog('Failed to load checklist:', err.message); }
   }, []);
 
   const checkActiveVisit = useCallback(async () => {
@@ -51,7 +52,7 @@ const StoreVisitFlow = ({ onClose }) => {
         setSelectedStore({ storeId: v.storeId, name: v.storeName });
         setStep(v.status === 'checklist_done' ? 'checkout' : 'checklist');
       }
-    } catch (err) { console.debug('Failed to check active visit:', err.message); }
+    } catch (err) { devLog('Failed to check active visit:', err.message); }
   }, []);
 
   useEffect(() => {

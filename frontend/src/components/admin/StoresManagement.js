@@ -11,6 +11,7 @@ import { Plus, Trash2, Store as StoreIcon, Edit, MapPin } from 'lucide-react';
 import BulkUploadStores from '@/components/admin/BulkUploadStores';
 import BulkUpdateCoordinates from '@/components/admin/BulkUpdateCoordinates';
 import Pagination from '@/components/ui/pagination-custom';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -48,7 +49,7 @@ const StoresManagement = () => {
       const response = await axios.get(`${API}/admin/stores`);
       setStores(response.data);
     } catch (error) {
-      console.debug('Failed to load stores:', error.message);
+      devLog('Failed to load stores:', error.message);
     }
   };
 
@@ -59,7 +60,7 @@ const StoresManagement = () => {
       setRetailHeads(users.filter((u) => u.role === 'head'));
       setAllHeads(users.filter((u) => ['head', 'head_mobile', 'head_marketing', 'head_accounts', 'manager_mobile', 'manager_accounts'].includes(u.role)));
     } catch (error) {
-      console.debug('Failed to load heads:', error.message);
+      devLog('Failed to load heads:', error.message);
     }
   };
 

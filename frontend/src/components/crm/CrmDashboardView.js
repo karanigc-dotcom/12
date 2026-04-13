@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter, RotateCcw } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -20,7 +21,7 @@ const CrmDashboardView = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setRetailHeads(res.data.retailHeads || []);
-    } catch (err) { console.debug('Failed to load filter options:', err.message); }
+    } catch (err) { devLog('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchDashboard = useCallback(async () => {

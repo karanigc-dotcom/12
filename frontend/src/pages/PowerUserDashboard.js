@@ -17,6 +17,7 @@ import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -39,7 +40,7 @@ const PowerUserDashboard = () => {
       const response = await axios.get(`${API}/power/analytics`);
       setStats(response.data);
     } catch (error) {
-      console.debug('Failed to load stats:', error.message);
+      devLog('Failed to load stats:', error.message);
     }
   }, []);
 

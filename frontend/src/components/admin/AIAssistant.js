@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { Bot, Send, Loader2, Clock, ChevronDown, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -35,7 +36,7 @@ const AIAssistant = () => {
 
   const fetchHistory = async () => {
     try { const r = await axios.get(`${API}/ai/history?limit=30`); setHistory(r.data); }
-    catch (err) { console.debug("Fetch error:", err.message); }
+    catch (err) { devLog("Fetch error:", err.message); }
   };
 
   const handleSend = async (question) => {

@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UserCheck, Search } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -19,11 +20,11 @@ const HeadPromoterMaster = () => {
     const p = new URLSearchParams();
     if (filterCat !== 'all') p.append('category', filterCat);
     if (filterStore !== 'all') p.append('store_id', filterStore);
-    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch (err) { console.debug('Failed to load promoters:', err.message); }
+    try { const r = await axios.get(`${API}/head/promoters?${p}`); setPromoters(r.data); } catch (err) { devLog('Failed to load promoters:', err.message); }
   }, [filterCat, filterStore]);
 
   const fetchStores = useCallback(async () => {
-    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+    try { const r = await axios.get(`${API}/head/visit-stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
   }, []);
 
   useEffect(() => { fetchPromoters(); fetchStores(); }, [fetchPromoters, fetchStores]);

@@ -23,22 +23,24 @@ def require_admin(current_user: User):
 
 
 def _parse_header_columns(ws) -> dict[str, int]:
-    """Parse header row and return column mapping."""
+    """Parse header row and return column mapping.
+    Maps common header variations to standard field names."""
     headers = [str(c.value or '').strip().lower() for c in ws[1]]
     col_map: dict[str, int] = {}
+    header_patterns = {
+        'email': lambda h: 'login' in h or 'email' in h,
+        'password': lambda h: 'password' in h or 'pwd' in h,
+        'role': lambda h: 'role' in h,
+        'storeId': lambda h: 'store' in h and ('id' in h or 'code' in h),
+    }
     for i, h in enumerate(headers):
-        if 'login' in h or 'email' in h:
-            col_map['email'] = i
-        elif 'password' in h or 'pwd' in h:
-            col_map['password'] = i
-        elif 'role' in h:
-            col_map['role'] = i
-        elif 'store' in h and ('id' in h or 'code' in h):
-            col_map['storeId'] = i
+        for field, matcher in header_patterns.items():
+            if field not in col_map and matcher(h):
+                col_map[field] = i
     return col_map
 
 
-def _get_cell(row, col_map: dict[str, int], key: str, default: str = '') -> str:
+def _get_cell(row: tuple, col_map: dict[str, int], key: str, default: str = '') -> str:
     """Safely extract a cell value from a row using the column mapping."""
     idx = col_map.get(key)
     if idx is not None and idx < len(row) and row[idx] is not None:
@@ -49,7 +51,7 @@ def _get_cell(row, col_map: dict[str, int], key: str, default: str = '') -> str:
     return default
 
 
-def _validate_user_row(email, password, role, store_id, valid_roles, manager_roles, existing_emails, row_idx):
+def _validate_user_row(email: str, password: str, role: str, store_id: str, valid_roles: set, manager_roles: set, existing_emails: set, row_idx: int) -> dict | str | None:
     """Validate a single user row. Returns error string or None."""
     if not email or not password:
         return {'row': row_idx, 'email': email or 'N/A', 'error': 'Login ID and Password required'}
@@ -62,7 +64,7 @@ def _validate_user_row(email, password, role, store_id, valid_roles, manager_rol
     return None
 
 
-def _build_user_doc(email, password, role, store_id, store_names, manager_roles):
+def _build_user_doc(email: str, password: str, role: str, store_id: str, store_names: dict, manager_roles: set) -> dict:
     """Build a user document for insertion."""
     return {
         'id': str(uuid.uuid4()),
@@ -144,7 +146,7 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
         raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
 
 
-async def _resolve_store_roles(row, results, row_idx, store_id):
+async def _resolve_store_roles(row: tuple, results: dict, row_idx: int, store_id: str) -> dict:
     """Resolve optional head/manager users by email from row columns."""
     optional_roles = {
         'retailHeadMobile': (str(row[3]).strip() if len(row) > 3 and row[3] else None, 'head_mobile'),

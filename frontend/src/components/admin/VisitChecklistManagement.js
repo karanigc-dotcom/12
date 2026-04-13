@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, ClipboardCheck, GripVertical, Camera } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -34,7 +35,7 @@ const VisitChecklistManagement = () => {
     try {
       const res = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`);
       setItems(res.data);
-    } catch (err) { console.debug("Fetch error:", err.message); }
+    } catch (err) { devLog("Fetch error:", err.message); }
   };
 
   const handleSave = async () => {

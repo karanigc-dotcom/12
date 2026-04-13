@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -50,10 +51,10 @@ const IncentiveManagement = () => {
   useEffect(() => { fetchRules(); fetchOverview(); }, [month]);
 
   const fetchRules = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (err) { console.debug('Fetch error:', err.message); }
+    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (err) { devLog('Fetch error:', err.message); }
   };
   const fetchOverview = async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (err) { console.debug('Fetch error:', err.message); }
+    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (err) { devLog('Fetch error:', err.message); }
   };
 
   const handleSave = async () => {

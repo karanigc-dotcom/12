@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import axios from 'axios';
 import { MapPin, Check, X, Loader2 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -32,7 +33,7 @@ const LocationTracker = () => {
           setTracking(false);
         }
       },
-      (geoErr) => { console.debug('Geolocation unavailable:', geoErr.message); },
+      (geoErr) => { devLog('Geolocation unavailable:', geoErr.message); },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
   }, []);

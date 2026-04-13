@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Flame, Clock, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Building2 } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -27,7 +28,7 @@ const PowerLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch (err) { console.debug('Failed to load filter options:', err.message); }
+    } catch (err) { devLog('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -42,7 +43,7 @@ const PowerLeads = () => {
       const res = await axios.get(`${API}/leads/dashboard/power?${params}`);
       setData(res.data);
     } catch (err) {
-      console.debug('Failed to load power lead dashboard:', err.message);
+      devLog('Failed to load power lead dashboard:', err.message);
     } finally {
       setLoading(false);
     }
@@ -63,7 +64,7 @@ const PowerLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
-    } catch (err) { console.debug('Failed to load store leads:', err.message); }
+    } catch (err) { devLog('Failed to load store leads:', err.message); }
   }, [expandedStore]);
 
   if (loading && !data) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;

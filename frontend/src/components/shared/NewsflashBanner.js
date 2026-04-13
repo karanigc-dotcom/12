@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { Megaphone, Info, AlertTriangle, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -20,7 +21,7 @@ const NewsflashBanner = () => {
 
   const fetchAlerts = useCallback(async () => {
     try { const r = await axios.get(`${API}/newsflash`); setAlerts(r.data); }
-    catch (err) { console.debug("Fetch error:", err.message); }
+    catch (err) { devLog("Fetch error:", err.message); }
     finally { setLoading(false); }
   }, []);
 

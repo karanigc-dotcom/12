@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { Image as ImageIcon, Filter, ZoomIn } from 'lucide-react';
 import Pagination from '@/components/ui/pagination-custom';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -38,7 +39,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
     try {
       const res = await axios.get(`${base}/stores`);
       setStores(res.data);
-    } catch (err) { console.debug('Failed to load stores:', err.message); }
+    } catch (err) { devLog('Failed to load stores:', err.message); }
   }, [base]);
 
   const fetchRetailHeads = useCallback(async () => {
@@ -46,7 +47,7 @@ const AdminSubmissions = ({ apiPrefix }) => {
       const res = await axios.get(`${base}/users`);
       const heads = Array.isArray(res.data) ? res.data.filter(u => u.role === 'head') : res.data;
       setRetailHeads(heads);
-    } catch (err) { console.debug('Failed to load heads:', err.message); }
+    } catch (err) { devLog('Failed to load heads:', err.message); }
   }, [base]);
 
   useEffect(() => {

@@ -9,6 +9,7 @@ import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarS
 import MyIncentives from '@/components/promoter/MyIncentives';
 import PromoterLeads from '@/components/promoter/PromoterLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -30,7 +31,7 @@ const PromoterDashboardPage = () => {
   const fetchToday = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/promoter/today`); setData(r.data); }
-    catch (err) { console.debug('Dashboard fetch error:', err.message); }
+    catch (err) { devLog('Dashboard fetch error:', err.message); }
     finally { setLoading(false); }
   }, []);
 

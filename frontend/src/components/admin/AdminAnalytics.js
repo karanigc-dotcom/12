@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import SystemOverviewCards from '@/components/admin/SystemOverviewCards';
 import TaskSummaryFilters from '@/components/admin/TaskSummaryFilters';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -51,7 +52,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
       const heads = response.data.filter(user => user.role === 'head');
       setRetailHeads(heads);
     } catch (error) {
-      console.debug('Failed to load heads:', error.message);
+      devLog('Failed to load heads:', error.message);
     }
   }, [base]);
 

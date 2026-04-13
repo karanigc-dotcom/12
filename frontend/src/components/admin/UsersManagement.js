@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { Plus, Trash2, UserPlus, Edit, Shield } from 'lucide-react';
 import BulkUploadUsers from '@/components/admin/BulkUploadUsers';
 import Pagination from '@/components/ui/pagination-custom';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -43,7 +44,7 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/users`);
       setUsers(response.data);
     } catch (error) {
-      console.debug('Failed to load users:', error.message);
+      devLog('Failed to load users:', error.message);
     }
   };
 
@@ -52,7 +53,7 @@ const UsersManagement = () => {
       const response = await axios.get(`${API}/admin/stores`);
       setStores(response.data);
     } catch (error) {
-      console.debug('Failed to load stores:', error.message);
+      devLog('Failed to load stores:', error.message);
     }
   };
 

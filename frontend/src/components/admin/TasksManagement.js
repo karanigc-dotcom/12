@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, ClipboardList } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -43,7 +44,7 @@ const TasksManagement = () => {
       const response = await axios.get(`${API}/admin/tasks`);
       setTasks(response.data);
     } catch (error) {
-      console.debug('Failed to load tasks:', error.message);
+      devLog('Failed to load tasks:', error.message);
     }
   };
 

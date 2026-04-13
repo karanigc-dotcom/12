@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
+import { devLog } from '@/utils/logger';
 
 const AuthContext = createContext();
 
@@ -22,7 +23,7 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const logout = useCallback(async () => {
-    try { await axios.post(`${API}/auth/logout`); } catch (err) { console.debug('Logout request failed:', err.message); }
+    try { await axios.post(`${API}/auth/logout`); } catch (err) { devLog('Logout request failed:', err.message); }
     setUser(null);
     delete axios.defaults.headers.common['Authorization'];
   }, []);
@@ -32,7 +33,7 @@ export const AuthProvider = ({ children }) => {
       const response = await axios.get(`${API}/auth/me`);
       setUser(response.data);
     } catch (err) {
-      console.debug('Auth check failed, user not logged in:', err.message);
+      devLog('Auth check failed, user not logged in:', err.message);
       setUser(null);
     } finally {
       setLoading(false);

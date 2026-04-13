@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@/index.css";
 import App from "@/App";
+import { devLog } from '@/utils/logger';
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(
@@ -14,8 +15,8 @@ root.render(
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(
-      (reg) => console.debug('SW registered:', reg.scope),
-      (err) => console.debug('SW registration failed:', err)
+      (reg) => devLog('SW registered:', reg.scope),
+      (err) => devLog('SW registration failed:', err)
     );
   });
 }

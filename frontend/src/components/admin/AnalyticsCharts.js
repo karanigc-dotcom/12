@@ -1,6 +1,12 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
+const TOOLTIP_STYLE = { backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' };
+
+const formatShortDate = (value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const formatDayOnly = (value) => new Date(value).toLocaleDateString('en-US', { day: 'numeric' });
+const formatFullDate = (value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
 const AnalyticsCharts = ({ chartData, monthlyChartData }) => (
   <>
     <Card data-testid="trend-chart">
@@ -16,10 +22,10 @@ const AnalyticsCharts = ({ chartData, monthlyChartData }) => (
               dataKey="date"
               stroke="#64748B"
               fontSize={12}
-              tickFormatter={(value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              tickFormatter={formatShortDate}
             />
             <YAxis stroke="#64748B" fontSize={12} />
-            <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' }} />
+            <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend />
             <Line type="monotone" dataKey="completed" stroke="#10B981" strokeWidth={2} name="Completed" />
             <Line type="monotone" dataKey="pending" stroke="#F59E0B" strokeWidth={2} name="Pending" />
@@ -41,13 +47,13 @@ const AnalyticsCharts = ({ chartData, monthlyChartData }) => (
               dataKey="date"
               stroke="#64748B"
               fontSize={10}
-              tickFormatter={(value) => new Date(value).toLocaleDateString('en-US', { day: 'numeric' })}
+              tickFormatter={formatDayOnly}
               interval={2}
             />
             <YAxis stroke="#64748B" fontSize={12} />
             <Tooltip
-              contentStyle={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' }}
-              labelFormatter={(value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+              contentStyle={TOOLTIP_STYLE}
+              labelFormatter={formatFullDate}
             />
             <Legend />
             <Bar dataKey="completed" fill="#10B981" name="Completed" radius={[2, 2, 0, 0]} />

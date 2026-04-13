@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { MapPin, Calendar as CalendarIcon, RefreshCw, Star, Eye, Store, Clock, AlertTriangle } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const HEAD_LABELS = { head: 'Retail Head', head_mobile: 'RH Mobile', head_marketing: 'Marketing Head', head_accounts: 'Accounts Head' };
@@ -32,7 +33,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
     try {
       const res = await axios.get(`${base}/users`);
       setHeads(Array.isArray(res.data) ? res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : res.data);
-    } catch (err) { console.debug('Failed to load heads:', err.message); }
+    } catch (err) { devLog('Failed to load heads:', err.message); }
   };
 
   const fetchReport = useCallback(async () => {
@@ -45,14 +46,14 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
       if (headTypeFilter !== 'all') p.append('head_type', headTypeFilter);
       const res = await axios.get(`${base}/visit-reports?${p}`);
       setReport(res.data);
-    } catch (err) { console.debug('Failed to load report:', err.message); }
+    } catch (err) { devLog('Failed to load report:', err.message); }
     finally { setLoading(false); }
   }, [base, dateFrom, dateTo, headFilter, headTypeFilter]);
 
   const openDetail = async (visit) => {
     setSelectedVisit(visit);
     try { const res = await axios.get(`${base}/visit-detail/${visit.id}`); setVisitDetail(res.data); }
-    catch (err) { console.debug('Failed to load visit detail:', err.message); }
+    catch (err) { devLog('Failed to load visit detail:', err.message); }
   };
 
   const today = startOfDay(new Date());

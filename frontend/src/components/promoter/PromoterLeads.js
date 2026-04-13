@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { toast } from 'sonner';
 import { Phone, Flame, Clock, Target, Brain, Zap, ChevronRight, Undo2, Mic } from 'lucide-react';
 import VoiceNoteRecorder from '@/components/crm/VoiceNoteRecorder';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 'Follow-up Required', 'Closed Won', 'Closed Lost'];
@@ -145,7 +146,7 @@ const PromoterLeadDetail = ({ lead, onClose, onRefresh }) => {
         const res = await axios.get(`${API}/leads/detail/${lead.id}`);
         setDetail(res.data);
       } catch (err) {
-        console.debug('Failed to load lead detail:', err.message);
+        devLog('Failed to load lead detail:', err.message);
       }
     })();
   }, [lead.id]);

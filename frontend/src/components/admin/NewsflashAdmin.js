@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Edit, Trash2, Megaphone, Eye, Download, AlertTriangle, Info, AlertCircle } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ROLES = [
@@ -40,10 +41,10 @@ const NewsflashAdmin = () => {
   });
 
   const fetchAlerts = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { console.debug('Failed to load alerts:', err.message); }
+    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { devLog('Failed to load alerts:', err.message); }
   }, []);
   const fetchStores = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
   }, []);
 
   useEffect(() => { fetchAlerts(); fetchStores(); }, [fetchAlerts, fetchStores]);

@@ -69,6 +69,12 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Extracted inline allowedRoles arrays to constants in App.js (prevents re-renders)
 - Extracted nested ternaries to lookup maps (TIMELINE_BORDERS) in ManagerLeads, PromoterLeads
 - Removed unnecessary try/catch re-throw in usePushNotifications
+- Created dev-only logger utility (`devLog`) and replaced 53 console.debug calls across 35 files
+- Extracted inline Tooltip styles and date formatters to constants in AnalyticsCharts.js
+- Extracted 5 inline column array definitions to module-level constants in PromoterDashboard.js
+- Refactored `_parse_header_columns` in admin_bulk.py — flattened nested conditionals with pattern dict
+- Refactored `sap_push_inventory` in admin.py — extracted `_parse_sap_item` helper
+- Added Python type hints to 15+ functions: admin.py helpers, admin_bulk.py helpers, leads.py helpers
 
 ### Contacted Leads Feature (April 2026)
 - **Manager/Promoter Tabs:** Added "Contacted" tab showing leads moved past "New" status (not closed). Today Actions now only shows New hot leads + any non-closed leads with follow-up due today

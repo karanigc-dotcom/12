@@ -146,7 +146,7 @@ async def _auto_assign_manager(store_id: str) -> dict:
     }
 
 
-def _add_timeline_event(lead: dict, event_type: str, note: str, user_email: str, extra: dict = None):
+def _add_timeline_event(lead: dict, event_type: str, note: str, user_email: str, extra: dict = None) -> None:
     event = {
         'id': str(uuid.uuid4()),
         'type': event_type,

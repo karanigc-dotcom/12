@@ -12,6 +12,7 @@ import MobileAuditAnalyticsCard from './MobileAuditAnalyticsCard';
 import AnalyticsCharts from './AnalyticsCharts';
 import StorePerformanceTable from './StorePerformanceTable';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -36,7 +37,7 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       const response = await axios.get(`${base}/stores`);
       setStores(response.data);
     } catch (error) {
-      console.debug('Failed to load stores:', error.message);
+      devLog('Failed to load stores:', error.message);
     }
   };
 

@@ -5,8 +5,29 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UserCheck, UserX, AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+// Column definitions extracted to prevent re-renders
+const BASE_COLUMNS = [
+  {key:'name',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
+  {key:'mobile',label:'Mobile'}, {key:'category',label:'Category'},
+];
+const PRESENT_COLUMNS = [...BASE_COLUMNS, {key:'timeIn',label:'Time In'}];
+const NON_PRESENT_COLUMNS = [...BASE_COLUMNS, {key:'weeklyOffDay',label:'Off Day'}];
+const FREQUENT_ABSENT_COLUMNS = [
+  {key:'promoterName',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
+  {key:'count',label:'Absent Days', render: r => <span className="font-bold text-red-600">{r.count}</span>}
+];
+const STORE_GAP_COLUMNS = [
+  {key:'storeName',label:'Store'}, {key:'absentCount',label:'Absent Count'},
+  {key:'absent',label:'Promoters', render: r => r.absent?.join(', ')}
+];
+const BRAND_STATS_COLUMNS = [
+  {key:'brand',label:'Brand'}, {key:'total',label:'Total'}, {key:'present',label:'Present'},
+  {key:'percentage',label:'%', render: r => <span className={`font-bold ${r.percentage >= 80 ? 'text-green-600' : r.percentage >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>{r.percentage}%</span>}
+];
 
 const DetailTable = ({ data, columns, emptyMsg }) => {
   if (!data || data.length === 0) return <p className="text-sm text-muted-foreground text-center py-4">{emptyMsg || 'No data'}</p>;
@@ -43,7 +64,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
       const params = brandFilter !== 'all' ? `?brand=${brandFilter}` : '';
       const r = await axios.get(`${base}/promoter-dashboard${params}`);
       setData(r.data);
-    } catch (err) { console.debug("Fetch error:", err.message); }
+    } catch (err) { devLog("Fetch error:", err.message); }
     finally { setLoading(false); }
   }, [base, brandFilter]);
 
@@ -124,12 +145,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
           <CardContent>
             {detailLoading ? <div className="text-center py-4 text-muted-foreground">Loading...</div> :
              !detailList?.length ? <div className="text-center py-4 text-muted-foreground">No data</div> : (
-              <DetailTable data={detailList} columns={[
-                {key:'name',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
-                {key:'mobile',label:'Mobile'}, {key:'category',label:'Category'},
-                ...(activeTab === 'present' ? [{key:'timeIn',label:'Time In'}] : []),
-                ...(activeTab !== 'present' ? [{key:'weeklyOffDay',label:'Off Day'}] : []),
-              ]} />
+              <DetailTable data={detailList} columns={activeTab === 'present' ? PRESENT_COLUMNS : NON_PRESENT_COLUMNS} />
             )}
           </CardContent>
         </Card>
@@ -137,27 +153,18 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
 
       {activeTab === 'frequent' && (
         <Card className="border-yellow-200"><CardHeader><CardTitle className="text-base text-yellow-700"><AlertTriangle className="w-4 h-4 inline mr-2" />Absent 3+ Times (Last 30 Days)</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.frequentAbsent} columns={[
-            {key:'promoterName',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
-            {key:'count',label:'Absent Days', render: r => <span className="font-bold text-red-600">{r.count}</span>}
-          ]} /></CardContent></Card>
+          <CardContent><DetailTable data={data.frequentAbsent} columns={FREQUENT_ABSENT_COLUMNS} /></CardContent></Card>
       )}
 
       {activeTab === 'gaps' && (
         <Card className="border-red-200"><CardHeader><CardTitle className="text-base text-red-700"><AlertTriangle className="w-4 h-4 inline mr-2" />Store-wise Gaps</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.storeGaps} columns={[
-            {key:'storeName',label:'Store'}, {key:'absentCount',label:'Absent Count'},
-            {key:'absent',label:'Promoters', render: r => r.absent?.join(', ')}
-          ]} /></CardContent></Card>
+          <CardContent><DetailTable data={data.storeGaps} columns={STORE_GAP_COLUMNS} /></CardContent></Card>
       )}
 
       {/* Brand stats always visible */}
       {data.brandStats?.length > 0 && (
         <Card><CardHeader><CardTitle className="text-base">Brand-wise Attendance</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.brandStats.sort((a,b) => a.percentage - b.percentage)} columns={[
-            {key:'brand',label:'Brand'}, {key:'total',label:'Total'}, {key:'present',label:'Present'},
-            {key:'percentage',label:'%', render: r => <span className={`font-bold ${r.percentage >= 80 ? 'text-green-600' : r.percentage >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>{r.percentage}%</span>}
-          ]} /></CardContent></Card>
+          <CardContent><DetailTable data={data.brandStats.sort((a,b) => a.percentage - b.percentage)} columns={BRAND_STATS_COLUMNS} /></CardContent></Card>
       )}
     </div>
   );

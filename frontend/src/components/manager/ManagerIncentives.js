@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ChevronRight, ArrowUp } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -16,7 +17,7 @@ const ManagerIncentives = () => {
   const fetchIncentives = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/manager/my-incentives`); setData(r.data); }
-    catch (err) { console.debug('Failed to load incentives:', err.message); }
+    catch (err) { devLog('Failed to load incentives:', err.message); }
     finally { setLoading(false); }
   }, []);
 
@@ -25,7 +26,7 @@ const ManagerIncentives = () => {
   const viewBills = async (month) => {
     setBillsMonth(month);
     try { const r = await axios.get(`${API}/manager/my-incentive-bills?month=${month}`); setBills(r.data.bills); }
-    catch (err) { console.debug('Failed to load bills:', err.message); }
+    catch (err) { devLog('Failed to load bills:', err.message); }
   };
 
   if (loading || (!data?.current && !data?.history?.length)) return null;

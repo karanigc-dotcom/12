@@ -20,6 +20,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { compressImage } from '@/utils/imageCompression';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -89,7 +90,7 @@ const PendingResolutions = () => {
         latitude = position.coords.latitude;
         longitude = position.coords.longitude;
       } catch (geoError) {
-        console.debug('Location unavailable:', geoError.message);
+        devLog('Location unavailable:', geoError.message);
       }
 
       const response = await axios.post(`${API}/manager/submit-resolution`, {

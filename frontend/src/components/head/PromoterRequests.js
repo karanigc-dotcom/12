@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { UserPlus, UserMinus, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -15,7 +16,7 @@ const PromoterRequests = () => {
   const fetchRequests = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoter-requests`); setRequests(r.data); }
-    catch (err) { console.debug('Failed to load requests:', err.message); }
+    catch (err) { devLog('Failed to load requests:', err.message); }
     finally { setLoading(false); }
   }, []);
 

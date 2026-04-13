@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Trash2, RefreshCw, UserPlus, UserMinus, AlertTriangle, RotateCcw } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
   const base = `${process.env.REACT_APP_BACKEND_URL}${apiPrefix}`;
@@ -27,7 +28,7 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
       if (actionFilter !== 'all') p.append('action', actionFilter);
       const r = await axios.get(`${base}/promoter-audit-log?${p}`);
       setData(r.data);
-    } catch (err) { console.debug("Fetch error:", err.message); }
+    } catch (err) { devLog("Fetch error:", err.message); }
     finally { setLoading(false); }
   }, [base, dateFrom, dateTo, actionFilter]);
 

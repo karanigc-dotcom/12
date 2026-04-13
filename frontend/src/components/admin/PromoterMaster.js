@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, UserCheck, Search, Upload, Download, Key, Copy } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -49,15 +50,15 @@ const PromoterMaster = () => {
       const data = r.data;
       if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
       else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
-    } catch (err) { console.debug('Failed to load promoters:', err.message); }
+    } catch (err) { devLog('Failed to load promoters:', err.message); }
   };
 
   const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { console.debug('Failed to load stores:', err.message); }
+    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
   };
 
   const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { console.debug('Failed to load brands:', err.message); }
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { devLog('Failed to load brands:', err.message); }
   };
 
   const handleSave = async () => {

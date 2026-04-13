@@ -401,7 +401,7 @@ async def get_admin_detailed_analytics(
         }
 
 
-async def _aggregate_status_counts(date_filter, store_filter):
+async def _aggregate_status_counts(date_filter: dict, store_filter: dict) -> dict[str, int]:
     """Aggregate submission counts by status."""
     pipeline = [
         {'$match': {**date_filter, **store_filter}},
@@ -411,7 +411,7 @@ async def _aggregate_status_counts(date_filter, store_filter):
     return {s['_id']: s['count'] for s in agg}
 
 
-async def _aggregate_store_summary(date_filter, store_filter):
+async def _aggregate_store_summary(date_filter: dict, store_filter: dict) -> list[dict]:
     """Aggregate per-store submission summaries."""
     pipeline = [
         {'$match': {**date_filter, **store_filter}},
@@ -426,7 +426,7 @@ async def _aggregate_store_summary(date_filter, store_filter):
     return await db.submissions.aggregate(pipeline).to_list(500)
 
 
-async def _aggregate_chart_data(date_filter_dict, store_filter, date_norm, num_days, now_utc):
+async def _aggregate_chart_data(date_filter_dict: dict, store_filter: dict, date_norm: dict, num_days: int, now_utc: datetime) -> list[dict]:
     """Aggregate daily chart data for a given range."""
     pipeline = [
         {'$match': {**date_filter_dict, **store_filter}},
@@ -448,7 +448,7 @@ async def _aggregate_chart_data(date_filter_dict, store_filter, date_norm, num_d
     return chart_data
 
 
-async def _aggregate_audit_stats(date_from_str, end_date_str, store_filter):
+async def _aggregate_audit_stats(date_from_str: str, end_date_str: str, store_filter: dict) -> dict[str, Any]:
     """Aggregate mobile audit statistics for a given date range."""
     audit_date_filter = build_date_filter(date_from_str, end_date_str)
     pipeline = [
@@ -718,7 +718,7 @@ def _format_stats(stores: list, tasks: list, store_summaries: list) -> dict:
     }
 
 
-def _build_single_day_summary(query_date, stores, tasks, submissions, mobile_audits) -> dict:
+def _build_single_day_summary(query_date: str, stores: list, tasks: list, submissions: list, mobile_audits: list) -> dict:
     store_summaries = []
     for store in stores:
         sid = store.get('storeId')
@@ -740,7 +740,7 @@ def _build_single_day_summary(query_date, stores, tasks, submissions, mobile_aud
     }
 
 
-def _compute_store_task_range(store_subs, task, date_list):
+def _compute_store_task_range(store_subs: list, task: dict, date_list: list[str]) -> dict:
     """Compute task completion stats for a store over a date range."""
     green_days = 0
     submitted_days = 0
@@ -761,7 +761,7 @@ def _compute_store_task_range(store_subs, task, date_list):
     }
 
 
-def _compute_store_audit_range(store_audits, date_list):
+def _compute_store_audit_range(store_audits: list, date_list: list[str]) -> dict:
     """Compute audit stats for a store over a date range."""
     audit_green_days = 0
     audit_has_days = 0
@@ -779,7 +779,7 @@ def _compute_store_audit_range(store_audits, date_list):
     }
 
 
-def _build_range_summary(query_start, query_end, total_days, date_list, stores, tasks, submissions, mobile_audits) -> dict:
+def _build_range_summary(query_start: str, query_end: str, total_days: int, date_list: list[str], stores: list, tasks: list, submissions: list, mobile_audits: list) -> dict:
     store_summaries = []
     for store in stores:
         sid = store.get('storeId')
@@ -1037,6 +1037,27 @@ async def trigger_sap_sync(current_user: User = Depends(get_current_user)):
     return await sync_sap_inventory()
 
 
+def _parse_sap_item(item: dict, idx: int) -> tuple[dict | None, dict | None]:
+    """Parse and validate a single SAP inventory item. Returns (doc, error)."""
+    whs = item.get('WhsCode', '').strip()
+    model = item.get('ItemName', '').strip()
+    serial = item.get('MnfSerial', '').strip()
+
+    if not whs or not serial:
+        return None, {'index': idx, 'error': 'Missing WhsCode or MnfSerial'}
+
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    return {
+        'id': str(uuid.uuid4()),
+        'storeId': whs,
+        'modelName': model,
+        'serialNumber': serial,
+        'uploadDate': today,
+        'source': 'sap_push',
+        'createdAt': datetime.now(timezone.utc).isoformat(),
+    }, None
+
+
 @router.post('/sap/push-inventory')
 async def sap_push_inventory(
     request: dict,
@@ -1052,40 +1073,23 @@ async def sap_push_inventory(
     if not SAP_PUSH_API_KEY or x_api_key != SAP_PUSH_API_KEY:
         raise HTTPException(status_code=401, detail='Invalid API key')
 
-    # Note: API key validation is handled below since we can't use Depends for external calls
-
     items = request.get('items', [])
     if not items:
         raise HTTPException(status_code=400, detail='No items provided. Expected {"items": [...]}')
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-
-    # Clear today's SAP inventory for fresh push
     await db.mobile_inventory.delete_many({'uploadDate': today, 'source': 'sap_push'})
 
     inserted = 0
-    errors = []
+    errors: list[dict] = []
     for idx, item in enumerate(items):
-        whs = item.get('WhsCode', '').strip()
-        model = item.get('ItemName', '').strip()
-        serial = item.get('MnfSerial', '').strip()
-
-        if not whs or not serial:
-            errors.append({'index': idx, 'error': 'Missing WhsCode or MnfSerial'})
+        doc, err = _parse_sap_item(item, idx)
+        if err:
+            errors.append(err)
             continue
-
-        await db.mobile_inventory.insert_one({
-            'id': str(uuid.uuid4()),
-            'storeId': whs,
-            'modelName': model,
-            'serialNumber': serial,
-            'uploadDate': today,
-            'source': 'sap_push',
-            'createdAt': datetime.now(timezone.utc).isoformat(),
-        })
+        await db.mobile_inventory.insert_one(doc)
         inserted += 1
 
-    # Generate audit tasks
     if inserted > 0:
         await generate_mobile_audit_tasks(today)
 

@@ -8,6 +8,7 @@ import { Slider } from '@/components/ui/slider';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { UserCheck, CheckCircle, Star, Loader2 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -37,7 +38,7 @@ const PromoterVerification = ({ storeId, onComplete }) => {
   const fetchPromoters = useCallback(async () => {
     setLoading(true);
     try { const r = await axios.get(`${API}/head/promoters-for-verification?store_id=${storeId}`); setData(r.data); }
-    catch (err) { console.debug('Failed to load promoters for verification:', err.message); }
+    catch (err) { devLog('Failed to load promoters for verification:', err.message); }
     finally { setLoading(false); }
   }, [storeId]);
 

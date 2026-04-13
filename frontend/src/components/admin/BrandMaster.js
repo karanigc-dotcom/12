@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, Tag, Download, Upload } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -20,7 +21,7 @@ const BrandMaster = () => {
   const [form, setForm] = useState({ name: '', category: 'Retail' });
 
   const fetchBrands = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { console.debug('Fetch error:', err.message); }
+    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { devLog('Fetch error:', err.message); }
   }, []);
 
   useEffect(() => { fetchBrands(); }, [fetchBrands]);

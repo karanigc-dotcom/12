@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Flame, Clock, AlertTriangle, Store, Target, Phone, Eye, ChevronDown, ChevronUp, Filter, RotateCcw, Users, Mic } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -28,7 +29,7 @@ const HeadLeads = () => {
     try {
       const res = await axios.get(`${API}/leads/filter-options`);
       setOptions(res.data);
-    } catch (err) { console.debug('Failed to load filter options:', err.message); }
+    } catch (err) { devLog('Failed to load filter options:', err.message); }
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -64,7 +65,7 @@ const HeadLeads = () => {
       const res = await axios.get(`${API}/leads/list?store_id=${storeId}&page_size=50`);
       setStoreLeads(res.data.leads || []);
     } catch (err) {
-      console.debug('Failed to load store leads:', err.message);
+      devLog('Failed to load store leads:', err.message);
     }
   }, [expandedStore]);
 
