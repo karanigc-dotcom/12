@@ -523,3 +523,122 @@ async def power_mobile_audit_results(date: str = None, current_user: User = Depe
     for t in audits:
         t['storeName'] = sm.get(t.get('storeId'), {}).get('name', 'Unknown')
     return audits
+
+
+IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+@router.get('/daily-tracker')
+async def power_daily_tracker(date: str = None, current_user: User = Depends(get_current_user)):
+    """Retail-head-wise daily task tracker for power user (scoped to assigned heads)."""
+    require_power_user(current_user)
+
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    query_date = date or ist.strftime('%Y-%m-%d')
+
+    # Scope to assigned retail heads
+    head_ids = current_user.assignedRetailHeads or []
+    if not head_ids:
+        return {'date': query_date, 'expectedTasks': 0, 'heads': []}
+
+    stores = await db.stores.find(
+        {'retailHeadId': {'$in': head_ids}},
+        {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1}
+    ).to_list(500)
+    head_store_map: dict[str, list] = {}
+    for s in stores:
+        hid = s.get('retailHeadId', '')
+        head_store_map.setdefault(hid, []).append(s)
+
+    head_users = await db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'id': 1, 'email': 1}).to_list(200)
+    head_email_map = {h['id']: h['email'] for h in head_users}
+
+    all_store_ids = [s['storeId'] for s in stores]
+    managers = await db.users.find(
+        {'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}, 'storeId': {'$in': all_store_ids}},
+        {'_id': 0, 'id': 1, 'email': 1, 'role': 1, 'storeId': 1}
+    ).to_list(2000)
+    store_manager_map: dict[str, list] = {}
+    for m in managers:
+        store_manager_map.setdefault(m.get('storeId', ''), []).append(m)
+
+    task_templates = await db.task_templates.find(
+        {'$or': [{'isActive': True}, {'isActive': {'$exists': False}}]},
+        {'_id': 0, 'id': 1}
+    ).to_list(100)
+    expected_tasks = len(task_templates)
+
+    submissions = await db.submissions.find(
+        {'date': query_date, 'storeId': {'$in': all_store_ids}},
+        {'_id': 0, 'storeId': 1, 'userId': 1, 'taskId': 1}
+    ).to_list(10000)
+    store_user_tasks: dict[str, set] = {}
+    for sub in submissions:
+        key = f"{sub.get('storeId')}|{sub.get('userId')}"
+        store_user_tasks.setdefault(key, set()).add(sub.get('taskId'))
+
+    audits = await db.mobile_audit_tasks.find(
+        {'date': query_date, 'storeId': {'$in': all_store_ids}},
+        {'_id': 0, 'storeId': 1, 'status': 1}
+    ).to_list(500)
+    audit_status_map = {a['storeId']: a.get('status', '') for a in audits}
+
+    confirmations = await db.attendance_confirmations.find(
+        {'date': query_date, 'storeId': {'$in': all_store_ids}},
+        {'_id': 0, 'storeId': 1}
+    ).to_list(500)
+    att_confirmed_stores = {c['storeId'] for c in confirmations}
+
+    result = []
+    for hid, head_stores in head_store_map.items():
+        total_managers = 0
+        submitted_managers = 0
+        audit_done = 0
+        att_done = 0
+        pending_names: list[str] = []
+        store_details = []
+
+        for store in head_stores:
+            sid = store['storeId']
+            store_mgrs = store_manager_map.get(sid, [])
+            total_managers += len(store_mgrs)
+
+            store_submitted = []
+            store_pending = []
+            for mgr in store_mgrs:
+                key = f"{sid}|{mgr['id']}"
+                if len(store_user_tasks.get(key, set())) > 0:
+                    store_submitted.append(mgr['email'])
+                    submitted_managers += 1
+                else:
+                    store_pending.append(mgr['email'])
+                    pending_names.append(mgr['email'])
+
+            a_done = audit_status_map.get(sid, '') == 'completed'
+            if a_done:
+                audit_done += 1
+            att_ok = sid in att_confirmed_stores
+            if att_ok:
+                att_done += 1
+
+            store_details.append({
+                'storeId': sid, 'storeName': store.get('name', sid),
+                'managers': len(store_mgrs),
+                'submittedCount': len(store_submitted), 'submittedNames': store_submitted,
+                'pendingCount': len(store_pending), 'pendingNames': store_pending,
+                'expectedTasks': expected_tasks,
+                'auditComplete': a_done, 'attendanceConfirmed': att_ok,
+            })
+
+        result.append({
+            'retailHeadId': hid, 'retailHeadEmail': head_email_map.get(hid, hid),
+            'totalStores': len(head_stores), 'totalManagers': total_managers,
+            'submittedManagers': submitted_managers,
+            'pendingManagers': total_managers - submitted_managers,
+            'pendingNames': pending_names,
+            'auditDone': audit_done, 'attendanceDone': att_done,
+            'stores': store_details,
+        })
+
+    result.sort(key=lambda x: x['pendingManagers'], reverse=True)
+    return {'date': query_date, 'expectedTasks': expected_tasks, 'heads': result}

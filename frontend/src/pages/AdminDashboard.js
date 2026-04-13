@@ -30,6 +30,7 @@ import LeadCreateForm from '@/components/crm/LeadCreateForm';
 import CrmDashboardView from '@/components/crm/CrmDashboardView';
 import LeadReporting from '@/components/crm/LeadReporting';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
+import DailyTracker from '@/components/admin/DailyTracker';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -39,6 +40,7 @@ const navGroups = [
     label: 'Dashboard',
     items: [
       { path: '/admin', label: 'Overview', icon: BarChart3 },
+      { path: '/admin/daily-tracker', label: 'Daily Tracker', icon: ClipboardCheck },
       { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
       { path: '/admin/submissions', label: 'Submissions', icon: Image },
     ],
@@ -194,6 +196,7 @@ const AdminDashboard = () => {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <Routes>
             <Route path="/" element={<AdminAnalytics stats={stats} />} />
+            <Route path="/daily-tracker" element={<DailyTracker apiPrefix={`${API}/admin`} />} />
             <Route path="/analytics" element={<AdminDetailedAnalytics />} />
             <Route path="/submissions" element={<AdminSubmissions />} />
             <Route path="/users" element={<UsersManagement />} />

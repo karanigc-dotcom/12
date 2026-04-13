@@ -62,6 +62,14 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Daily Task Tracker (April 2026)
+- New dedicated sidebar page for Admin (`/admin/daily-tracker`) and Power User (`/power/daily-tracker`)
+- Retail head-wise tabular summary: stores, submissions (done/total), mobile audit status, attendance confirmation
+- Shows pending manager names as red badges for quick identification
+- Click-to-expand store-level details with per-store submission/audit/attendance status
+- Date picker for viewing any day's tracker
+- Backend: `GET /api/admin/daily-tracker` and `GET /api/power/daily-tracker` (scoped to assigned heads)
+
 ### Lead Excel Export (April 2026)
 - `GET /api/leads/export-excel` — Exports all leads as Excel with 15 columns (role-scoped, supports status/priority/store filters). Color-coded status & priority cells.
 - `GET /api/leads/export-report-excel` — Exports lead report as 3-sheet Excel (Summary, By Store, By Promoter) with contacted%/won% metrics. Supports head/store/promoter/date filters.

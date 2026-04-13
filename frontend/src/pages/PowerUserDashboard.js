@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag, Zap, Target, Mic } from 'lucide-react';
+import { LogOut, BarChart3, TrendingUp, Image, Smartphone, MapPin, Store, Bot, UserCheck, Tag, Zap, Target, Mic, ClipboardCheck } from 'lucide-react';
 import AdminAnalytics from '@/components/admin/AdminAnalytics';
 import AdminDetailedAnalytics from '@/components/admin/AdminDetailedAnalytics';
 import AdminSubmissions from '@/components/admin/AdminSubmissions';
@@ -17,6 +17,7 @@ import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
+import DailyTracker from '@/components/admin/DailyTracker';
 import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -48,6 +49,7 @@ const PowerUserDashboard = () => {
 
   const navItems = [
     { path: '/power', label: 'Overview', icon: BarChart3 },
+    { path: '/power/daily-tracker', label: 'Daily Tracker', icon: ClipboardCheck },
     { path: '/power/analytics', label: 'Analytics', icon: TrendingUp },
     { path: '/power/submissions', label: 'Submissions', icon: Image },
     { path: '/power/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
@@ -97,6 +99,7 @@ const PowerUserDashboard = () => {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Routes>
           <Route path="/" element={<AdminAnalytics stats={stats} apiPrefix="/api/power" />} />
+          <Route path="/daily-tracker" element={<DailyTracker apiPrefix={`${API}/power`} />} />
           <Route path="/analytics" element={<AdminDetailedAnalytics apiPrefix="/api/power" />} />
           <Route path="/submissions" element={<AdminSubmissions apiPrefix="/api/power" />} />
           <Route path="/mobile-audit" element={<PowerMobileAudit />} />
