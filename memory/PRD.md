@@ -62,6 +62,11 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Contacted Leads Feature (April 2026)
+- **Manager/Promoter Tabs:** Added "Contacted" tab showing leads moved past "New" status (not closed). Today Actions now only shows New hot leads + any non-closed leads with follow-up due today
+- **Backend:** All dashboards (CRM, Manager, Promoter, Head, Power) and Report Summary now return `contacted`, `contactedRate` fields
+- **Reporting:** Head/Power/Admin CRM dashboards show Total / Contacted (%) / Won (%) summary cards. Store and Promoter tables include Contacted and Contacted% columns
+
 ## Pending / Backlog
 ### P1 - Upcoming
 - PDF export for MIS reports
