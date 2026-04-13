@@ -25,12 +25,12 @@ PROMOTER_ROLES = ['promoter']
 ALL_LEAD_ROLES = CRM_ROLES + HEAD_ROLES + MANAGER_ROLES + PROMOTER_ROLES + ['power_user']
 
 
-def require_lead_access(user: User):
+def require_lead_access(user: User) -> None:
     if user.role not in ALL_LEAD_ROLES:
         raise HTTPException(status_code=403, detail='No access to leads')
 
 
-def require_crm(user: User):
+def require_crm(user: User) -> None:
     if user.role not in CRM_ROLES:
         raise HTTPException(status_code=403, detail='CRM access required')
 
