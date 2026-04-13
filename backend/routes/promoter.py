@@ -21,6 +21,7 @@ router = APIRouter(tags=["Promoter Management"])
 
 IST_OFFSET = timedelta(hours=5, minutes=30)
 CATEGORIES = ['Retail', 'Mobile', 'Finance']
+ACTIVE_STATUS = {'$regex': '^active$', '$options': 'i'}
 
 
 # ==================== MODELS ====================
@@ -935,10 +936,11 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
     today = ist.strftime('%Y-%m-%d')
 
     # Filter by category based on manager type
-    p_query = {'storeId': current_user.storeId, 'status': 'Active'}
+    p_query = {'storeId': current_user.storeId, 'status': ACTIVE_STATUS}
     if current_user.role == 'manager_mobile':
         p_query['category'] = 'Mobile'
-    # manager and manager_accounts see all categories
+    elif current_user.role == 'manager':
+        p_query['category'] = {'$in': ['Retail', 'Finance']}
 
     promoters = await db.promoters.find(p_query, {'_id': 0}).sort('name', 1).to_list(5000)
 
@@ -1087,7 +1089,7 @@ async def get_head_promoters(store_id: str = None, category: str = None,
     """Retail head views promoters for their assigned stores."""
     _require_head(current_user)
     store_ids = current_user.assignedStores or []
-    query = {'storeId': {'$in': store_ids}, 'status': 'Active'}
+    query = {'storeId': {'$in': store_ids}, 'status': ACTIVE_STATUS}
     if store_id and store_id != 'all':
         query['storeId'] = store_id
     if category and category != 'all':
@@ -1175,13 +1177,10 @@ async def get_promoters_for_verification(store_id: str, current_user: User = Dep
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
-    # head_mobile only sees Mobile promoters; regular head sees all
-    p_query = {'storeId': store_id, 'status': 'Active'}
-    if current_user.role == 'head_mobile':
-        p_query['category'] = 'Mobile'
+    categories = ['Mobile'] if current_user.role == 'head_mobile' else ['Retail', 'Finance']
 
     promoters = await db.promoters.find(
-        p_query, {'_id': 0}
+        {'storeId': store_id, 'status': ACTIVE_STATUS, 'category': {'$in': categories}}, {'_id': 0}
     ).sort('name', 1).to_list(200)
 
     attendance = await db.promoter_attendance.find({'storeId': store_id, 'date': today}, {'_id': 0}).to_list(200)
@@ -1249,7 +1248,7 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
     today = ist.strftime('%Y-%m-%d')
     thirty_days_ago = (ist - timedelta(days=30)).strftime('%Y-%m-%d')
 
-    p_query = {'status': 'Active'}
+    p_query = {'status': ACTIVE_STATUS}
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
     if brand and brand != 'all':
@@ -1257,7 +1256,7 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
 
     # Use count + aggregation instead of loading all docs
     total = await db.promoters.count_documents(p_query)
-    all_brands = await db.promoters.distinct('brand', {'status': 'Active'} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
+    all_brands = await db.promoters.distinct('brand', {'status': ACTIVE_STATUS} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
 
     att_query = {'date': today}
     if store_ids:
@@ -1367,7 +1366,7 @@ async def head_promoter_detail(list_type: str, brand: str = None, current_user: 
 async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
-    p_query = {'status': 'Active'}
+    p_query = {'status': ACTIVE_STATUS}
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
     if brand and brand != 'all':

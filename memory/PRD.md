@@ -63,8 +63,9 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
 ### Promoter Visibility Bug Fix (April 2026)
-- **Root Cause:** `get_manager_store_promoters` filtered regular managers to only Retail/Finance categories, hiding Mobile promoters. Similarly, `get_promoters_for_verification` filtered regular heads to only Retail/Finance.
-- **Fix:** Regular `manager` and `head` now see ALL promoter categories. Only `manager_mobile` and `head_mobile` are restricted to Mobile category only.
+- **Root Cause:** Production data stored promoter status as `'active'` (lowercase) but all queries used `'Active'` (uppercase) — case mismatch returned 0 results
+- **Fix:** Added `ACTIVE_STATUS` constant using case-insensitive regex. Applied to 7 read queries across `promoter.py`: manager store-promoters, head promoters-for-verification, head promoters list, promoter dashboard, promoter detail list
+- Also fixed frontend status badge comparison in PromoterMaster.js to be case-insensitive
 
 ### Manager Mobile Audit Declutter (April 2026)
 - Verified audit items (green/AI-verified/manually approved) are hidden from the manager's mobile audit card
