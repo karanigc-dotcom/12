@@ -938,8 +938,7 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
     p_query = {'storeId': current_user.storeId, 'status': 'Active'}
     if current_user.role == 'manager_mobile':
         p_query['category'] = 'Mobile'
-    elif current_user.role == 'manager':
-        p_query['category'] = {'$in': ['Retail', 'Finance']}
+    # manager and manager_accounts see all categories
 
     promoters = await db.promoters.find(p_query, {'_id': 0}).sort('name', 1).to_list(5000)
 
@@ -1176,10 +1175,13 @@ async def get_promoters_for_verification(store_id: str, current_user: User = Dep
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
-    categories = ['Mobile'] if current_user.role == 'head_mobile' else ['Retail', 'Finance']
+    # head_mobile only sees Mobile promoters; regular head sees all
+    p_query = {'storeId': store_id, 'status': 'Active'}
+    if current_user.role == 'head_mobile':
+        p_query['category'] = 'Mobile'
 
     promoters = await db.promoters.find(
-        {'storeId': store_id, 'status': 'Active', 'category': {'$in': categories}}, {'_id': 0}
+        p_query, {'_id': 0}
     ).sort('name', 1).to_list(200)
 
     attendance = await db.promoter_attendance.find({'storeId': store_id, 'date': today}, {'_id': 0}).to_list(200)
