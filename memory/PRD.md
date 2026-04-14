@@ -69,6 +69,7 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Extracted nested ternaries: PromoterDashboard pctColor, IncentiveManagement PRICE_LABELS, LeadDetailDrawer TIMELINE_BORDERS, ManagerIncentives STATUS_COLORS, PromoterLeads EMPTY_MESSAGES + display lookup
 - Added useMemo: UsersManagement headUsers, VisitReports filteredHeads
 - Added Python type hints: head.py get_head_task_ids, audit.py generate_mobile_audit_tasks
+- Component splitting: StoresManagement 391->150L (StoreFormDialog), MobileAuditTask 413->173L (AuditPhotoDialog), PowerLeads 377->163L (HeadBreakdownTable+StorePerformanceRow+StoreLeadRow)
 
 ### Code Quality Fixes Round 5 (April 2026)
 - Fixed remaining hook dependency warnings: AdminVoiceNotes, PowerVoiceNotes, PromoterDashboard fetchToday, PowerUserDashboard fetchStats
