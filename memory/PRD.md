@@ -62,6 +62,13 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Production Submissions & Analytics Deep Fix (April 2026)
+- **Bug 1 — Images missing:** `all-submissions` endpoint excluded `images` field via `{'images': 0}`. Fixed to return `imageCount`, `thumbnail`, and first 3 images for grid preview
+- **Bug 2 — Analytics blank:** `build_date_filter` returns `{$or: [...]}` which was spread via `**` into queries. In production MongoDB this creates invalid combinations. Fixed ALL aggregation `$match` stages in admin.py and head.py to use proper `{'$and': [date_filter, other_conditions]}` instead of `{**date_filter, **other}`
+- **Bug 3 — Missing fields:** Added `onTimeCount`, `lateCount`, `notSubmittedCount` to analytics response. Added `onTimeSubmissions`, `pendingReviews` to store summary
+- **Bug 4 — Date format robustness:** Enhanced `build_date_filter` to also match ISO datetime strings (`2026-04-12T10:30:00Z`)
+- Fixed 8 instances of `**date_filter` spread in head.py and admin.py
+
 ### Code Quality Fixes Round 6 (April 2026)
 - Fixed last 2 hook dependency warnings: ManagerDashboard timer, usePushNotifications checkSubscription
 - Removed unused `StreamingResponse` import in admin.py

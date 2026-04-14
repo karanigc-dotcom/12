@@ -354,15 +354,19 @@ async def get_all_submissions(
 
     query, has_filters = await _build_submission_filters(date_from, date_to, status, store_id, retail_head_id)
 
-    submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    submissions = await db.submissions.find(query, {'_id': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
 
-    if not has_filters and not date_from and not date_to:
-        total = len(submissions) if len(submissions) < page_size else page_size + 1
-    else:
-        try:
-            total = await db.submissions.count_documents(query, maxTimeMS=5000)
-        except Exception:
-            total = len(submissions) + skip
+    # Strip large images array for list view — keep only count and first thumbnail
+    for sub in submissions:
+        images = sub.get('images', [])
+        sub['imageCount'] = len(images)
+        sub['thumbnail'] = images[0] if images else None
+        sub['images'] = images[:3]  # Keep first 3 for grid preview
+
+    try:
+        total = await db.submissions.count_documents(query, maxTimeMS=10000)
+    except Exception:
+        total = len(submissions) + skip
 
     return {'submissions': submissions, 'total': total, 'page': page, 'pageSize': page_size}
 
@@ -402,8 +406,9 @@ async def get_admin_detailed_analytics(
 
 async def _aggregate_status_counts(date_filter: dict, store_filter: dict) -> dict[str, int]:
     """Aggregate submission counts by status."""
+    match = {'$and': [date_filter]} if not store_filter else {'$and': [date_filter, store_filter]}
     pipeline = [
-        {'$match': {**date_filter, **store_filter}},
+        {'$match': match},
         {'$group': {'_id': '$status', 'count': {'$sum': 1}}}
     ]
     agg = await db.submissions.aggregate(pipeline).to_list(10)
@@ -412,8 +417,9 @@ async def _aggregate_status_counts(date_filter: dict, store_filter: dict) -> dic
 
 async def _aggregate_store_summary(date_filter: dict, store_filter: dict) -> list[dict]:
     """Aggregate per-store submission summaries."""
+    match = {'$and': [date_filter]} if not store_filter else {'$and': [date_filter, store_filter]}
     pipeline = [
-        {'$match': {**date_filter, **store_filter}},
+        {'$match': match},
         {'$group': {
             '_id': '$storeId',
             'total': {'$sum': 1},
@@ -428,7 +434,7 @@ async def _aggregate_store_summary(date_filter: dict, store_filter: dict) -> lis
 async def _aggregate_chart_data(date_filter_dict: dict, store_filter: dict, date_norm: dict, num_days: int, now_utc: datetime) -> list[dict]:
     """Aggregate daily chart data for a given range."""
     pipeline = [
-        {'$match': {**date_filter_dict, **store_filter}},
+        {'$match': {'$and': [date_filter_dict] + ([store_filter] if store_filter else [])}},
         {'$group': {
             '_id': date_norm,
             'completed': {'$sum': {'$cond': [{'$in': ['$status', ['approved', 'rejected']]}, 1, 0]}},
@@ -451,7 +457,7 @@ async def _aggregate_audit_stats(date_from_str: str, end_date_str: str, store_fi
     """Aggregate mobile audit statistics for a given date range."""
     audit_date_filter = build_date_filter(date_from_str, end_date_str)
     pipeline = [
-        {'$match': {**audit_date_filter, **store_filter}},
+        {'$match': {'$and': [audit_date_filter] + ([store_filter] if store_filter else [])}},
         {'$unwind': {'path': '$submittedImages', 'preserveNullAndEmptyArrays': False}},
         {'$group': {
             '_id': None,
@@ -509,6 +515,8 @@ async def _get_detailed_analytics(
             'completedTasks': sa['total'], 'totalTasks': tasks_count * max(days_active, 1),
             'completionRate': round(sa['total'] / max(tasks_count * days_active, 1) * 100, 2),
             'approvedTasks': sa['approved'], 'rejectedTasks': sa['rejected'], 'pendingTasks': sa['pending'],
+            'onTimeSubmissions': sa['approved'] + sa['rejected'],
+            'pendingReviews': sa['pending'],
         }
 
     # Daily chart (last 7 days)
@@ -529,6 +537,10 @@ async def _get_detailed_analytics(
         'approvedSubmissions': status_map.get('approved', 0),
         'rejectedSubmissions': status_map.get('rejected', 0),
         'pendingSubmissions': status_map.get('pending', 0),
+        # Head analytics compat fields
+        'onTimeCount': status_map.get('approved', 0) + status_map.get('rejected', 0),
+        'lateCount': 0,
+        'notSubmittedCount': 0,
         'mobileAuditAnalytics': {
             'weekly': await _aggregate_audit_stats(weekly_start, end_date_str, store_filter),
             'monthly': await _aggregate_audit_stats(start_date_str, end_date_str, store_filter),

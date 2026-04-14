@@ -70,14 +70,13 @@ async def get_head_submissions(
     if period == 'daily':
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         date_filter = build_date_filter(today, today)
-        query.update(date_filter)
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
         end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         date_filter = build_date_filter(start_date, end_date)
-        query.update(date_filter)
 
-    submissions = await db.submissions.find(query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
+    final_query = {'$and': [date_filter, query]}
+    submissions = await db.submissions.find(final_query, {'_id': 0, 'images': 0}).sort('submittedAt', -1).skip(skip).limit(page_size).to_list(page_size)
     return submissions
 
 
@@ -105,11 +104,12 @@ async def get_pending_stores(
         date_filter = build_date_filter(start_date, end_date)
 
     # Find stores that HAVE submitted
-    sub_query = {'storeId': {'$in': assigned}, **date_filter}
+    sub_extra = {'storeId': {'$in': assigned}}
     if task_ids:
-        sub_query['taskTemplateId'] = {'$in': task_ids}
+        sub_extra['taskTemplateId'] = {'$in': task_ids}
     else:
-        sub_query['taskTemplateId'] = '__none__'
+        sub_extra['taskTemplateId'] = '__none__'
+    sub_query = {'$and': [date_filter, sub_extra]}
 
     submitted_store_ids = await db.submissions.distinct('storeId', sub_query)
 
@@ -191,15 +191,14 @@ async def get_head_analytics(period: str = 'daily', current_user: User = Depends
     if period == 'daily':
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         date_filter = build_date_filter(today, today)
-        base_query.update(date_filter)
     else:
         start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')
         end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         date_filter = build_date_filter(start_date, end_date)
-        base_query.update(date_filter)
 
+    final_query = {'$and': [date_filter, base_query]}
     submissions = await db.submissions.find(
-        base_query, {'_id': 0, 'status': 1, 'rating': 1}
+        final_query, {'_id': 0, 'status': 1, 'rating': 1}
     ).limit(5000).to_list(5000)
 
     total = len(submissions)
@@ -238,16 +237,14 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
         {'_id': 0}
     ).limit(MAX_PAGE_SIZE).to_list(MAX_PAGE_SIZE)
 
-    # Filter submissions to only those for this head's tasks — supports both string and Date type dates
+    # Filter submissions — use $and to properly combine date filter with other conditions
     date_filter = build_date_filter(start_date, end_date)
-    sub_query = {
-        'storeId': {'$in': current_user.assignedStores or []},
-        **date_filter,
-    }
+    sub_extra = {'storeId': {'$in': current_user.assignedStores or []}}
     if task_ids:
-        sub_query['taskTemplateId'] = {'$in': task_ids}
+        sub_extra['taskTemplateId'] = {'$in': task_ids}
     else:
-        sub_query['taskTemplateId'] = '__none__'
+        sub_extra['taskTemplateId'] = '__none__'
+    sub_query = {'$and': [date_filter, sub_extra]}
 
     submissions = await db.submissions.find(
         sub_query,
@@ -258,13 +255,10 @@ async def get_head_detailed_analytics(period: str = 'daily', current_user: User 
     for s in submissions:
         s['date'] = normalize_date_value(s.get('date'))
 
-    # Mobile Audit Analytics — supports both date types
+    # Mobile Audit Analytics — proper $and for date+store filter
     audit_date_filter = build_date_filter(start_date, end_date)
     monthly_audit_tasks = await db.mobile_audit_tasks.find(
-        {
-            'storeId': {'$in': current_user.assignedStores or []},
-            **audit_date_filter,
-        },
+        {'$and': [audit_date_filter, {'storeId': {'$in': current_user.assignedStores or []}}]},
         {'_id': 0, 'date': 1, 'storeId': 1, 'status': 1, 'submittedImages.verificationStatus': 1}
     ).to_list(5000)
 
