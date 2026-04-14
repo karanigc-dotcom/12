@@ -26,6 +26,7 @@ const AttendanceReport = ({ apiPrefix = '/api/admin' }) => {
       const res = await axios.get(`${base}/location-report?date=${dateStr}`);
       setReport(res.data);
     } catch (err) {
+      console.error('Failed to load attendance report:', err.message);
     } finally {
       setLoading(false);
     }

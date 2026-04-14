@@ -48,7 +48,6 @@ const HeadDashboard = () => {
     } catch (error) {
       toast.error('Failed to load submissions');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchAnalytics = useCallback(async (selectedPeriod) => {
@@ -59,7 +58,6 @@ const HeadDashboard = () => {
     } catch (error) {
       toast.error('Failed to load analytics');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchData = useCallback(async (selectedPeriod) => {
@@ -71,8 +69,7 @@ const HeadDashboard = () => {
     if (location.pathname === '/head' || location.pathname === '/head/submissions') {
       fetchData('daily');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
+  }, [location.pathname, fetchData]);
 
   const handleSubmissionClick = async (submission) => {
     try {

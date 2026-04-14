@@ -33,7 +33,6 @@ const PromoterDashboardPage = () => {
     try { const r = await axios.get(`${API}/promoter/today`); setData(r.data); }
     catch (err) { devLog('Dashboard fetch error:', err.message); }
     finally { setLoading(false); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { fetchToday(); }, [fetchToday]);

@@ -189,18 +189,8 @@ async def create_store(store_data: StoreCreate, current_user: User = Depends(get
     return store_obj
 
 
-@router.put('/stores/{store_id}', response_model=Store)
-async def update_store(store_id: str, store_data: StoreCreate, current_user: User = Depends(get_current_user)):
-    """Update a store."""
-    require_admin(current_user)
-
-    retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
-    if not retail_head:
-        raise HTTPException(status_code=404, detail='Retail head not found')
-
-    old_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
-
-    # Update assignedStores for all head types
+async def _sync_head_assignments(old_store: dict | None, store_data: StoreCreate) -> None:
+    """Sync assignedStores arrays when head assignments change."""
     head_fields = [
         ('retailHeadId', store_data.retailHeadId),
         ('retailHeadMobileId', store_data.retailHeadMobileId),
@@ -216,7 +206,10 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
             if new_id:
                 await db.users.update_one({'id': new_id}, {'$addToSet': {'assignedStores': store_data.storeId}})
 
-    head_names = {}
+
+async def _resolve_role_names(store_data: StoreCreate) -> dict[str, str | None]:
+    """Look up display names for optional head/manager role fields."""
+    name_map: dict[str, str | None] = {}
     for field, uid in [('retailHeadMobile', store_data.retailHeadMobileId),
                        ('marketingHead', store_data.marketingHeadId),
                        ('accountsHead', store_data.accountsHeadId),
@@ -224,9 +217,24 @@ async def update_store(store_id: str, store_data: StoreCreate, current_user: Use
                        ('storeAccounts', store_data.storeAccountsId)]:
         if uid:
             u = await db.users.find_one({'id': uid}, {'_id': 0, 'email': 1})
-            head_names[f'{field}Name'] = u['email'] if u else ''
+            name_map[f'{field}Name'] = u['email'] if u else ''
         else:
-            head_names[f'{field}Name'] = None
+            name_map[f'{field}Name'] = None
+    return name_map
+
+
+@router.put('/stores/{store_id}', response_model=Store)
+async def update_store(store_id: str, store_data: StoreCreate, current_user: User = Depends(get_current_user)):
+    """Update a store."""
+    require_admin(current_user)
+
+    retail_head = await db.users.find_one({'id': store_data.retailHeadId}, {'_id': 0})
+    if not retail_head:
+        raise HTTPException(status_code=404, detail='Retail head not found')
+
+    old_store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    await _sync_head_assignments(old_store, store_data)
+    head_names = await _resolve_role_names(store_data)
 
     # Set storeId for new manager types
     for uid in [store_data.storeManagerMobileId, store_data.storeAccountsId]:

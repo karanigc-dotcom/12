@@ -36,7 +36,6 @@ export const usePushNotifications = () => {
     } catch (error) {
       devLog('Push subscription check failed:', error.message);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -109,7 +108,6 @@ export const usePushNotifications = () => {
       setLoading(false);
       return false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSupported]);
 
   const unsubscribe = useCallback(async () => {
@@ -135,7 +133,6 @@ export const usePushNotifications = () => {
       setLoading(false);
       return false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {

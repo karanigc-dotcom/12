@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -54,14 +54,14 @@ const IncentiveManagement = () => {
   });
   const [newSlab, setNewSlab] = useState({ minQty: '', amount: '' });
 
-  useEffect(() => { fetchRules(); fetchOverview(); }, [month]);
-
-  const fetchRules = async () => {
+  const fetchRules = useCallback(async () => {
     try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (err) { devLog('Fetch error:', err.message); }
-  };
-  const fetchOverview = async () => {
+  }, []);
+  const fetchOverview = useCallback(async () => {
     try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (err) { devLog('Fetch error:', err.message); }
-  };
+  }, [month]);
+
+  useEffect(() => { fetchRules(); fetchOverview(); }, [fetchRules, fetchOverview]);
 
   const handleSave = async () => {
     if (!form.name || !form.category) { toast.error('Name and Category required'); return; }

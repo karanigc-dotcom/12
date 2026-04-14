@@ -28,15 +28,15 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
   const [selectedVisit, setSelectedVisit] = useState(null);
   const [visitDetail, setVisitDetail] = useState(null);
 
-  useEffect(() => { fetchHeads(); }, []);
-  useEffect(() => { fetchReport(); }, [dateFrom, dateTo, headFilter, headTypeFilter]);
-
-  const fetchHeads = async () => {
+  const fetchHeads = useCallback(async () => {
     try {
       const res = await axios.get(`${base}/users`);
       setHeads(Array.isArray(res.data) ? res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : res.data);
     } catch (err) { devLog('Failed to load heads:', err.message); }
-  };
+  }, [base]);
+
+  useEffect(() => { fetchHeads(); }, [fetchHeads]);
+  useEffect(() => { fetchReport(); }, [fetchReport]);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);

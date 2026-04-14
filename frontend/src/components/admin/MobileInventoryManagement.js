@@ -37,6 +37,7 @@ const MobileInventoryManagement = () => {
       setAuditResults(auditRes.data);
       setFailedAudits(failedRes.data);
     } catch (error) {
+      console.error('Failed to load mobile inventory data:', error.message);
     } finally { setLoading(false); }
   };
 

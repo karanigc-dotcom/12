@@ -37,7 +37,6 @@ const InchargePromoterMaster = () => {
 
   const fetchStores = useCallback(async () => {
     try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (err) { toast.error('Failed to load stores'); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchPromoters = useCallback(async () => {
@@ -45,7 +44,6 @@ const InchargePromoterMaster = () => {
     if (search) p.append('search', search);
     if (storeFilter !== 'all') p.append('store_id', storeFilter);
     try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (err) { toast.error('Failed to load promoters'); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, search, storeFilter]);
 
   useEffect(() => { fetchPromoters(); }, [fetchPromoters]);
@@ -127,7 +125,6 @@ const PendingCredentials = () => {
 
   const fetchPending = useCallback(async () => {
     try { const r = await axios.get(`${API}/incharge/pending-credentials`); setData(r.data); } catch (err) { toast.error('Failed to load pending credentials'); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { fetchPending(); }, [fetchPending]);
@@ -183,7 +180,6 @@ const InchargeRequests = () => {
 
   const fetchRequests = useCallback(async () => {
     try { const r = await axios.get(`${API}/incharge/promoter-requests`); setRequests(r.data); } catch (err) { toast.error('Failed to load requests'); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { fetchRequests(); }, [fetchRequests]);

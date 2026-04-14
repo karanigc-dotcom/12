@@ -109,33 +109,9 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
             if not any(row):
                 continue
             results['total'] += 1
-            try:
-                email = _get_cell(row, col_map, 'email')
-                password = _get_cell(row, col_map, 'password')
-                role = _get_cell(row, col_map, 'role', 'manager').lower()
-                store_id = _get_cell(row, col_map, 'storeId')
-
-                validation = _validate_user_row(email, password, role, store_id, VALID_ROLES, MANAGER_ROLES, existing_emails, row_idx)
-                if validation == 'skip':
-                    results['skipped'] += 1
-                    continue
-                if validation is not None:
-                    results['errors'].append(validation)
-                    continue
-
-                user_doc = _build_user_doc(email, password, role, store_id, store_names, MANAGER_ROLES)
-                user_ops.append(InsertOne(user_doc))
-                existing_emails.add(email)
-                results['created'] += 1
-
-                # Link specialized managers to their store
-                if store_id and role == 'manager_mobile':
-                    await db.stores.update_one({'storeId': store_id}, {'$set': {'storeManagerMobileId': user_doc['id'], 'storeManagerMobileName': email}})
-                elif store_id and role == 'manager_accounts':
-                    await db.stores.update_one({'storeId': store_id}, {'$set': {'storeAccountsId': user_doc['id'], 'storeAccountsName': email}})
-
-            except Exception as e:
-                results['errors'].append({'row': row_idx, 'email': _get_cell(row, col_map, 'email', 'N/A'), 'error': str(e)})
+            op = await _process_user_row(row, row_idx, col_map, VALID_ROLES, MANAGER_ROLES, existing_emails, store_names, results)
+            if op:
+                user_ops.append(InsertOne(op))
 
         if user_ops:
             await db.users.bulk_write(user_ops, ordered=False)
@@ -144,6 +120,43 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
 
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
+
+
+async def _process_user_row(
+    row: tuple, row_idx: int, col_map: dict,
+    valid_roles: set, manager_roles: set,
+    existing_emails: set, store_names: dict, results: dict
+) -> dict | None:
+    """Process a single row from bulk upload. Returns user doc or None."""
+    try:
+        email = _get_cell(row, col_map, 'email')
+        password = _get_cell(row, col_map, 'password')
+        role = _get_cell(row, col_map, 'role', 'manager').lower()
+        store_id = _get_cell(row, col_map, 'storeId')
+
+        validation = _validate_user_row(email, password, role, store_id, valid_roles, manager_roles, existing_emails, row_idx)
+        if validation == 'skip':
+            results['skipped'] += 1
+            return None
+        if validation is not None:
+            results['errors'].append(validation)
+            return None
+
+        user_doc = _build_user_doc(email, password, role, store_id, store_names, manager_roles)
+        existing_emails.add(email)
+        results['created'] += 1
+
+        # Link specialized managers to their store
+        if store_id and role == 'manager_mobile':
+            await db.stores.update_one({'storeId': store_id}, {'$set': {'storeManagerMobileId': user_doc['id'], 'storeManagerMobileName': email}})
+        elif store_id and role == 'manager_accounts':
+            await db.stores.update_one({'storeId': store_id}, {'$set': {'storeAccountsId': user_doc['id'], 'storeAccountsName': email}})
+
+        return user_doc
+
+    except Exception as e:
+        results['errors'].append({'row': row_idx, 'email': _get_cell(row, col_map, 'email', 'N/A'), 'error': str(e)})
+        return None
 
 
 async def _resolve_store_roles(row: tuple, results: dict, row_idx: int, store_id: str) -> dict:

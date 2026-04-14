@@ -2,13 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 import { toast } from 'sonner';
 import { LogOut, Calendar } from 'lucide-react';
-import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { format } from 'date-fns';
 import DeadlineReminder from '@/components/manager/DeadlineReminder';
 import NotificationSettings from '@/components/manager/NotificationSettings';
 import MobileAuditTask from '@/components/manager/MobileAuditTask';
@@ -21,6 +17,7 @@ import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 import TaskCard from '@/components/manager/TaskCard';
 import SubmitTaskDialog from '@/components/manager/SubmitTaskDialog';
+import { ManagerProgressCard, SubmissionHistoryList } from '@/components/manager/ManagerDashboardParts';
 import { compressImage } from '@/utils/imageCompression';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -42,7 +39,6 @@ const ManagerDashboard = () => {
   useEffect(() => {
     const timer = setInterval(() => setCurrentMinute(Date.now()), 60_000);
     return () => clearInterval(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchTasks = useCallback(async () => {
@@ -52,7 +48,6 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load tasks');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchTodayStatus = useCallback(async () => {
@@ -62,7 +57,6 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load status');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchSubmissions = useCallback(async () => {
@@ -72,7 +66,6 @@ const ManagerDashboard = () => {
     } catch (err) {
       toast.error('Failed to load submissions');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -246,29 +239,7 @@ const ManagerDashboard = () => {
         {/* Push Notification Settings */}
         <NotificationSettings />
 
-        {todayStatus && (
-          <Card className="card-hover" data-testid="today-progress-card">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-lg">Today's Progress</CardTitle>
-                  <CardDescription className="text-sm mt-1">
-                    {format(new Date(), 'EEEE, MMMM d, yyyy')}
-                  </CardDescription>
-                </div>
-                <div className="text-right">
-                  <div className="text-3xl font-bold text-primary">{completionPercentage}%</div>
-                  <div className="text-xs text-muted-foreground">
-                    {todayStatus.completedTasks}/{todayStatus.totalTasks} completed
-                  </div>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <Progress value={completionPercentage} className="h-3" />
-            </CardContent>
-          </Card>
-        )}
+        <ManagerProgressCard todayStatus={todayStatus} completionPercentage={completionPercentage} />
 
         <Tabs defaultValue="today" className="w-full">
           <TabsList className="grid w-full grid-cols-3">
@@ -297,50 +268,7 @@ const ManagerDashboard = () => {
           </TabsContent>
 
           <TabsContent value="history" className="space-y-4 mt-6">
-            {submissions.map((submission) => (
-              <Card key={submission.id} className="card-hover" data-testid={`submission-${submission.id}`}>
-                <CardHeader>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <CardTitle className="text-base">{submission.taskTitle}</CardTitle>
-                      <CardDescription className="text-xs mt-1">
-                        {format(new Date(submission.submittedAt), 'MMM d, yyyy - h:mm a')}
-                      </CardDescription>
-                    </div>
-                    <span className={`status-badge status-${submission.status}`}>
-                      {submission.status}
-                    </span>
-                  </div>
-                </CardHeader>
-                {(submission.rating || submission.comments) && (
-                  <CardContent>
-                    {submission.rating && (
-                      <div className="mb-2">
-                        <Label className="text-xs text-muted-foreground">Rating</Label>
-                        <div className="flex items-center space-x-1 mt-1">
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <span
-                              key={star}
-                              className={`text-lg ${
-                                star <= submission.rating ? 'text-yellow-500' : 'text-gray-300'
-                              }`}
-                            >
-                              ★
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {submission.comments && (
-                      <div>
-                        <Label className="text-xs text-muted-foreground">Feedback</Label>
-                        <p className="text-sm mt-1">{submission.comments}</p>
-                      </div>
-                    )}
-                  </CardContent>
-                )}
-              </Card>
-            ))}
+            <SubmissionHistoryList submissions={submissions} />
           </TabsContent>
         </Tabs>
       </main>
