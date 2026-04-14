@@ -93,7 +93,7 @@ class TestImageDeletionE2E:
         data = response.json()
         print(f"Mobile audit response: {data}")
 
-        assert data.get('hasAuditTask') is True, "No audit task created for manager's store"
+        assert data.get('hasAuditTask') == True, "No audit task created for manager's store"
 
         audit_task = data.get('auditTask')
         assert audit_task is not None, "auditTask missing"
@@ -178,11 +178,11 @@ class TestImageDeletionE2E:
 
             # Verify logic: if verified, imageDeleted should be True
             if verification_status == 'verified':
-                assert image_deleted is True, \
+                assert image_deleted == True, \
                     f"CRITICAL: imageDeleted should be True when verification status is 'verified', got {image_deleted}"
                 print("✓ PASS: Image deleted after successful verification")
             else:
-                assert image_deleted is False, \
+                assert image_deleted == False, \
                     f"imageDeleted should be False when verification status is '{verification_status}', got {image_deleted}"
                 print(f"✓ PASS: Image preserved because verification status is '{verification_status}'")
 

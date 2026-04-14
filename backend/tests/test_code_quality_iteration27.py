@@ -182,7 +182,7 @@ class TestLeadValidation:
         response = requests.post(f"{BASE_URL}/api/leads/create", json=lead_data, headers=headers, timeout=15)
         assert response.status_code == 200, f"Lead creation failed: {response.text}"
         data = response.json()
-        assert data.get("success") is True, "Lead creation not successful"
+        assert data.get("success") == True, "Lead creation not successful"
         assert "lead" in data, "No lead in response"
         assert data["lead"]["mobileNumber"] == "9876543210", "Mobile number mismatch"
         print(f"✓ Lead created successfully: {data['lead']['id']}")

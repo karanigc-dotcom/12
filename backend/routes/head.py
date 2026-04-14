@@ -27,7 +27,7 @@ def require_head(current_user: User):
         raise HTTPException(status_code=403, detail='Head access required')
 
 
-async def get_head_task_ids(role: str):
+async def get_head_task_ids(role: str) -> list[str]:
     """Get task template IDs that this head type is responsible for reviewing."""
     task_query = {'reviewerHeadType': role}
     tasks = await db.task_templates.find(task_query, {'_id': 0, 'id': 1}).to_list(500)

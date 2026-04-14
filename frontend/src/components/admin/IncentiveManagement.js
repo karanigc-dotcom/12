@@ -11,6 +11,12 @@ import { toast } from 'sonner';
 import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw } from 'lucide-react';
 import { devLog } from '@/utils/logger';
 
+const PRICE_LABELS = {
+  at_mop1: 'Incentive only if unit price >= MOP1',
+  at_mop3: 'Incentive only if unit price >= MOP3',
+};
+const getPriceLabel = (cond, pct) => PRICE_LABELS[cond] || `Incentive only if unit price >= ${cond.startsWith('mop1') ? 'MOP1' : 'MOP3'} - ${pct || 0}%`;
+
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const getRuleScopeLabel = (rule) => {
@@ -245,9 +251,7 @@ const IncentiveManagement = () => {
                     )}
                     {form.priceCondition !== 'none' && (
                       <p className="text-xs text-muted-foreground">
-                        {form.priceCondition === 'at_mop1' ? 'Incentive only if unit price >= MOP1' :
-                         form.priceCondition === 'at_mop3' ? 'Incentive only if unit price >= MOP3' :
-                         `Incentive only if unit price >= ${form.priceCondition.startsWith('mop1') ? 'MOP1' : 'MOP3'} - ${form.priceThresholdPercent || 0}%`}
+                        {getPriceLabel(form.priceCondition, form.priceThresholdPercent)}
                       </p>
                     )}
                   </div>

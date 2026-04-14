@@ -17,6 +17,11 @@ const STATUSES = ['Contacted', 'Not Reachable', 'Interested', 'Not Interested', 
 const PRIORITY_BADGE = { 'Hot': 'bg-red-500 text-white', 'Warm': 'bg-yellow-500 text-white', 'Cold': 'bg-blue-400 text-white' };
 const TEMP_COLOR = { 'Hot': 'text-red-600', 'Warm': 'text-yellow-600', 'Cold': 'text-blue-500' };
 
+const TIMELINE_BORDERS = {
+  voice_note: 'border-green-400', escalation: 'border-orange-400',
+  ai_score: 'border-blue-400', remark: 'border-purple-400',
+};
+
 const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
   const [updateStatus, setUpdateStatus] = useState('');
   const [updateNotes, setUpdateNotes] = useState('');
@@ -157,13 +162,7 @@ const LeadDetailDrawer = ({ lead, onClose, onRefresh }) => {
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Timeline</p>
             <div className="space-y-2 max-h-[200px] overflow-y-auto">
               {timeline.map((event) => (
-                <div key={event.id} className={`flex gap-2 text-xs border-l-2 pl-3 py-1 ${
-                  event.type === 'voice_note' ? 'border-green-400' :
-                  event.type === 'escalation' ? 'border-orange-400' :
-                  event.type === 'ai_score' ? 'border-blue-400' :
-                  event.type === 'remark' ? 'border-purple-400' :
-                  'border-gray-200'
-                }`}>
+                <div key={event.id} className={`flex gap-2 text-xs border-l-2 pl-3 py-1 ${TIMELINE_BORDERS[event.type] || 'border-gray-200'}`}>
                   <div className="flex-1">
                     {event.type === 'voice_note' && <span className="inline-flex items-center gap-1 text-green-700 font-medium"><Mic className="w-3 h-3" />Voice Note</span>}
                     <p className="text-foreground">{event.note}</p>

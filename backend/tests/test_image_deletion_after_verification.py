@@ -298,10 +298,10 @@ class TestAPIResponseStructure:
             print(f"Image deleted: {image_deleted}")
 
             if verification_status == 'verified':
-                assert image_deleted is True, "imageDeleted should be True when verified"
+                assert image_deleted == True, "imageDeleted should be True when verified"
                 print("✓ Verified submission - imageDeleted: True as expected")
             else:
-                assert image_deleted is False, "imageDeleted should be False when not verified"
+                assert image_deleted == False, "imageDeleted should be False when not verified"
                 print(f"✓ Non-verified ({verification_status}) - imageDeleted: False as expected")
         else:
             # Could be geo-fence error or other valid error

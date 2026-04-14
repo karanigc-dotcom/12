@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,6 +33,8 @@ const UsersManagement = () => {
     assignedStores: [],
     assignedRetailHeads: [],
   });
+
+  const headUsers = useMemo(() => users.filter(u => u.role === 'head'), [users]);
 
   useEffect(() => {
     fetchUsers();
@@ -192,7 +194,7 @@ const UsersManagement = () => {
                   <Label>Assign Retail Heads</Label>
                   <p className="text-xs text-muted-foreground mb-2">Select one or more retail heads. The power user will see data from all stores under these heads.</p>
                   <div className="border rounded-md p-3 space-y-2 max-h-48 overflow-y-auto" data-testid="retail-head-checklist">
-                    {users.filter(u => u.role === 'head').map((head) => {
+                    {headUsers.map((head) => {
                       const isChecked = (formData.assignedRetailHeads || []).includes(head.id);
                       return (
                         <label key={head.id} className="flex items-center gap-2 cursor-pointer hover:bg-muted/50 px-2 py-1 rounded">

@@ -24,6 +24,8 @@ const TIMELINE_BORDERS = {
   returned_to_manager: 'border-green-400',
 };
 
+const EMPTY_MESSAGES = { action: 'No actions needed today', contacted: 'No contacted leads yet', all: 'No leads assigned to you yet' };
+
 const PromoterLeads = () => {
   const [dashboard, setDashboard] = useState(null);
   const [leads, setLeads] = useState([]);
@@ -87,12 +89,14 @@ const PromoterLeads = () => {
       </div>
 
       <div className="space-y-2">
-        {(view === 'action' ? (dashboard?.actionList || []) : view === 'contacted' ? (dashboard?.contactedList || []) : leads).length === 0 ? (
-          <Card><CardContent className="py-8 text-center text-muted-foreground">
-            {view === 'action' ? 'No actions needed today' : view === 'contacted' ? 'No contacted leads yet' : 'No leads assigned to you yet'}
-          </CardContent></Card>
-        ) : (
-          (view === 'action' ? (dashboard?.actionList || []) : view === 'contacted' ? (dashboard?.contactedList || []) : leads).map((lead) => (
+        {(() => {
+          const displayLeads = { action: dashboard?.actionList || [], contacted: dashboard?.contactedList || [], all: leads }[view] || leads;
+          if (displayLeads.length === 0) {
+            return (<Card><CardContent className="py-8 text-center text-muted-foreground">
+              {EMPTY_MESSAGES[view] || 'No leads'}
+            </CardContent></Card>);
+          }
+          return displayLeads.map((lead) => (
             <Card key={lead.id} className="cursor-pointer hover:shadow-md transition-all"
               onClick={() => setSelectedLead(lead)} data-testid={`promo-lead-${lead.id}`}>
               <CardContent className="p-3">
@@ -121,7 +125,7 @@ const PromoterLeads = () => {
               </CardContent>
             </Card>
           ))
-        )}
+        })()}
       </div>
 
       {selectedLead && (

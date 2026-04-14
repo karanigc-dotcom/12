@@ -1,6 +1,5 @@
 """Admin routes - user, task, store management and analytics."""
 from fastapi import APIRouter, HTTPException, Depends, Header
-from fastapi.responses import StreamingResponse
 from typing import Optional, Any
 from datetime import datetime, timezone, timedelta
 import uuid

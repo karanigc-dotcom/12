@@ -117,7 +117,7 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
         raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
 
 
-async def generate_mobile_audit_tasks(date: str):
+async def generate_mobile_audit_tasks(date: str) -> int:
     """Generate random mobile audit tasks for all stores with inventory.
     Prioritises serial numbers that haven't been audited yet so that
     over a period of days every phone gets checked before repeats happen."""

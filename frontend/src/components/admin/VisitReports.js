@@ -66,6 +66,11 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
     return [...new Set(report.frequency.flatMap(f => Object.keys(f.months)))].sort();
   }, [report]);
 
+  const filteredHeads = useMemo(() =>
+    heads.filter(h => headTypeFilter === 'all' || h.role === headTypeFilter),
+    [heads, headTypeFilter]
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
@@ -100,7 +105,7 @@ const VisitReports = ({ apiPrefix = '/api/admin' }) => {
           <SelectTrigger className="w-[200px]"><SelectValue placeholder="All Heads" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Heads</SelectItem>
-            {heads.filter(h => headTypeFilter === 'all' || h.role === headTypeFilter).map(h => (
+            {filteredHeads.map(h => (
               <SelectItem key={h.id} value={h.id}>{h.name || h.email} <span className="text-muted-foreground">({HEAD_LABELS[h.role] || h.role})</span></SelectItem>
             ))}
           </SelectContent>

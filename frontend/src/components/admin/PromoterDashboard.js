@@ -24,9 +24,10 @@ const STORE_GAP_COLUMNS = [
   {key:'storeName',label:'Store'}, {key:'absentCount',label:'Absent Count'},
   {key:'absent',label:'Promoters', render: r => r.absent?.join(', ')}
 ];
+const pctColor = (p) => p >= 80 ? 'text-green-600' : p >= 50 ? 'text-yellow-600' : 'text-red-600';
 const BRAND_STATS_COLUMNS = [
   {key:'brand',label:'Brand'}, {key:'total',label:'Total'}, {key:'present',label:'Present'},
-  {key:'percentage',label:'%', render: r => <span className={`font-bold ${r.percentage >= 80 ? 'text-green-600' : r.percentage >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>{r.percentage}%</span>}
+  {key:'percentage',label:'%', render: r => <span className={`font-bold ${pctColor(r.percentage)}`}>{r.percentage}%</span>}
 ];
 
 const DetailTable = ({ data, columns, emptyMsg }) => {

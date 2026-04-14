@@ -7,6 +7,7 @@ import { ChevronRight, ArrowUp } from 'lucide-react';
 import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const STATUS_COLORS = { Locked: 'bg-blue-100 text-blue-700', Approved: 'bg-green-100 text-green-700' };
 
 const ManagerIncentives = () => {
   const [data, setData] = useState(null);
@@ -41,10 +42,7 @@ const ManagerIncentives = () => {
           <CardTitle className="text-lg">My Incentives</CardTitle>
           <div className="text-right">
             <p className="text-2xl font-bold text-primary">₹{Math.round(current?.finalAmount || 0).toLocaleString()}</p>
-            <span className={`px-2 py-0.5 text-[10px] rounded-full ${
-              current?.status === 'Locked' ? 'bg-blue-100 text-blue-700' :
-              current?.status === 'Approved' ? 'bg-green-100 text-green-700' :
-              'bg-yellow-100 text-yellow-700'}`}>{current?.status || 'Projected'}</span>
+            <span className={`px-2 py-0.5 text-[10px] rounded-full ${STATUS_COLORS[current?.status] || 'bg-yellow-100 text-yellow-700'}`}>{current?.status || 'Projected'}</span>
           </div>
         </div>
       </CardHeader>

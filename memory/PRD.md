@@ -62,6 +62,14 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - **Fix:** Added `_resolve_promoter_id()` helper mapping `user.id` → `promoter.id` via `promoters.userId` field
 - **5 endpoints fixed:** list_leads, get_lead_detail, update_lead, return_to_manager, promoter_lead_dashboard
 
+### Code Quality Fixes Round 6 (April 2026)
+- Fixed last 2 hook dependency warnings: ManagerDashboard timer, usePushNotifications checkSubscription
+- Removed unused `StreamingResponse` import in admin.py
+- Fixed 7+ `is True`/`is False` test comparisons to `==` across 5 test files
+- Extracted nested ternaries: PromoterDashboard pctColor, IncentiveManagement PRICE_LABELS, LeadDetailDrawer TIMELINE_BORDERS, ManagerIncentives STATUS_COLORS, PromoterLeads EMPTY_MESSAGES + display lookup
+- Added useMemo: UsersManagement headUsers, VisitReports filteredHeads
+- Added Python type hints: head.py get_head_task_ids, audit.py generate_mobile_audit_tasks
+
 ### Code Quality Fixes Round 5 (April 2026)
 - Fixed remaining hook dependency warnings: AdminVoiceNotes, PowerVoiceNotes, PromoterDashboard fetchToday, PowerUserDashboard fetchStats
 - Refactored `daily_tracker()` 127L→10L route + 5 extracted helpers. Power user reuses same helpers.
