@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, UserCheck, Search, Upload, Download, Key, Copy } from 'lucide-react';
 import { devLog } from '@/utils/logger';
+import { CreatedCredentialsDialog, ResetPasswordDialog, SetCredentialsDialog } from '@/components/admin/PromoterMasterDialogs';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
@@ -36,9 +37,7 @@ const PromoterMaster = () => {
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
   });
 
-  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [filterCat, filterStore, currentPage, search]);
-
-  const fetchPromoters = async () => {
+  const fetchPromoters = useCallback(async () => {
     const p = new URLSearchParams();
     if (filterCat !== 'all') p.append('category', filterCat);
     if (filterStore !== 'all') p.append('store_id', filterStore);
@@ -51,7 +50,7 @@ const PromoterMaster = () => {
       if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
       else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
     } catch (err) { devLog('Failed to load promoters:', err.message); }
-  };
+  }, [filterCat, filterStore, search, currentPage]);
 
   const fetchStores = async () => {
     try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
@@ -60,6 +59,8 @@ const PromoterMaster = () => {
   const fetchBrands = async () => {
     try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { devLog('Failed to load brands:', err.message); }
   };
+
+  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [fetchPromoters]);
 
   const handleSave = async () => {
     if (!form.name || !form.storeId || !form.brand) { toast.error('Name, Brand, and Store are required'); return; }
@@ -310,56 +311,10 @@ const PromoterMaster = () => {
         </div>
       )}
 
-      {/* Created Credentials Dialog */}
-      <Dialog open={!!createdCreds} onOpenChange={() => setCreatedCreds(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Promoter Created!</DialogTitle>
-            <DialogDescription>Share these credentials with {createdCreds?.name}</DialogDescription></DialogHeader>
-          <div className="space-y-3 p-4 bg-green-50 rounded-lg border border-green-200">
-            <div className="flex justify-between items-center">
-              <div><Label className="text-xs text-muted-foreground">Login ID</Label>
-                <p className="font-mono font-bold">{createdCreds?.loginId}</p></div>
-              <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(createdCreds?.loginId || ''); toast.success('Copied'); }}>
-                <Copy className="w-4 h-4" /></Button>
-            </div>
-            <div className="flex justify-between items-center">
-              <div><Label className="text-xs text-muted-foreground">Password</Label>
-                <p className="font-mono font-bold">{createdCreds?.password}</p></div>
-              <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(createdCreds?.password || ''); toast.success('Copied'); }}>
-                <Copy className="w-4 h-4" /></Button>
-            </div>
-          </div>
-          <Button onClick={() => setCreatedCreds(null)} className="w-full">Done</Button>
-        </DialogContent>
-      </Dialog>
-
-      {/* Reset Password Dialog */}
-      <Dialog open={!!resetTarget} onOpenChange={() => setResetTarget(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Reset Password</DialogTitle>
-            <DialogDescription>{resetTarget?.name} ({resetTarget?.email})</DialogDescription></DialogHeader>
-          <div className="space-y-3">
-            <div><Label>New Password</Label>
-              <Input type="text" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Enter new password" /></div>
-            <Button onClick={handleResetPassword} className="w-full btn-primary">Reset Password</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Set Credentials Dialog */}
-      <Dialog open={!!credTarget} onOpenChange={() => setCredTarget(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Set Login Credentials</DialogTitle>
-            <DialogDescription>{credTarget?.name} — {credTarget?.brand} ({credTarget?.storeName})</DialogDescription></DialogHeader>
-          <div className="space-y-3">
-            <div><Label>Login ID</Label>
-              <Input value={credForm.email} onChange={e => setCredForm({...credForm, email: e.target.value})} placeholder="Email or username" /></div>
-            <div><Label>Password</Label>
-              <Input type="text" value={credForm.password} onChange={e => setCredForm({...credForm, password: e.target.value})} placeholder="Set password" /></div>
-            <Button onClick={handleSetCredentials} className="w-full btn-primary">Set Credentials</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* Dialogs */}
+      <CreatedCredentialsDialog createdCreds={createdCreds} onClose={() => setCreatedCreds(null)} />
+      <ResetPasswordDialog resetTarget={resetTarget} onClose={() => setResetTarget(null)} newPassword={newPassword} setNewPassword={setNewPassword} onReset={handleResetPassword} />
+      <SetCredentialsDialog credTarget={credTarget} onClose={() => setCredTarget(null)} credForm={credForm} setCredForm={setCredForm} onSet={handleSetCredentials} />
     </div>
   );
 };

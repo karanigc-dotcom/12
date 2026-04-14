@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Smartphone, Camera, CheckCircle, AlertCircle } from 'lucide-react';
 import { compressImage } from '@/utils/imageCompression';
 import AuditPhotoDialog from './AuditPhotoDialog';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -32,7 +33,7 @@ const MobileAuditTask = () => {
 
   const fetchAuditTask = async () => {
     try { setLoading(true); const res = await axios.get(`${API}/manager/mobile-audit`); setAuditData(res.data); }
-    catch (err) { console.error('Failed to fetch mobile audit task:', err.message); }
+    catch (err) { devLog('Failed to fetch mobile audit task:', err.message); }
     finally { setLoading(false); }
   };
 

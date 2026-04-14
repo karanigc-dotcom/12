@@ -43,8 +43,27 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   return children;
 };
 
+const ROLE_REDIRECT_MAP = {
+  admin: '/admin',
+  crm: '/crm',
+  manager: '/manager',
+  manager_mobile: '/manager',
+  manager_accounts: '/manager',
+  power_user: '/power',
+  promoter: '/promoter',
+  promoter_incharge: '/incharge',
+  head: '/head',
+  head_mobile: '/head',
+  head_marketing: '/head',
+  head_accounts: '/head',
+};
+
 const AppRoutes = () => {
   const { user } = useAuth();
+
+  const rootRedirect = user
+    ? ROLE_REDIRECT_MAP[user.role] || '/head'
+    : '/login';
 
   return (
     <Routes>
@@ -105,32 +124,7 @@ const AppRoutes = () => {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/"
-        element={
-          user ? (
-            user.role === 'admin' ? (
-              <Navigate to="/admin" replace />
-            ) : user.role === 'crm' ? (
-              <Navigate to="/crm" replace />
-            ) : MANAGER_ROLES.includes(user.role) ? (
-              <Navigate to="/manager" replace />
-            ) : user.role === 'power_user' ? (
-              <Navigate to="/power" replace />
-            ) : user.role === 'promoter' ? (
-              <Navigate to="/promoter" replace />
-            ) : user.role === 'promoter_incharge' ? (
-              <Navigate to="/incharge" replace />
-            ) : HEAD_ROLES.includes(user.role) ? (
-              <Navigate to="/head" replace />
-            ) : (
-              <Navigate to="/head" replace />
-            )
-          ) : (
-            <Navigate to="/login" replace />
-          )
-        }
-      />
+      <Route path="/" element={<Navigate to={rootRedirect} replace />} />
     </Routes>
   );
 };

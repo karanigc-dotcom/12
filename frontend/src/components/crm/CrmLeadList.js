@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Phone, MessageSquare, ArrowRightLeft, Eye, Search, Flame, AlertTriangle } from 'lucide-react';
 import LeadDetailDrawer from '@/components/crm/LeadDetailDrawer';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -49,7 +50,7 @@ const CrmLeadList = ({ filterEscalated = false }) => {
       setLeads(res.data.leads || []);
       setTotal(res.data.total || 0);
     } catch (err) {
-      console.error('Failed to fetch leads:', err.message);
+      devLog('Failed to fetch leads:', err.message);
     } finally {
       setLoading(false);
     }

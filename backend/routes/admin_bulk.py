@@ -183,6 +183,54 @@ async def _resolve_store_roles(row: tuple, results: dict, row_idx: int, store_id
     return resolved
 
 
+async def _process_store_row(
+    row: tuple, row_idx: int, results: dict
+) -> None:
+    """Process a single store row from bulk upload."""
+    store_id = str(row[0]).strip() if row[0] else None
+    name = str(row[1]).strip() if row[1] else None
+    retail_head_email = str(row[2]).strip() if row[2] else None
+    latitude = float(row[8]) if len(row) > 8 and row[8] else None
+    longitude = float(row[9]) if len(row) > 9 and row[9] else None
+
+    if not store_id or not name or not retail_head_email:
+        results['errors'].append({'row': row_idx, 'storeId': store_id or 'N/A', 'error': 'StoreId, Name, and RetailHeadEmail are required'})
+        return
+
+    retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
+    if not retail_head:
+        results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Retail head with email {retail_head_email} not found'})
+        return
+
+    existing = await db.stores.find_one({'storeId': store_id})
+    if existing:
+        results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store already exists'})
+        return
+
+    resolved = await _resolve_store_roles(row, results, row_idx, store_id)
+
+    store_dict = {
+        'id': str(uuid.uuid4()), 'storeId': store_id, 'name': name,
+        'retailHeadId': retail_head['id'], 'retailHeadName': retail_head['email'],
+        **{k: resolved.get(k) for k in ['retailHeadMobileId', 'retailHeadMobileName',
+            'marketingHeadId', 'marketingHeadName', 'accountsHeadId', 'accountsHeadName',
+            'storeManagerMobileId', 'storeManagerMobileName', 'storeAccountsId', 'storeAccountsName']},
+        'latitude': latitude, 'longitude': longitude,
+        'createdAt': datetime.now(timezone.utc).isoformat()
+    }
+
+    await db.stores.insert_one(store_dict)
+
+    for uid in [retail_head['id'], resolved.get('retailHeadMobileId'), resolved.get('marketingHeadId'), resolved.get('accountsHeadId')]:
+        if uid:
+            await db.users.update_one({'id': uid}, {'$addToSet': {'assignedStores': store_id}})
+    for uid in [resolved.get('storeManagerMobileId'), resolved.get('storeAccountsId')]:
+        if uid:
+            await db.users.update_one({'id': uid}, {'$set': {'storeId': store_id}})
+
+    results['success'].append({'row': row_idx, 'storeId': store_id, 'name': name})
+
+
 @router.post('/bulk-upload-stores')
 async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk upload stores from Excel file."""
@@ -195,87 +243,41 @@ async def bulk_upload_stores(file: UploadFile = File(...), current_user: User = 
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
-
         results = {'success': [], 'errors': [], 'total': 0}
 
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
-
             results['total'] += 1
-
             try:
-                store_id = str(row[0]).strip() if row[0] else None
-                name = str(row[1]).strip() if row[1] else None
-                retail_head_email = str(row[2]).strip() if row[2] else None
-                latitude = float(row[8]) if len(row) > 8 and row[8] else None
-                longitude = float(row[9]) if len(row) > 9 and row[9] else None
-
-                if not store_id or not name or not retail_head_email:
-                    results['errors'].append({'row': row_idx, 'storeId': store_id or 'N/A', 'error': 'StoreId, Name, and RetailHeadEmail are required'})
-                    continue
-
-                retail_head = await db.users.find_one({'email': retail_head_email, 'role': 'head'}, {'_id': 0})
-                if not retail_head:
-                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Retail head with email {retail_head_email} not found'})
-                    continue
-
-                existing = await db.stores.find_one({'storeId': store_id})
-                if existing:
-                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store already exists'})
-                    continue
-
-                resolved = await _resolve_store_roles(row, results, row_idx, store_id)
-
-                store_dict = {
-                    'id': str(uuid.uuid4()),
-                    'storeId': store_id,
-                    'name': name,
-                    'retailHeadId': retail_head['id'],
-                    'retailHeadName': retail_head['email'],
-                    'retailHeadMobileId': resolved.get('retailHeadMobileId'),
-                    'retailHeadMobileName': resolved.get('retailHeadMobileName'),
-                    'marketingHeadId': resolved.get('marketingHeadId'),
-                    'marketingHeadName': resolved.get('marketingHeadName'),
-                    'accountsHeadId': resolved.get('accountsHeadId'),
-                    'accountsHeadName': resolved.get('accountsHeadName'),
-                    'storeManagerMobileId': resolved.get('storeManagerMobileId'),
-                    'storeManagerMobileName': resolved.get('storeManagerMobileName'),
-                    'storeAccountsId': resolved.get('storeAccountsId'),
-                    'storeAccountsName': resolved.get('storeAccountsName'),
-                    'latitude': latitude,
-                    'longitude': longitude,
-                    'createdAt': datetime.now(timezone.utc).isoformat()
-                }
-
-                await db.stores.insert_one(store_dict)
-
-                # Add store to all assigned heads
-                for uid in [retail_head['id'], resolved.get('retailHeadMobileId'), resolved.get('marketingHeadId'), resolved.get('accountsHeadId')]:
-                    if uid:
-                        await db.users.update_one({'id': uid}, {'$addToSet': {'assignedStores': store_id}})
-                # Set storeId for manager types
-                for uid in [resolved.get('storeManagerMobileId'), resolved.get('storeAccountsId')]:
-                    if uid:
-                        await db.users.update_one({'id': uid}, {'$set': {'storeId': store_id}})
-
-                results['success'].append({
-                    'row': row_idx,
-                    'storeId': store_id,
-                    'name': name
-                })
-
+                await _process_store_row(row, row_idx, results)
             except Exception as e:
-                results['errors'].append({
-                    'row': row_idx,
-                    'storeId': str(row[0]) if row[0] else 'N/A',
-                    'error': str(e)
-                })
+                results['errors'].append({'row': row_idx, 'storeId': str(row[0]) if row[0] else 'N/A', 'error': str(e)})
 
         return results
 
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+
+def _validate_coordinate_row(row: tuple, row_idx: int) -> tuple[str | None, float | None, float | None, dict | None]:
+    """Validate a single coordinate row. Returns (store_id, lat, lng, error_or_None)."""
+    store_id = str(row[0]).strip() if row[0] else None
+    if not store_id:
+        return None, None, None, {'row': row_idx, 'storeId': 'N/A', 'error': 'StoreId is required'}
+    try:
+        latitude = float(row[1]) if row[1] else None
+        longitude = float(row[2]) if row[2] else None
+    except (ValueError, TypeError) as e:
+        return store_id, None, None, {'row': row_idx, 'storeId': store_id, 'error': f'Invalid number format: {str(e)}'}
+
+    if latitude is None or longitude is None:
+        return store_id, None, None, {'row': row_idx, 'storeId': store_id, 'error': 'Both Latitude and Longitude are required'}
+    if not (-90 <= latitude <= 90):
+        return store_id, latitude, longitude, {'row': row_idx, 'storeId': store_id, 'error': f'Invalid latitude: {latitude}. Must be between -90 and 90'}
+    if not (-180 <= longitude <= 180):
+        return store_id, latitude, longitude, {'row': row_idx, 'storeId': store_id, 'error': f'Invalid longitude: {longitude}. Must be between -180 and 180'}
+    return store_id, latitude, longitude, None
 
 
 @router.post('/bulk-update-coordinates')
@@ -290,88 +292,28 @@ async def bulk_update_coordinates(file: UploadFile = File(...), current_user: Us
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
-
-        results = {
-            'success': [],
-            'errors': [],
-            'total': 0
-        }
+        results = {'success': [], 'errors': [], 'total': 0}
 
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
-
             results['total'] += 1
-
             try:
-                store_id = str(row[0]).strip() if row[0] else None
-                latitude = float(row[1]) if row[1] else None
-                longitude = float(row[2]) if row[2] else None
-
-                if not store_id:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': 'N/A',
-                        'error': 'StoreId is required'
-                    })
-                    continue
-
-                if latitude is None or longitude is None:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': 'Both Latitude and Longitude are required'
-                    })
-                    continue
-
-                if not (-90 <= latitude <= 90):
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': f'Invalid latitude: {latitude}. Must be between -90 and 90'
-                    })
-                    continue
-
-                if not (-180 <= longitude <= 180):
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': f'Invalid longitude: {longitude}. Must be between -180 and 180'
-                    })
+                store_id, latitude, longitude, error = _validate_coordinate_row(row, row_idx)
+                if error:
+                    results['errors'].append(error)
                     continue
 
                 result = await db.stores.update_one(
                     {'storeId': store_id},
                     {'$set': {'latitude': latitude, 'longitude': longitude}}
                 )
-
                 if result.matched_count == 0:
-                    results['errors'].append({
-                        'row': row_idx,
-                        'storeId': store_id,
-                        'error': f'Store with ID {store_id} not found'
-                    })
+                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Store with ID {store_id} not found'})
                     continue
-
-                results['success'].append({
-                    'row': row_idx,
-                    'storeId': store_id,
-                    'latitude': latitude,
-                    'longitude': longitude
-                })
-
-            except ValueError as e:
-                results['errors'].append({
-                    'row': row_idx,
-                    'storeId': str(row[0]) if row[0] else 'N/A',
-                    'error': f'Invalid number format: {str(e)}'
-                })
+                results['success'].append({'row': row_idx, 'storeId': store_id, 'latitude': latitude, 'longitude': longitude})
             except Exception as e:
-                results['errors'].append({
-                    'row': row_idx,
-                    'storeId': str(row[0]) if row[0] else 'N/A',
-                    'error': str(e)
-                })
+                results['errors'].append({'row': row_idx, 'storeId': str(row[0]) if row[0] else 'N/A', 'error': str(e)})
 
         return results
 

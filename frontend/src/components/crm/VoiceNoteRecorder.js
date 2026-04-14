@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Mic, Square, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -40,7 +41,7 @@ const VoiceNoteRecorder = ({ leadId, onComplete }) => {
         setElapsed((prev) => prev + 1);
       }, 1000);
     } catch (err) {
-      console.error('Microphone access denied:', err.message);
+      devLog('Microphone access denied:', err.message);
       toast.error('Microphone access denied. Please allow microphone permissions.');
       setState('error');
     }
@@ -91,7 +92,7 @@ const VoiceNoteRecorder = ({ leadId, onComplete }) => {
         onComplete(response.data);
       }
     } catch (err) {
-      console.error('Voice note upload failed:', err.message);
+      devLog('Voice note upload failed:', err.message);
       const detail = err.response?.data?.detail || 'Failed to process voice note';
       toast.error(detail);
       setState('error');

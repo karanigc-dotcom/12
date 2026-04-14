@@ -9,6 +9,7 @@ import TodayAuditTable from './TodayAuditTable';
 import FailedAuditsTable from './FailedAuditsTable';
 import AdminAuditReviewDialog from './AdminAuditReviewDialog';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -37,7 +38,7 @@ const MobileInventoryManagement = () => {
       setAuditResults(auditRes.data);
       setFailedAudits(failedRes.data);
     } catch (error) {
-      console.error('Failed to load mobile inventory data:', error.message);
+      devLog('Failed to load mobile inventory data:', error.message);
     } finally { setLoading(false); }
   };
 

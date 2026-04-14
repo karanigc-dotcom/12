@@ -11,6 +11,7 @@ import {
   Smartphone, CheckCircle, XCircle, Package, RefreshCw, AlertCircle,
   AlertTriangle, FileDown, Eye, Image as ImageIcon
 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -57,7 +58,7 @@ const PowerMobileAudit = () => {
       setAuditResults(auditRes.data);
       setFailedAudits(failedRes.data);
     } catch (error) {
-      console.error('Failed to fetch power mobile audit data:', error.message);
+      devLog('Failed to fetch power mobile audit data:', error.message);
     } finally { setLoading(false); }
   };
 

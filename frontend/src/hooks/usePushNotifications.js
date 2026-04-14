@@ -103,7 +103,7 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
-      console.error('Push subscribe failed:', error.message);
+      devLog('Push subscribe failed:', error.message);
       toast.error('Failed to enable push notifications');
       setLoading(false);
       return false;
@@ -128,7 +128,7 @@ export const usePushNotifications = () => {
       return true;
 
     } catch (error) {
-      console.error('Push unsubscribe failed:', error.message);
+      devLog('Push unsubscribe failed:', error.message);
       toast.error('Failed to disable push notifications');
       setLoading(false);
       return false;

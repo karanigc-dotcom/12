@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   MapPin, Calendar as CalendarIcon, CheckCircle, XCircle, Filter, RefreshCw
 } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -26,7 +27,7 @@ const AttendanceReport = ({ apiPrefix = '/api/admin' }) => {
       const res = await axios.get(`${base}/location-report?date=${dateStr}`);
       setReport(res.data);
     } catch (err) {
-      console.error('Failed to load attendance report:', err.message);
+      devLog('Failed to load attendance report:', err.message);
     } finally {
       setLoading(false);
     }

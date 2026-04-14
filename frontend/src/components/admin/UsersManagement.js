@@ -11,6 +11,7 @@ import { Plus, Trash2, UserPlus, Edit, Shield } from 'lucide-react';
 import BulkUploadUsers from '@/components/admin/BulkUploadUsers';
 import Pagination from '@/components/ui/pagination-custom';
 import { devLog } from '@/utils/logger';
+import { UserCard } from '@/components/admin/CardComponents';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -281,57 +282,7 @@ const UsersManagement = () => {
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {paginatedUsers.map((user) => (
-                <Card key={user.id} className="card-hover" data-testid={`user-card-${user.id}`}>
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <CardTitle className="text-base">{user.email}</CardTitle>
-                        <CardDescription className="text-xs mt-1">
-                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary">
-                            {user.role}
-                          </span>
-                        </CardDescription>
-                      </div>
-                      <div className="flex space-x-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleEdit(user)}
-                          data-testid={`edit-user-${user.id}`}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(user.id)}
-                          data-testid={`delete-user-${user.id}`}
-                        >
-                          <Trash2 className="w-4 h-4 text-red-500" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  {(user.storeName || user.assignedStores?.length > 0 || user.assignedRetailHeads?.length > 0) && (
-                    <CardContent>
-                      {user.storeName && (
-                        <p className="text-sm text-muted-foreground">
-                          Store: {user.storeName}
-                        </p>
-                      )}
-                      {user.assignedStores?.length > 0 && (
-                        <p className="text-sm text-muted-foreground">
-                          Assigned Stores: {user.assignedStores.length}
-                        </p>
-                      )}
-                      {user.assignedRetailHeads?.length > 0 && (
-                        <p className="text-sm text-muted-foreground">
-                          Retail Heads: {user.assignedRetailHeads.length}
-                        </p>
-                      )}
-                    </CardContent>
-                  )}
-                </Card>
+                <UserCard key={user.id} user={user} onEdit={handleEdit} onDelete={handleDelete} />
               ))}
             </div>
             

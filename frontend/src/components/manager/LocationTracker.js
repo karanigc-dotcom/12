@@ -28,7 +28,7 @@ const LocationTracker = () => {
             setLastPing(res.data);
           }
         } catch (err) {
-          console.error('Location tracking error:', err.message);
+          devLog('Location tracking error:', err.message);
         } finally {
           setTracking(false);
         }

@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Mic, TrendingUp, SmilePlus, Meh, Frown, ListChecks, Clock, Filter, RotateCcw } from 'lucide-react';
+import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -73,7 +74,7 @@ const VoiceNotesDashboard = ({ filterOptions }) => {
       const res = await axios.get(`${API}/leads/voice-notes-dashboard?${params}`);
       setData(res.data);
     } catch (err) {
-      console.error('Failed to load voice notes dashboard:', err.message);
+      devLog('Failed to load voice notes dashboard:', err.message);
     } finally {
       setLoading(false);
     }
