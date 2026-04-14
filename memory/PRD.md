@@ -24,25 +24,29 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Head data isolation by reviewerHeadType, Power User dashboard
 - AI CRM Module (Lead scoring, NLP updates, auto-assign, escalation)
 - Push Notifications for Lead Routing, CRM Lead Forwarding
-- Granular Reporting Filters, Promoter-wise Closures
-- Power User CRM Module (scoped dashboard, lead list, reports, filters)
-- Retail Head Submissions View Fixes (period sync, pending stores, date+time)
-- Voice Note Feature (Whisper transcription + GPT-4o insights)
-- Voice Notes Dashboard (Admin, Power User, Head, Manager views)
-- Contacted Leads Feature (Manager/Promoter tabs, reporting aggregations)
-- Daily Task Tracker (Admin & Power User)
-- Lead Excel Export (all leads + 3-sheet report)
+- Voice Note Feature (Whisper + GPT-4o), Voice Notes Dashboard
+- Contacted Leads, Daily Task Tracker, Lead Excel Export
 - Production Submissions & Analytics Deep Fix ($expr date normalization)
-- Code Quality Refactoring Rounds 1-7
+- Code Quality Refactoring Rounds 1-8
 
-### Code Quality Fixes Round 7 (April 2026)
-- Removed ALL `eslint-disable-next-line react-hooks/exhaustive-deps` from 7 dashboard/hook files (19 suppressions total)
-- Fixed dependencies: `usePushNotifications.js` (moved `registerServiceWorker` to module scope), `HeadDashboard.js` (added `fetchData` to useEffect deps)
-- Added error handling to empty catch blocks: `MobileInventoryManagement.js`, `AttendanceReport.js`
-- Component splitting: `AdminAnalytics.js` 404→194 lines (extracted `TaskSummaryTable.js` with table + 4 cell renderers), `ManagerDashboard.js` 363→291 lines (extracted `ManagerDashboardParts.js` with ProgressCard + HistoryList)
-- Python function refactoring: `update_store` extracted `_sync_head_assignments()` + `_resolve_role_names()`, `bulk_upload_users` extracted `_process_user_row()`
-- Bonus: Fixed 3 additional pre-existing hook warnings in `IncentiveManagement.js` (converted to useCallback) and `VisitReports.js` (converted fetchHeads to useCallback)
-- Result: **Zero webpack warnings** (was 3 warnings before)
+### Code Quality Round 8 (April 2026)
+- **Console Cleanup**: Replaced all 14 `console.error` statements with `devLog` across 11 files. Zero console statements in production code.
+- **App.js Refactor**: Replaced 12-level nested ternary role redirect with `ROLE_REDIRECT_MAP` lookup (150 lines, from 157)
+- **Component Splitting (5 components)**:
+  - `PromoterMaster.js` 367→322L (extracted `PromoterMasterDialogs.js` — 3 dialog components)
+  - `UsersManagement.js` 352→302L (extracted `UserCard` to `CardComponents.js`)
+  - `TasksManagement.js` 331→287L (extracted `TaskCard` to `CardComponents.js`)
+  - `HeadSubmissionsView.js` 354→280L (extracted `HeadSubmissionsParts.js` — AnalyticsCards + PendingStores)
+  - `HeadLeads.js` 330→250L (extracted `HeadLeadsParts.js` — SummaryCards + Filters)
+- **Python Refactoring**: `bulk_upload_stores` extracted `_process_store_row()`, `bulk_update_coordinates` extracted `_validate_coordinate_row()`
+- **Hook Fixes**: Converted `fetchPromoters` to useCallback, converted `fetchRules/fetchOverview` in IncentiveManagement, converted `fetchHeads` in VisitReports
+- Result: **Zero webpack warnings**, zero console statements
+
+### Code Quality Round 7 (April 2026)
+- Removed ALL `eslint-disable-next-line react-hooks/exhaustive-deps` from 7 files (19 suppressions)
+- Component splitting: `AdminAnalytics.js` 404→196L (TaskSummaryTable.js), `ManagerDashboard.js` 363→291L (ManagerDashboardParts.js)
+- Python: extracted `_sync_head_assignments()`, `_resolve_role_names()`, `_process_user_row()`
+- Empty catch blocks fixed in MobileInventoryManagement + AttendanceReport
 
 ## Pending / Backlog
 ### P1 - Upcoming
