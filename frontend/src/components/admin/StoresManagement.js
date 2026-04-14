@@ -349,9 +349,14 @@ const StoresManagement = () => {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                      Retail Head: {store.retailHeadName}
-                    </p>
+                    <div className="space-y-1 text-sm text-muted-foreground">
+                      <p>Retail Head: {store.retailHeadName || <span className="text-yellow-600">None</span>}</p>
+                      {store.retailHeadMobileName && <p>RH Mobile: {store.retailHeadMobileName}</p>}
+                      {store.accountsHeadName && <p>Accounts Head: {store.accountsHeadName}</p>}
+                      {store.marketingHeadName && <p>Marketing Head: {store.marketingHeadName}</p>}
+                      {store.storeManagerMobileName && <p>SM Mobile: {store.storeManagerMobileName}</p>}
+                      {store.storeAccountsName && <p>SM Accounts: {store.storeAccountsName}</p>}
+                    </div>
                     {store.latitude && store.longitude ? (
                       <div className="flex items-center gap-1 mt-2 text-xs text-green-600">
                         <MapPin className="w-3 h-3" />
