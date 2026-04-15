@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ const formatDayOnly = (v) => new Date(v).toLocaleDateString('en-US', { day: 'num
 const formatFullDate = (v) => new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 const COMPLETION_COLORS = ['#10B981', '#F59E0B', '#EF4444'];
+const BAR_RADIUS = [2, 2, 0, 0];
 
 const DetailedAnalytics = () => {
   const [period, setPeriod] = useState('monthly');
@@ -28,9 +29,7 @@ const DetailedAnalytics = () => {
   const [exporting, setExporting] = useState(false);
   const [filters, setFilters] = useState({ startDate: '', endDate: '', storeId: 'all' });
 
-  useEffect(() => { fetchDetailedAnalytics(); }, [period]);
-
-  const fetchDetailedAnalytics = async () => {
+  const fetchDetailedAnalytics = useCallback(async () => {
     setLoading(true);
     try {
       const response = await axios.get(`${API}/head/detailed-analytics?period=${period}`);
@@ -40,7 +39,9 @@ const DetailedAnalytics = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [period]);
+
+  useEffect(() => { fetchDetailedAnalytics(); }, [fetchDetailedAnalytics]);
 
   const handleExport = async () => {
     setExporting(true);
@@ -209,8 +210,8 @@ const DetailedAnalytics = () => {
               <YAxis stroke="#64748B" fontSize={12} />
               <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={formatFullDate} />
               <Legend />
-              <Bar dataKey="completed" fill="#10B981" name="Completed" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="pending" fill="#F59E0B" name="Pending" radius={[2, 2, 0, 0]} />
+              <Bar dataKey="completed" fill="#10B981" name="Completed" radius={BAR_RADIUS} />
+              <Bar dataKey="pending" fill="#F59E0B" name="Pending" radius={BAR_RADIUS} />
             </BarChart>
           </ResponsiveContainer>
         </CardContent>

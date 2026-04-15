@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -83,6 +83,8 @@ const HeadLeads = () => {
     } catch { toast.error('Export failed'); }
   };
 
+  const voiceNoteFilterOptions = useMemo(() => ({ stores: options.stores }), [options.stores]);
+
   if (loading && !data) return <div className="text-center py-8 text-muted-foreground">Loading lead data...</div>;
   if (!data) return <div className="text-center py-8 text-red-500">Failed to load</div>;
 
@@ -106,7 +108,7 @@ const HeadLeads = () => {
       </div>
 
       {activeTab === 'voice-notes' ? (
-        <VoiceNotesDashboard filterOptions={{ stores: options.stores }} />
+        <VoiceNotesDashboard filterOptions={voiceNoteFilterOptions} />
       ) : (
       <>
       {/* Summary */}

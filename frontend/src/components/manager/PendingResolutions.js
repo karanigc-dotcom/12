@@ -1,26 +1,19 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { 
   AlertTriangle, 
-  CheckCircle, 
-  XCircle, 
   Camera,
-  Upload,
   RefreshCw,
   Smartphone,
   Calendar,
-  Image as ImageIcon
 } from 'lucide-react';
-import { compressImage } from '@/utils/imageCompression';
 import { devLog } from '@/utils/logger';
+import { ResolutionSubmitDialog } from './ResolutionSubmitDialog';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -29,10 +22,7 @@ const PendingResolutions = () => {
   const [resolutions, setResolutions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedResolution, setSelectedResolution] = useState(null);
-  const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [capturedImage, setCapturedImage] = useState(null);
-  const fileInputRef = useRef(null);
 
   useEffect(() => {
     fetchResolutions();
@@ -50,33 +40,14 @@ const PendingResolutions = () => {
     }
   };
 
-  const handleFileSelect = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      // Compress the image - returns base64 string directly
-      const compressedBase64 = await compressImage(file, {
-        maxWidth: 1920,
-        maxHeight: 1920,
-        quality: 0.8
-      });
-      
-      setCapturedImage(compressedBase64);
-    } catch (error) {
-      toast.error('Failed to process image');
-    }
-  };
-
-  const handleSubmitResolution = async () => {
-    if (!selectedResolution || !capturedImage) {
+  const handleSubmitResolution = async (resolution, capturedImage, note) => {
+    if (!resolution || !capturedImage) {
       toast.error('Please capture a photo first');
       return;
     }
 
     setSubmitting(true);
     try {
-      // Get current location
       let latitude = null;
       let longitude = null;
       
@@ -94,7 +65,7 @@ const PendingResolutions = () => {
       }
 
       const response = await axios.post(`${API}/manager/submit-resolution`, {
-        resolution_id: selectedResolution.id,
+        resolution_id: resolution.id,
         image_url: capturedImage,
         note: note || null,
         latitude,
@@ -108,8 +79,6 @@ const PendingResolutions = () => {
       }
 
       setSelectedResolution(null);
-      setCapturedImage(null);
-      setNote('');
       fetchResolutions();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to submit resolution');
@@ -209,125 +178,12 @@ const PendingResolutions = () => {
         </CardContent>
       </Card>
 
-      {/* Resolution Submission Dialog */}
-      <Dialog open={!!selectedResolution} onOpenChange={() => {
-        setSelectedResolution(null);
-        setCapturedImage(null);
-        setNote('');
-      }}>
-        <DialogContent className="max-w-lg" data-testid="resolution-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
-              Submit Corrected Photo
-            </DialogTitle>
-            <DialogDescription>
-              {selectedResolution?.modelName} - Serial: {selectedResolution?.expectedSerial}
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedResolution && (
-            <div className="space-y-4">
-              {/* Original Image */}
-              <div>
-                <Label className="text-sm font-medium text-red-600">Original Failed Image</Label>
-                <div className="mt-1 border rounded-lg overflow-hidden bg-gray-100 max-h-40">
-                  <img 
-                    src={selectedResolution.originalImageUrl} 
-                    alt="Original" 
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  AI found: {selectedResolution.foundSerials?.join(', ') || 'No serial detected'}
-                </p>
-              </div>
-
-              {/* Expected Serial */}
-              <div className="p-3 bg-yellow-50 rounded-lg border border-yellow-200">
-                <p className="text-sm font-medium">Find the box with this serial number:</p>
-                <p className="text-2xl font-mono font-bold text-center mt-2">{selectedResolution.expectedSerial}</p>
-              </div>
-
-              {/* New Photo */}
-              <div>
-                <Label className="text-sm font-medium">New Photo</Label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  ref={fileInputRef}
-                  onChange={handleFileSelect}
-                  className="hidden"
-                />
-                
-                {capturedImage ? (
-                  <div className="mt-2 space-y-2">
-                    <div className="border-2 border-green-300 rounded-lg overflow-hidden bg-gray-100">
-                      <img 
-                        src={capturedImage} 
-                        alt="New capture" 
-                        className="w-full max-h-48 object-contain"
-                      />
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full"
-                    >
-                      <Camera className="w-4 h-4 mr-2" />
-                      Retake Photo
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full mt-2 h-24 border-dashed"
-                  >
-                    <div className="flex flex-col items-center gap-2">
-                      <Camera className="w-8 h-8" />
-                      <span>Take Photo of Box</span>
-                    </div>
-                  </Button>
-                )}
-              </div>
-
-              {/* Note */}
-              <div>
-                <Label className="text-sm font-medium">Note (Optional)</Label>
-                <Textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Add any notes for the Retail Head..."
-                  rows={2}
-                  className="mt-1"
-                />
-              </div>
-
-              {/* Submit Button */}
-              <Button
-                onClick={handleSubmitResolution}
-                disabled={!capturedImage || submitting}
-                className="w-full"
-              >
-                {submitting ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4 mr-2" />
-                    Submit for Review
-                  </>
-                )}
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ResolutionSubmitDialog
+        selectedResolution={selectedResolution}
+        onClose={() => setSelectedResolution(null)}
+        onSubmit={handleSubmitResolution}
+        submitting={submitting}
+      />
     </div>
   );
 };

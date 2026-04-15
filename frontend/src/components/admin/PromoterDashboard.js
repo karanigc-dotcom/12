@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -92,6 +92,9 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
   if (loading) return <div className="text-center py-8 text-muted-foreground">Loading...</div>;
   if (!data) return null;
 
+  const sortedBrandStats = data.brandStats ? [...data.brandStats].sort((a, b) => a.percentage - b.percentage) : [];
+  const filteredBrands = (data?.brands || []).filter(Boolean);
+
   const tabs = [
     { key: 'total', label: 'Total', value: data.totalPromoters, color: '' },
     { key: 'present', label: 'Present', value: `${data.presentToday} (${data.presentPercent}%)`, color: 'border-green-200 bg-green-50/50' },
@@ -110,7 +113,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
           <Select value={brandFilter} onValueChange={setBrandFilter}>
             <SelectTrigger className="w-[180px]"><SelectValue placeholder="All Brands" /></SelectTrigger>
             <SelectContent><SelectItem value="all">All Brands</SelectItem>
-              {(data?.brands || []).filter(b => b).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
+              {filteredBrands.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
           </Select>
           <Button variant="outline" onClick={fetch}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
           <PdfDownloadButton
@@ -165,7 +168,7 @@ const PromoterDashboard = ({ apiPrefix = '/api/admin' }) => {
       {/* Brand stats always visible */}
       {data.brandStats?.length > 0 && (
         <Card><CardHeader><CardTitle className="text-base">Brand-wise Attendance</CardTitle></CardHeader>
-          <CardContent><DetailTable data={data.brandStats.sort((a,b) => a.percentage - b.percentage)} columns={BRAND_STATS_COLUMNS} /></CardContent></Card>
+          <CardContent><DetailTable data={sortedBrandStats} columns={BRAND_STATS_COLUMNS} /></CardContent></Card>
       )}
     </div>
   );

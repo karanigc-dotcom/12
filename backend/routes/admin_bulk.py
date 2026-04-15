@@ -159,27 +159,31 @@ async def _process_user_row(
         return None
 
 
+STORE_ROLE_MAPPING = [
+    (3, 'retailHeadMobile', 'head_mobile'),
+    (4, 'marketingHead', 'head_marketing'),
+    (5, 'accountsHead', 'head_accounts'),
+    (6, 'storeManagerMobile', 'manager_mobile'),
+    (7, 'storeAccounts', 'manager_accounts'),
+]
+
+
 async def _resolve_store_roles(row: tuple, results: dict, row_idx: int, store_id: str) -> dict:
     """Resolve optional head/manager users by email from row columns."""
-    optional_roles = {
-        'retailHeadMobile': (str(row[3]).strip() if len(row) > 3 and row[3] else None, 'head_mobile'),
-        'marketingHead': (str(row[4]).strip() if len(row) > 4 and row[4] else None, 'head_marketing'),
-        'accountsHead': (str(row[5]).strip() if len(row) > 5 and row[5] else None, 'head_accounts'),
-        'storeManagerMobile': (str(row[6]).strip() if len(row) > 6 and row[6] else None, 'manager_mobile'),
-        'storeAccounts': (str(row[7]).strip() if len(row) > 7 and row[7] else None, 'manager_accounts'),
-    }
     resolved = {}
-    for field, (email, role) in optional_roles.items():
-        if email:
-            u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
-            if u:
-                resolved[f'{field}Id'] = u['id']
-                resolved[f'{field}Name'] = u['email']
-            else:
-                results['errors'].append({
-                    'row': row_idx, 'storeId': store_id,
-                    'error': f'{field} with email {email} (role={role}) not found — skipping this field'
-                })
+    for col_idx, field, role in STORE_ROLE_MAPPING:
+        email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
+        if not email:
+            continue
+        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+        if u:
+            resolved[f'{field}Id'] = u['id']
+            resolved[f'{field}Name'] = u['email']
+        else:
+            results['errors'].append({
+                'row': row_idx, 'storeId': store_id,
+                'error': f'{field} with email {email} (role={role}) not found — skipping this field'
+            })
     return resolved
 
 
@@ -344,6 +348,65 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
     return workbook_to_response(wb, 'stores_coordinates.xlsx')
 
 
+TEMPLATE_CONFIGS = {
+    'users': {
+        'title': 'Users Template',
+        'headers': ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Notes'],
+        'rows': [
+            ['admin2@vp.com', 'pass123', 'admin', '', 'Admin — full access'],
+            ['power1@vp.com', 'pass123', 'power_user', '', 'Power User — read-only admin view'],
+            ['head1@vp.com', 'pass123', 'head', '', 'Retail Head — stores assigned separately'],
+            ['headmobile1@vp.com', 'pass123', 'head_mobile', '', 'Retail Head Mobile'],
+            ['headmktg1@vp.com', 'pass123', 'head_marketing', '', 'Marketing Head'],
+            ['headacc1@vp.com', 'pass123', 'head_accounts', '', 'Accounts Head'],
+            ['mgr1@vp.com', 'pass123', 'manager', 'STR001', 'Store Manager — needs StoreId'],
+            ['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', 'SM Mobile — needs StoreId'],
+            ['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', 'SM Accounts — needs StoreId'],
+            ['incharge1@vp.com', 'pass123', 'promoter_incharge', '', 'Promoter Incharge'],
+        ],
+        'note': 'VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.',
+    },
+    'stores': {
+        'title': 'Stores Template',
+        'headers': ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email', 'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude'],
+        'rows': [
+            ['STR001', 'Downtown Store', 'head@retailflow.com', '', '', '', '', '', 26.8467, 80.9462],
+            ['STR002', 'Uptown Store', 'head@retailflow.com', 'rhmobile@store.com', 'marketing@store.com', 'accounts@store.com', 'smmobile@store.com', 'smaccounts@store.com', 26.85, 80.95],
+        ],
+        'note': 'NOTE: Only StoreId, Name, and RetailHeadEmail are required. All other columns are optional. Use email addresses of already-created users.',
+    },
+    'sales': {
+        'title': 'Sales Template',
+        'headers': ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'MOP1', 'MOP3', 'BillStatus'],
+        'rows': [
+            ['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 5500, 5200, 'Active'],
+            ['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 5200, 4900, 'Active'],
+        ],
+    },
+    'brands': {
+        'title': 'Brands',
+        'headers': ['Brand Name', 'Category (Retail/Mobile/Finance)'],
+        'rows': [['Samsung', 'Mobile'], ['Exide', 'Retail'], ['Bajaj Finance', 'Finance']],
+    },
+    'promoters': {
+        'title': 'Promoters',
+        'headers': ['Name', 'Login ID', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date'],
+        'rows': [['John Doe', 'john_samsung', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15']],
+    },
+    'incentive-rules': {
+        'title': 'Incentive Rules',
+        'headers': ['Name', 'Type (per_unit/slab)', 'Rate Mode (flat/percent)', 'Category', 'Brand', 'SKU',
+                    'Rate/Amount', 'Price Condition (none/at_mop1/mop1_less_pct/at_mop3/mop3_less_pct)',
+                    'Price Threshold %', 'Valid From', 'Valid To', 'Active (yes/no)'],
+        'rows': [
+            ['Battery Per Unit', 'per_unit', 'flat', 'Battery', '', '', 250, 'none', '', '2026-01-01', '2027-12-31', 'yes'],
+            ['SKU Bonus', 'per_unit', 'percent', '', 'Samsung', 'SAM-S24-256', 2.5, 'mop1_less_pct', 5, '2026-01-01', '2027-12-31', 'yes'],
+        ],
+        'note': 'For slab rules: upload one row per slab with same Name. Slabs auto-group by Name. Rate/Amount = slab amount or %. Use "slab" type and put minQty in Rate/Amount column as "minQty:amount" format e.g., "100:15000"',
+    },
+}
+
+
 @router.get('/download-template/{template_type}')
 async def download_template(template_type: str, current_user: User = Depends(get_current_user)):
     """Download template for bulk upload."""
@@ -352,75 +415,22 @@ async def download_template(template_type: str, current_user: User = Depends(get
     from openpyxl import Workbook
     from openpyxl.styles import Alignment
 
+    config = TEMPLATE_CONFIGS.get(template_type)
+    if not config:
+        raise HTTPException(status_code=400, detail='Invalid template type')
+
     wb = Workbook()
     ws = wb.active
+    ws.title = config['title']
+    ws.append(config['headers'])
+    for row in config.get('rows', []):
+        ws.append(row)
 
-    if template_type == 'users':
-        ws.title = 'Users Template'
-        headers = ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Notes']
-        ws.append(headers)
-        ws.append(['admin2@vp.com', 'pass123', 'admin', '', 'Admin — full access'])
-        ws.append(['power1@vp.com', 'pass123', 'power_user', '', 'Power User — read-only admin view'])
-        ws.append(['head1@vp.com', 'pass123', 'head', '', 'Retail Head — stores assigned separately'])
-        ws.append(['headmobile1@vp.com', 'pass123', 'head_mobile', '', 'Retail Head Mobile'])
-        ws.append(['headmktg1@vp.com', 'pass123', 'head_marketing', '', 'Marketing Head'])
-        ws.append(['headacc1@vp.com', 'pass123', 'head_accounts', '', 'Accounts Head'])
-        ws.append(['mgr1@vp.com', 'pass123', 'manager', 'STR001', 'Store Manager — needs StoreId'])
-        ws.append(['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', 'SM Mobile — needs StoreId'])
-        ws.append(['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', 'SM Accounts — needs StoreId'])
-        ws.append(['incharge1@vp.com', 'pass123', 'promoter_incharge', '', 'Promoter Incharge'])
+    if 'note' in config:
         nr = ws.max_row + 2
-        ws.cell(row=nr, column=1, value='VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.')
-        ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=5)
+        ws.cell(row=nr, column=1, value=config['note'])
+        ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=len(config['headers']))
         ws.cell(row=nr, column=1).fill = NOTE_FILL
-
-    elif template_type == 'stores':
-        ws.title = 'Stores Template'
-        headers = ['StoreId', 'Name', 'RetailHeadEmail', 'RH Mobile Email', 'Marketing Head Email', 'Accounts Head Email', 'SM Mobile Email', 'SM Accounts Email', 'Latitude', 'Longitude']
-        ws.append(headers)
-        ws.append(['STR001', 'Downtown Store', 'head@retailflow.com', '', '', '', '', '', 26.8467, 80.9462])
-        ws.append(['STR002', 'Uptown Store', 'head@retailflow.com', 'rhmobile@store.com', 'marketing@store.com', 'accounts@store.com', 'smmobile@store.com', 'smaccounts@store.com', 26.85, 80.95])
-        note_row = ws.max_row + 2
-        ws.cell(row=note_row, column=1, value='NOTE: Only StoreId, Name, and RetailHeadEmail are required. All other columns are optional. Use email addresses of already-created users.')
-        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
-        ws.cell(row=note_row, column=1).fill = NOTE_FILL
-
-    elif template_type == 'sales':
-        ws.title = 'Sales Template'
-        headers = ['BillNo', 'BillDate', 'StoreId', 'PromoterId', 'SKU', 'Category', 'Brand', 'Quantity', 'SalesValue', 'MOP1', 'MOP3', 'BillStatus']
-        ws.append(headers)
-        ws.append(['INV001', '2026-03-01', 'STR001', 'promoter-id', 'BAT-100AH', 'Battery', 'Exide', 5, 25000, 5500, 5200, 'Active'])
-        ws.append(['INV002', '2026-03-01', 'STR001', 'promoter-id', 'UPS-500VA', 'UPS', 'Luminous', 3, 15000, 5200, 4900, 'Active'])
-
-    elif template_type == 'brands':
-        ws.title = 'Brands'
-        headers = ['Brand Name', 'Category (Retail/Mobile/Finance)']
-        ws.append(headers)
-        ws.append(['Samsung', 'Mobile'])
-        ws.append(['Exide', 'Retail'])
-        ws.append(['Bajaj Finance', 'Finance'])
-
-    elif template_type == 'promoters':
-        ws.title = 'Promoters'
-        headers = ['Name', 'Login ID', 'Password', 'Mobile', 'Brand', 'StoreId', 'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
-        ws.append(headers)
-        ws.append(['John Doe', 'john_samsung', 'pass123', '9876543210', 'Samsung', 'STR001', 'Mobile', 'Sunday', '2026-01-15'])
-
-    elif template_type == 'incentive-rules':
-        ws.title = 'Incentive Rules'
-        headers = ['Name', 'Type (per_unit/slab)', 'Rate Mode (flat/percent)', 'Category', 'Brand', 'SKU',
-                   'Rate/Amount', 'Price Condition (none/at_mop1/mop1_less_pct/at_mop3/mop3_less_pct)',
-                   'Price Threshold %', 'Valid From', 'Valid To', 'Active (yes/no)']
-        ws.append(headers)
-        ws.append(['Battery Per Unit', 'per_unit', 'flat', 'Battery', '', '', 250, 'none', '', '2026-01-01', '2027-12-31', 'yes'])
-        ws.append(['SKU Bonus', 'per_unit', 'percent', '', 'Samsung', 'SAM-S24-256', 2.5, 'mop1_less_pct', 5, '2026-01-01', '2027-12-31', 'yes'])
-        note_row = ws.max_row + 2
-        ws.cell(row=note_row, column=1, value='For slab rules: upload one row per slab with same Name. Slabs auto-group by Name. Rate/Amount = slab amount or %. Use "slab" type and put minQty in Rate/Amount column as "minQty:amount" format e.g., "100:15000"')
-        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
-        ws.cell(row=note_row, column=1).fill = NOTE_FILL
-
-    else:
-        raise HTTPException(status_code=400, detail='Invalid template type')
 
     for cell in ws[1]:
         cell.fill = HEADER_FILL
@@ -468,6 +478,65 @@ async def export_stores_full(current_user: User = Depends(get_current_user)):
     return workbook_to_response(wb, f'stores_current_data_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')
 
 
+STORE_UPDATE_ROLE_COLS = [
+    (2, 'retailHeadId', 'retailHeadName', 'head'),
+    (3, 'retailHeadMobileId', 'retailHeadMobileName', 'head_mobile'),
+    (4, 'marketingHeadId', 'marketingHeadName', 'head_marketing'),
+    (5, 'accountsHeadId', 'accountsHeadName', 'head_accounts'),
+    (6, 'storeManagerMobileId', 'storeManagerMobileName', 'manager_mobile'),
+    (7, 'storeAccountsId', 'storeAccountsName', 'manager_accounts'),
+]
+
+
+async def _process_store_update_row(row: tuple, row_idx: int, results: dict) -> None:
+    """Process a single row for bulk store update."""
+    store_id = str(row[0]).strip() if row[0] else None
+    if not store_id:
+        results['errors'].append({'row': row_idx, 'storeId': 'N/A', 'error': 'StoreId is required'})
+        return
+
+    existing = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+    if not existing:
+        results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store not found'})
+        return
+
+    update = {}
+    name = str(row[1]).strip() if row[1] else None
+    if name:
+        update['name'] = name
+
+    for col_idx, id_field, name_field, role in STORE_UPDATE_ROLE_COLS:
+        email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
+        if not email:
+            continue
+        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+        if u:
+            old_id = existing.get(id_field)
+            update[id_field] = u['id']
+            update[name_field] = u['email']
+            if role.startswith('head'):
+                if old_id and old_id != u['id']:
+                    await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': store_id}})
+                await db.users.update_one({'id': u['id']}, {'$addToSet': {'assignedStores': store_id}})
+            if role.startswith('manager'):
+                await db.users.update_one({'id': u['id']}, {'$set': {'storeId': store_id}})
+        else:
+            results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'{role} with email {email} not found'})
+
+    lat = float(row[8]) if len(row) > 8 and row[8] else None
+    lon = float(row[9]) if len(row) > 9 and row[9] else None
+    if lat is not None:
+        update['latitude'] = lat
+    if lon is not None:
+        update['longitude'] = lon
+
+    if update:
+        await db.stores.update_one({'storeId': store_id}, {'$set': update})
+        results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': list(update.keys())})
+    else:
+        results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': []})
+
+
 @router.post('/bulk-update-stores')
 async def bulk_update_stores(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk update existing stores — fill in missing head/manager assignments."""
@@ -480,74 +549,14 @@ async def bulk_update_stores(file: UploadFile = File(...), current_user: User = 
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents))
         ws = wb.active
-
         results = {'success': [], 'errors': [], 'total': 0}
 
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
             results['total'] += 1
-
             try:
-                store_id = str(row[0]).strip() if row[0] else None
-                if not store_id:
-                    results['errors'].append({'row': row_idx, 'storeId': 'N/A', 'error': 'StoreId is required'})
-                    continue
-
-                existing = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
-                if not existing:
-                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': 'Store not found'})
-                    continue
-
-                update = {}
-                name = str(row[1]).strip() if row[1] else None
-                if name:
-                    update['name'] = name
-
-                # Resolve each role column by email
-                role_cols = [
-                    (2, 'retailHeadId', 'retailHeadName', 'head'),
-                    (3, 'retailHeadMobileId', 'retailHeadMobileName', 'head_mobile'),
-                    (4, 'marketingHeadId', 'marketingHeadName', 'head_marketing'),
-                    (5, 'accountsHeadId', 'accountsHeadName', 'head_accounts'),
-                    (6, 'storeManagerMobileId', 'storeManagerMobileName', 'manager_mobile'),
-                    (7, 'storeAccountsId', 'storeAccountsName', 'manager_accounts'),
-                ]
-
-                for col_idx, id_field, name_field, role in role_cols:
-                    email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
-                    if not email:
-                        continue
-                    u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
-                    if u:
-                        old_id = existing.get(id_field)
-                        update[id_field] = u['id']
-                        update[name_field] = u['email']
-                        # Update assignedStores for head types
-                        if role.startswith('head'):
-                            if old_id and old_id != u['id']:
-                                await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': store_id}})
-                            await db.users.update_one({'id': u['id']}, {'$addToSet': {'assignedStores': store_id}})
-                        # Set storeId for manager types
-                        if role.startswith('manager'):
-                            await db.users.update_one({'id': u['id']}, {'$set': {'storeId': store_id}})
-                    else:
-                        results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'{role} with email {email} not found'})
-
-                # Latitude/Longitude
-                lat = float(row[8]) if len(row) > 8 and row[8] else None
-                lon = float(row[9]) if len(row) > 9 and row[9] else None
-                if lat is not None:
-                    update['latitude'] = lat
-                if lon is not None:
-                    update['longitude'] = lon
-
-                if update:
-                    await db.stores.update_one({'storeId': store_id}, {'$set': update})
-                    results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': list(update.keys())})
-                else:
-                    results['success'].append({'row': row_idx, 'storeId': store_id, 'fieldsUpdated': []})
-
+                await _process_store_update_row(row, row_idx, results)
             except Exception as e:
                 results['errors'].append({'row': row_idx, 'storeId': str(row[0]) if row[0] else 'N/A', 'error': str(e)})
 
