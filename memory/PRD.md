@@ -27,26 +27,30 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Voice Note Feature (Whisper + GPT-4o), Voice Notes Dashboard
 - Contacted Leads, Daily Task Tracker, Lead Excel Export
 - Production Submissions & Analytics Deep Fix ($expr date normalization)
-- Code Quality Refactoring Rounds 1-8
+- Code Quality Refactoring Rounds 1-9
+
+### Code Quality Round 9 (April 2026)
+- **Python Refactoring**:
+  - `download_template()` 84L/nest:6 → data-driven `TEMPLATE_CONFIGS` dict + 20-line function
+  - `bulk_update_stores()` CC:28 → extracted `_process_store_update_row()` + `STORE_UPDATE_ROLE_COLS` mapping
+  - `_resolve_store_roles()` CC:14 → `STORE_ROLE_MAPPING` table-driven approach
+- **React Component Splitting**:
+  - `PendingResolutions.js` 336→191L (extracted `ResolutionSubmitDialog.js` — self-contained dialog)
+  - `StoreVisitFlow.js` 327→287L (extracted `StoreVisitParts.js` — CheckoutStep + DoneStep)
+- **Performance**: useMemo for HeadLeads filterOptions, PromoterDashboard brandStats sort/brand filter, DetailedAnalytics BAR_RADIUS const
+- **Hook fixes**: DetailedAnalytics fetchDetailedAnalytics → useCallback
+- Result: **Zero webpack warnings**
 
 ### Code Quality Round 8 (April 2026)
-- **Console Cleanup**: Replaced all 14 `console.error` statements with `devLog` across 11 files. Zero console statements in production code.
-- **App.js Refactor**: Replaced 12-level nested ternary role redirect with `ROLE_REDIRECT_MAP` lookup (150 lines, from 157)
-- **Component Splitting (5 components)**:
-  - `PromoterMaster.js` 367→322L (extracted `PromoterMasterDialogs.js` — 3 dialog components)
-  - `UsersManagement.js` 352→302L (extracted `UserCard` to `CardComponents.js`)
-  - `TasksManagement.js` 331→287L (extracted `TaskCard` to `CardComponents.js`)
-  - `HeadSubmissionsView.js` 354→280L (extracted `HeadSubmissionsParts.js` — AnalyticsCards + PendingStores)
-  - `HeadLeads.js` 330→250L (extracted `HeadLeadsParts.js` — SummaryCards + Filters)
-- **Python Refactoring**: `bulk_upload_stores` extracted `_process_store_row()`, `bulk_update_coordinates` extracted `_validate_coordinate_row()`
-- **Hook Fixes**: Converted `fetchPromoters` to useCallback, converted `fetchRules/fetchOverview` in IncentiveManagement, converted `fetchHeads` in VisitReports
-- Result: **Zero webpack warnings**, zero console statements
+- Console Cleanup: 14 console.error → devLog. Zero console statements.
+- App.js: 12-level nested ternary → ROLE_REDIRECT_MAP lookup
+- Component Splitting: PromoterMaster 367→322L, UsersManagement 352→302L, TasksManagement 331→287L, HeadSubmissionsView 354→280L, HeadLeads 330→250L
+- Python: _process_store_row, _validate_coordinate_row extracted
 
 ### Code Quality Round 7 (April 2026)
-- Removed ALL `eslint-disable-next-line react-hooks/exhaustive-deps` from 7 files (19 suppressions)
-- Component splitting: `AdminAnalytics.js` 404→196L (TaskSummaryTable.js), `ManagerDashboard.js` 363→291L (ManagerDashboardParts.js)
-- Python: extracted `_sync_head_assignments()`, `_resolve_role_names()`, `_process_user_row()`
-- Empty catch blocks fixed in MobileInventoryManagement + AttendanceReport
+- Removed ALL eslint-disable-next-line from 7 files (19 suppressions)
+- Component splitting: AdminAnalytics 404→196L, ManagerDashboard 363→291L
+- Python: _sync_head_assignments, _resolve_role_names, _process_user_row
 
 ## Pending / Backlog
 ### P1 - Upcoming
