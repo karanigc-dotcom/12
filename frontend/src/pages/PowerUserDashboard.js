@@ -70,7 +70,7 @@ const PowerUserDashboard = () => {
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center space-x-4 min-w-0 flex-1">
               <h1 className="text-xl font-bold text-primary whitespace-nowrap">VALUE PLUS</h1>
-              <div className="hidden md:flex space-x-0.5 overflow-x-auto flex-1" style={{scrollbarWidth: 'none'}}>
+              <div className="hidden md:flex space-x-0.5 overflow-x-auto flex-1 pb-1" style={{scrollbarWidth: 'thin'}}>
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
@@ -87,11 +87,30 @@ const PowerUserDashboard = () => {
               </div>
             </div>
             <div className="flex items-center space-x-4">
-              <span className="text-sm text-muted-foreground">{user?.email}</span>
+              <span className="text-sm text-muted-foreground hidden lg:block">{user?.email}</span>
               <Button variant="outline" size="sm" onClick={() => { logout(); toast.success('Logged out'); }} data-testid="logout-button">
                 <LogOut className="w-4 h-4 mr-2" />Logout
               </Button>
             </div>
+          </div>
+        </div>
+        {/* Mobile Navigation */}
+        <div className="md:hidden border-t border-border overflow-x-auto" style={{scrollbarWidth: 'thin'}}>
+          <div className="flex py-1 px-2 gap-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = location.pathname === item.path;
+              return (
+                <Link key={item.path} to={item.path}>
+                  <button className={`flex flex-col items-center px-2.5 py-1.5 rounded-md text-[10px] whitespace-nowrap transition-colors ${
+                    isActive ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground'
+                  }`} data-testid={`nav-mobile-${item.label.toLowerCase().replace(' ', '-')}`}>
+                    <Icon className="w-4 h-4 mb-0.5" />
+                    {item.label}
+                  </button>
+                </Link>
+              );
+            })}
           </div>
         </div>
       </nav>
