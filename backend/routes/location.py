@@ -5,16 +5,13 @@ from typing import Optional
 from pydantic import BaseModel
 import logging
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_admin
 from core.database import db
-from core.config import GEOFENCE_RADIUS_METERS, MAX_PAGE_SIZE
+from core.config import GEOFENCE_RADIUS_METERS, MAX_PAGE_SIZE, IST_OFFSET
 from services.geo import calculate_distance_meters
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Location Tracking"])
-
-# IST is UTC+5:30
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 # Hourly slots in IST: 10:30, 11:30, ..., 21:30
 TRACKING_SLOTS_IST = [
@@ -146,18 +143,13 @@ async def get_tracking_status(current_user: User = Depends(get_current_user)):
 
 # ==================== ADMIN ENDPOINTS ====================
 
-def _require_admin(u: User):
-    if u.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
-
 @router.get('/admin/location-report')
 async def admin_location_report(
     date: str = None,
     current_user: User = Depends(get_current_user),
 ):
     """Get location report for all stores for a given date."""
-    _require_admin(current_user)
+    require_admin(current_user)
     target = date or _utc_now_ist().strftime('%Y-%m-%d')
     return await _build_report(target)
 

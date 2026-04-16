@@ -7,7 +7,7 @@ import logging
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_head, HEAD_ROLES
 from models.submission import ReviewSubmission
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
@@ -16,15 +16,6 @@ from routes.utils import build_date_filter, normalize_date_value
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/head", tags=["Retail Head"])
-
-# All head role types
-HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
-
-
-def require_head(current_user: User):
-    """Verify user is any head type."""
-    if current_user.role not in HEAD_ROLES:
-        raise HTTPException(status_code=403, detail='Head access required')
 
 
 async def get_head_task_ids(role: str) -> list[str]:

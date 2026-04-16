@@ -6,16 +6,13 @@ from pydantic import BaseModel
 import uuid
 import logging
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_admin, require_head, HEAD_ROLES
 from core.database import db
-from core.config import GEOFENCE_RADIUS_METERS, MAX_PAGE_SIZE
+from core.config import GEOFENCE_RADIUS_METERS, MAX_PAGE_SIZE, IST_OFFSET
 from services.geo import calculate_distance_meters
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Store Visits"])
-
-IST_OFFSET = timedelta(hours=5, minutes=30)
-HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts']
 
 
 # ==================== MODELS ====================
@@ -56,19 +53,10 @@ class StoreVisitCheckout(BaseModel):
 
 # ==================== ADMIN - CHECKLIST MANAGEMENT ====================
 
-def _require_admin(u: User):
-    if u.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
-
-def _require_head(u: User):
-    if u.role not in HEAD_ROLES:
-        raise HTTPException(status_code=403, detail='Head access required')
-
 
 @router.get('/admin/visit-checklist')
 async def get_checklist_items(head_type: str = None, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     query = {}
     if head_type:
         query['headType'] = head_type
@@ -78,7 +66,7 @@ async def get_checklist_items(head_type: str = None, current_user: User = Depend
 
 @router.post('/admin/visit-checklist')
 async def create_checklist_item(item: ChecklistItemCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     doc = {
         'id': str(uuid.uuid4()),
         'title': item.title,
@@ -96,7 +84,7 @@ async def create_checklist_item(item: ChecklistItemCreate, current_user: User = 
 
 @router.put('/admin/visit-checklist/{item_id}')
 async def update_checklist_item(item_id: str, item: ChecklistItemCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.visit_checklist_items.update_one(
         {'id': item_id},
         {'$set': {'title': item.title, 'description': item.description, 'order': item.order, 'headType': item.headType, 'photoRequired': item.photoRequired}}
@@ -107,7 +95,7 @@ async def update_checklist_item(item_id: str, item: ChecklistItemCreate, current
 
 @router.delete('/admin/visit-checklist/{item_id}')
 async def delete_checklist_item(item_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.visit_checklist_items.delete_one({'id': item_id})
     return {'success': True}
 
@@ -116,7 +104,7 @@ async def delete_checklist_item(item_id: str, current_user: User = Depends(get_c
 
 @router.get('/head/visit-stores')
 async def get_visit_stores(current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     store_ids = current_user.assignedStores or []
     stores = await db.stores.find({'storeId': {'$in': store_ids}}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     return stores
@@ -124,7 +112,7 @@ async def get_visit_stores(current_user: User = Depends(get_current_user)):
 
 @router.get('/head/visit-checklist')
 async def get_head_checklist(current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     items = await db.visit_checklist_items.find(
         {'active': True, 'headType': current_user.role}, {'_id': 0}
     ).sort('order', 1).to_list(200)
@@ -137,7 +125,7 @@ async def get_head_checklist(current_user: User = Depends(get_current_user)):
 
 @router.post('/head/visit/start')
 async def start_store_visit(data: StoreVisitCreate, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
 
     if data.storeId not in (current_user.assignedStores or []):
         raise HTTPException(status_code=403, detail='Store not assigned to you')
@@ -181,7 +169,7 @@ async def start_store_visit(data: StoreVisitCreate, current_user: User = Depends
 @router.post('/head/visit/submit')
 async def submit_store_visit(data: StoreVisitSubmit, current_user: User = Depends(get_current_user)):
     """Submit checklist ratings — visit moves to 'checklist_done', awaiting checkout."""
-    _require_head(current_user)
+    require_head(current_user)
 
     visit = await db.store_visits.find_one({'id': data.visitId, 'retailHeadId': current_user.id}, {'_id': 0})
     if not visit:
@@ -210,7 +198,7 @@ async def submit_store_visit(data: StoreVisitSubmit, current_user: User = Depend
 @router.post('/head/visit/checkout')
 async def checkout_store_visit(data: StoreVisitCheckout, current_user: User = Depends(get_current_user)):
     """Checkout from store — geo-verified, captures time spent."""
-    _require_head(current_user)
+    require_head(current_user)
 
     visit = await db.store_visits.find_one({'id': data.visitId, 'retailHeadId': current_user.id}, {'_id': 0})
     if not visit:
@@ -254,7 +242,7 @@ async def checkout_store_visit(data: StoreVisitCheckout, current_user: User = De
 @router.get('/head/active-visit')
 async def get_active_visit(current_user: User = Depends(get_current_user)):
     """Check if head has an active (in_progress or checklist_done) visit."""
-    _require_head(current_user)
+    require_head(current_user)
     visit = await db.store_visits.find_one(
         {'retailHeadId': current_user.id, 'status': {'$in': ['in_progress', 'checklist_done']}},
         {'_id': 0, 'storefrontPhoto': 0, 'ratings.photo': 0}
@@ -264,7 +252,7 @@ async def get_active_visit(current_user: User = Depends(get_current_user)):
 
 @router.get('/head/visit-history')
 async def get_head_visit_history(current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     visits = await db.store_visits.find(
         {'retailHeadId': current_user.id},
         {'_id': 0, 'storefrontPhoto': 0, 'ratings.photo': 0}
@@ -281,7 +269,7 @@ async def admin_visit_reports(
     head_type: str = None,
     current_user: User = Depends(get_current_user),
 ):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await _build_visit_report(date_from, date_to, retail_head_id, store_id, head_type=head_type)
 
 

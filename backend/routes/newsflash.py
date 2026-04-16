@@ -10,15 +10,14 @@ import logging
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_admin
 from core.database import db
-from core.config import MAX_PAGE_SIZE
+from core.config import MAX_PAGE_SIZE, IST_OFFSET
 from services.notifications import send_push_notification
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Newsflash"])
 
-IST_OFFSET = timedelta(hours=5, minutes=30)
 ALL_ROLES = ['admin', 'head', 'head_mobile', 'head_marketing', 'head_accounts',
              'manager', 'manager_mobile', 'manager_accounts', 'promoter', 'power_user']
 
@@ -38,23 +37,18 @@ class AcknowledgeRequest(BaseModel):
     newsflashId: str
 
 
-def _require_admin(u):
-    if u.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
-
 # ==================== ADMIN CRUD ====================
 
 @router.get('/admin/newsflash')
 async def admin_get_newsflash(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     items = await db.newsflash_messages.find({}, {'_id': 0}).sort('createdAt', -1).to_list(200)
     return items
 
 
 @router.post('/admin/newsflash')
 async def create_newsflash(data: NewsflashCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     doc = {
         'id': str(uuid.uuid4()),
         'title': data.title,
@@ -90,7 +84,7 @@ async def create_newsflash(data: NewsflashCreate, current_user: User = Depends(g
 
 @router.put('/admin/newsflash/{nf_id}')
 async def update_newsflash(nf_id: str, data: NewsflashCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.newsflash_messages.update_one({'id': nf_id}, {'$set': {
         'title': data.title, 'message': data.message, 'severity': data.severity,
         'targetRoles': data.targetRoles, 'targetStores': data.targetStores,
@@ -102,7 +96,7 @@ async def update_newsflash(nf_id: str, data: NewsflashCreate, current_user: User
 
 @router.delete('/admin/newsflash/{nf_id}')
 async def delete_newsflash(nf_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.newsflash_messages.delete_one({'id': nf_id})
     await db.newsflash_acknowledgements.delete_many({'newsflashId': nf_id})
     return {'success': True}
@@ -112,7 +106,7 @@ async def delete_newsflash(nf_id: str, current_user: User = Depends(get_current_
 
 @router.get('/admin/newsflash/{nf_id}/status')
 async def newsflash_status(nf_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     nf = await db.newsflash_messages.find_one({'id': nf_id}, {'_id': 0})
     if not nf:
         raise HTTPException(status_code=404, detail='Not found')
@@ -147,7 +141,7 @@ async def newsflash_status(nf_id: str, current_user: User = Depends(get_current_
 
 @router.get('/admin/newsflash/{nf_id}/export-unread')
 async def export_unread(nf_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     status = await newsflash_status(nf_id, current_user)
     unread = [u for u in status['users'] if not u['acknowledged']]
 

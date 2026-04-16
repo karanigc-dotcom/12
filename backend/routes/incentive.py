@@ -11,14 +11,13 @@ import openpyxl
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_admin, require_head
 from core.database import db
-from core.config import MAX_PAGE_SIZE, SAP_PUSH_API_KEY
+from core.config import MAX_PAGE_SIZE, SAP_PUSH_API_KEY, IST_OFFSET
 from fastapi import Header
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Incentive Management"])
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 # ==================== MODELS ====================
@@ -103,14 +102,10 @@ async def sap_push_sales(request: dict, x_api_key: str = Header(alias='X-API-Key
 
 # ==================== ADMIN — MANUAL UPLOAD ====================
 
-def _require_admin(u):
-    if u.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
 
 @router.get('/admin/download-template/sales')
 async def download_sales_template(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     wb = Workbook()
     ws = wb.active
     ws.title = 'Sales'
@@ -129,7 +124,7 @@ async def download_sales_template(current_user: User = Depends(get_current_user)
 
 @router.post('/admin/upload-sales')
 async def upload_sales(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     contents = await file.read()
     wb_f = openpyxl.load_workbook(io.BytesIO(contents))
     ws = wb_f.active
@@ -178,13 +173,13 @@ async def upload_sales(file: UploadFile = File(...), current_user: User = Depend
 
 @router.get('/admin/incentive-rules')
 async def get_incentive_rules(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await db.incentive_rules.find({}, {'_id': 0}).sort('category', 1).to_list(200)
 
 
 @router.post('/admin/incentive-rules')
 async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     doc = {
         'id': str(uuid.uuid4()), 'name': data.name, 'incentiveType': data.incentiveType,
         'rateType': data.rateType, 'applicableTo': data.applicableTo,
@@ -203,7 +198,7 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
 
 @router.put('/admin/incentive-rules/{rule_id}')
 async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.incentive_rules.update_one({'id': rule_id}, {'$set': {
         'name': data.name, 'incentiveType': data.incentiveType, 'rateType': data.rateType,
         'applicableTo': data.applicableTo,
@@ -218,7 +213,7 @@ async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current
 
 @router.delete('/admin/incentive-rules/{rule_id}')
 async def delete_incentive_rule(rule_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.incentive_rules.delete_one({'id': rule_id})
     return {'success': True}
 
@@ -237,7 +232,7 @@ async def recalculate_month_incentives(month: str):
 
     sales = await db.sales_transactions.find({
         'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
-    }, {'_id': 0}).to_list(50000)
+    }, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
     # Calculate for promoters
     await _calc_incentives_for_role(month, sales, promoter_rules, 'promoter')
@@ -283,7 +278,7 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
 
     sales = await db.sales_transactions.find({
         'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
-    }, {'_id': 0}).to_list(50000)
+    }, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
     # For promoters: group by promoterId. For store managers: group by storeId
     buckets = {}
@@ -437,7 +432,7 @@ async def _calc_incentives_for_role(month, sales, role_rules, role_type):
 
 @router.post('/admin/recalculate-incentives')
 async def trigger_recalculate(month: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await recalculate_month_incentives(month)
     return {'success': True, 'month': month}
 
@@ -513,14 +508,10 @@ async def get_my_incentive_bills(month: str, current_user: User = Depends(get_cu
 
 # ==================== HEAD — INCENTIVE REVIEW ====================
 
-def _require_head(u):
-    if u.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
-        raise HTTPException(status_code=403, detail='Head access required')
-
 
 @router.get('/head/promoter-incentives')
 async def head_promoter_incentives(month: str = None, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     target_month = month or ist.strftime('%Y-%m')
     store_ids = current_user.assignedStores or []
@@ -549,7 +540,7 @@ async def head_promoter_incentives(month: str = None, current_user: User = Depen
 
 @router.post('/head/incentive-adjustment')
 async def head_manual_adjustment(data: ManualAdjustment, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     inc = await db.promoter_monthly_incentives.find_one(
         {'promoterId': data.promoterId, 'month': data.month}, {'_id': 0}
     )
@@ -571,7 +562,7 @@ async def head_manual_adjustment(data: ManualAdjustment, current_user: User = De
 
 @router.post('/head/lock-incentives')
 async def lock_month_incentives(month: str, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     store_ids = current_user.assignedStores or []
     result = await db.promoter_monthly_incentives.update_many(
         {'month': month, 'storeId': {'$in': store_ids}, 'status': {'$ne': 'Locked'}},
@@ -583,7 +574,7 @@ async def lock_month_incentives(month: str, current_user: User = Depends(get_cur
 
 @router.post('/head/approve-incentives')
 async def approve_month_incentives(month: str, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     store_ids = current_user.assignedStores or []
     result = await db.promoter_monthly_incentives.update_many(
         {'month': month, 'storeId': {'$in': store_ids}, 'status': 'Projected'},
@@ -597,7 +588,7 @@ async def approve_month_incentives(month: str, current_user: User = Depends(get_
 
 @router.get('/admin/incentive-overview')
 async def admin_incentive_overview(month: str = None, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     target_month = month or ist.strftime('%Y-%m')
 

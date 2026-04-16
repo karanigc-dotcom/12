@@ -11,18 +11,17 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 import openpyxl
 
-from core.security import User, hash_password, get_current_user
+from core.security import User, hash_password, get_current_user, require_admin, require_manager, require_head, require_head_or_incharge, require_promoter_incharge
 from core.database import db
-from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
+from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS, IST_OFFSET
 from services.geo import calculate_distance_meters
 from routes.utils import build_date_filter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Promoter Management"])
 
-IST_OFFSET = timedelta(hours=5, minutes=30)
 CATEGORIES = ['Retail', 'Mobile', 'Finance']
-ACTIVE_STATUS = {'$in': ['active', 'Active', 'ACTIVE']}
+ACTIVE_STATUS = 'active'
 
 
 # ==================== MODELS ====================
@@ -37,7 +36,7 @@ class PromoterCreate(BaseModel):
     category: str
     weeklyOffDay: str = 'Sunday'
     joiningDate: str = ''
-    status: str = 'Active'
+    status: str = 'active'
 
 
 class PromoterSelfAttendance(BaseModel):
@@ -67,29 +66,6 @@ class PromoterRequest(BaseModel):
     reason: Optional[str] = None
 
 
-def _require_admin(u):
-    if u.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
-def _require_manager(u):
-    if u.role not in ('manager', 'manager_mobile', 'manager_accounts'):
-        raise HTTPException(status_code=403, detail='Manager access required')
-
-def _require_head(u):
-    if u.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
-        raise HTTPException(status_code=403, detail='Head access required')
-
-
-def _require_promoter_incharge(u):
-    if u.role != 'promoter_incharge':
-        raise HTTPException(status_code=403, detail='Promoter Incharge access required')
-
-
-def _require_head_or_incharge(u):
-    if u.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts', 'promoter_incharge'):
-        raise HTTPException(status_code=403, detail='Access required')
-
-
 async def _log_promoter_event(action, promoter_data, performed_by):
     """Log add/delete events for audit trail."""
     await db.promoter_audit_log.insert_one({
@@ -115,13 +91,13 @@ class BrandCreate(BaseModel):
 
 @router.get('/admin/brands')
 async def get_brands(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
 
 
 @router.post('/admin/brands')
 async def create_brand(data: BrandCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     existing = await db.brands.find_one({'name': data.name})
     if existing:
         raise HTTPException(status_code=400, detail=f'Brand "{data.name}" already exists')
@@ -134,14 +110,14 @@ async def create_brand(data: BrandCreate, current_user: User = Depends(get_curre
 
 @router.put('/admin/brands/{brand_id}')
 async def update_brand(brand_id: str, data: BrandCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.brands.update_one({'id': brand_id}, {'$set': {'name': data.name, 'category': data.category}})
     return await db.brands.find_one({'id': brand_id}, {'_id': 0})
 
 
 @router.delete('/admin/brands/{brand_id}')
 async def delete_brand(brand_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     await db.brands.delete_one({'id': brand_id})
     return {'success': True}
 
@@ -154,7 +130,7 @@ async def get_brands_public(current_user: User = Depends(get_current_user)):
 
 @router.get('/admin/export-brands')
 async def export_brands(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     brands = await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
     wb = Workbook()
     ws = wb.active
@@ -177,7 +153,7 @@ async def export_brands(current_user: User = Depends(get_current_user)):
 
 @router.get('/admin/export-promoters')
 async def export_promoters(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     promoters = await db.promoters.find({}, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
     wb = Workbook()
     ws = wb.active
@@ -203,7 +179,7 @@ async def export_promoters(current_user: User = Depends(get_current_user)):
 @router.post('/admin/bulk-upload-brands')
 async def bulk_upload_brands(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Bulk upload brands. Updates existing by name, creates new ones."""
-    _require_admin(current_user)
+    require_admin(current_user)
     contents = await file.read()
     wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
     ws = wb_file.active
@@ -240,7 +216,7 @@ async def bulk_upload_brands(file: UploadFile = File(...), current_user: User = 
 async def get_promoters(store_id: str = None, category: str = None, status: str = None,
                         page: int = 1, page_size: int = 50, search: str = None,
                         current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     query = {}
     if store_id and store_id != 'all':
         query['storeId'] = store_id
@@ -259,7 +235,7 @@ async def get_promoters(store_id: str = None, category: str = None, status: str 
 
 @router.post('/admin/promoters')
 async def create_promoter(data: PromoterCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
 
     # Check duplicate email
     existing = await db.users.find_one({'email': data.email})
@@ -308,7 +284,7 @@ async def create_promoter(data: PromoterCreate, current_user: User = Depends(get
 
 @router.put('/admin/promoters/{promoter_id}')
 async def update_promoter(promoter_id: str, data: PromoterCreate, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     store = await db.stores.find_one({'storeId': data.storeId}, {'_id': 0, 'name': 1})
     await db.promoters.update_one({'id': promoter_id}, {'$set': {
         'name': data.name, 'mobile': data.mobile, 'email': data.email, 'brand': data.brand,
@@ -325,7 +301,7 @@ async def update_promoter(promoter_id: str, data: PromoterCreate, current_user: 
 @router.post('/admin/promoters/{promoter_id}/reset-password')
 async def reset_promoter_password(promoter_id: str, new_password: str, current_user: User = Depends(get_current_user)):
     """Reset a promoter's login password."""
-    _require_admin(current_user)
+    require_admin(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if not promoter:
         raise HTTPException(status_code=404, detail='Promoter not found')
@@ -337,7 +313,7 @@ async def reset_promoter_password(promoter_id: str, new_password: str, current_u
 
 @router.delete('/admin/promoters/{promoter_id}')
 async def delete_promoter(promoter_id: str, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if promoter:
         await _log_promoter_event('deleted', promoter, current_user.email)
@@ -355,7 +331,7 @@ class SetCredentials(BaseModel):
 @router.post('/admin/promoters/{promoter_id}/set-credentials')
 async def set_promoter_credentials(promoter_id: str, data: SetCredentials, current_user: User = Depends(get_current_user)):
     """Set login credentials for a promoter created via store request."""
-    _require_admin(current_user)
+    require_admin(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if not promoter:
         raise HTTPException(status_code=404, detail='Promoter not found')
@@ -391,7 +367,7 @@ async def set_promoter_credentials(promoter_id: str, data: SetCredentials, curre
 # Bulk upload template
 @router.get('/admin/download-template/promoters')
 async def download_promoter_template(current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     wb = Workbook()
     ws = wb.active
     ws.title = 'Promoters'
@@ -451,7 +427,7 @@ def _get_cell(row, col_map, key, default=''):
 @router.post('/admin/bulk-add-promoters')
 async def bulk_add_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Add NEW promoters only. Skips if Login ID already exists."""
-    _require_admin(current_user)
+    require_admin(current_user)
     from pymongo import InsertOne
     contents = await file.read()
     ws = openpyxl.load_workbook(io.BytesIO(contents), data_only=True).active
@@ -459,8 +435,8 @@ async def bulk_add_promoters(file: UploadFile = File(...), current_user: User = 
     results = {'created': 0, 'skipped': 0, 'errors': [], 'total': 0}
 
     store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
-    existing_emails = {p['email'] for p in await db.promoters.find({'email': {'$ne': ''}}, {'_id': 0, 'email': 1}).to_list(10000)}
-    existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(10000)}
+    existing_emails = {p['email'] for p in await db.promoters.find({'email': {'$ne': ''}}, {'_id': 0, 'email': 1}).to_list(MAX_PAGE_SIZE)}
+    existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(MAX_PAGE_SIZE)}
     promoter_ops = []
     user_ops = []
 
@@ -508,7 +484,7 @@ async def bulk_add_promoters(file: UploadFile = File(...), current_user: User = 
                 'id': pid, 'userId': uid, 'name': name, 'email': email or '', 'mobile': mobile,
                 'brand': brand, 'storeId': store_id, 'storeName': sn,
                 'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
-                'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
+                'status': 'active', 'createdAt': datetime.now(timezone.utc).isoformat(),
             }))
             results['created'] += 1
         except Exception as e:
@@ -525,17 +501,17 @@ async def bulk_add_promoters(file: UploadFile = File(...), current_user: User = 
 @router.post('/admin/bulk-update-promoters')
 async def bulk_update_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Update EXISTING promoters only. Matches by Login ID. Skips if not found."""
-    _require_admin(current_user)
+    require_admin(current_user)
     from pymongo import UpdateOne
     contents = await file.read()
     ws = openpyxl.load_workbook(io.BytesIO(contents), data_only=True).active
     col_map = _parse_promoter_headers(ws)
     results = {'updated': 0, 'notFound': 0, 'credentialsCreated': 0, 'errors': [], 'total': 0}
 
-    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(10000)
+    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     email_map = {p['email']: p for p in all_promoters if p.get('email')}
     store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
-    existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(10000)}
+    existing_users = {u['email'] for u in await db.users.find({'role': 'promoter'}, {'_id': 0, 'email': 1}).to_list(MAX_PAGE_SIZE)}
     promoter_ops = []
     user_inserts = []
 
@@ -615,7 +591,7 @@ async def bulk_update_promoters(file: UploadFile = File(...), current_user: User
 @router.post('/admin/bulk-delete-promoters')
 async def bulk_delete_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Delete promoters listed in the uploaded file. Matches by Login ID or Name+Store."""
-    _require_admin(current_user)
+    require_admin(current_user)
     contents = await file.read()
     wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
     ws = wb_file.active
@@ -641,7 +617,7 @@ async def bulk_delete_promoters(file: UploadFile = File(...), current_user: User
         return default
 
     # Pre-load for fast matching
-    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(10000)
+    all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     email_map = {p['email']: p for p in all_promoters if p.get('email')}
 
     to_delete = []
@@ -689,7 +665,7 @@ async def bulk_delete_promoters(file: UploadFile = File(...), current_user: User
 @router.post('/admin/bulk-overwrite-promoters')
 async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     """Overwrite: Upload replaces ALL promoter data. IDs not in the file are DELETED."""
-    _require_admin(current_user)
+    require_admin(current_user)
     contents = await file.read()
     wb_file = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
     ws = wb_file.active
@@ -827,7 +803,7 @@ async def bulk_overwrite_promoters(file: UploadFile = File(...), current_user: U
                     'id': pid, 'userId': uid, 'name': name, 'email': email or '', 'mobile': mobile,
                     'brand': brand, 'storeId': store_id, 'storeName': store.get('name', '') if store else '',
                     'category': category, 'weeklyOffDay': off_day, 'joiningDate': joining,
-                    'status': 'Active', 'createdAt': datetime.now(timezone.utc).isoformat(),
+                    'status': 'active', 'createdAt': datetime.now(timezone.utc).isoformat(),
                 })
                 kept_promoter_ids.add(pid)
                 results['created'] += 1
@@ -927,7 +903,7 @@ async def promoter_mark_attendance(data: PromoterSelfAttendance, current_user: U
 @router.get('/manager/store-promoters')
 async def get_manager_store_promoters(current_user: User = Depends(get_current_user)):
     """Store manager sees promoters at their store filtered by manager type."""
-    _require_manager(current_user)
+    require_manager(current_user)
 
     # manager_accounts should not see promoters
     if current_user.role == 'manager_accounts':
@@ -979,7 +955,7 @@ class PromoterQuickUpdate(BaseModel):
 @router.put('/manager/promoter-update/{promoter_id}')
 async def manager_update_promoter(promoter_id: str, data: PromoterQuickUpdate, current_user: User = Depends(get_current_user)):
     """Manager can update promoter's weekly off day, mobile, and brand (brand change needs approval)."""
-    _require_manager(current_user)
+    require_manager(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if not promoter or promoter.get('storeId') != current_user.storeId:
         raise HTTPException(status_code=403, detail='Not authorized for this promoter')
@@ -1020,7 +996,7 @@ async def manager_update_promoter(promoter_id: str, data: PromoterQuickUpdate, c
 @router.post('/manager/confirm-attendance')
 async def confirm_store_attendance(current_user: User = Depends(get_current_user)):
     """Manager confirms that today's promoter attendance is accurate."""
-    _require_manager(current_user)
+    require_manager(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
@@ -1042,7 +1018,7 @@ async def confirm_store_attendance(current_user: User = Depends(get_current_user
 @router.post('/manager/promoter-request')
 async def submit_promoter_request(data: PromoterRequest, current_user: User = Depends(get_current_user)):
     """Manager requests to add or remove a promoter — goes to head for approval."""
-    _require_manager(current_user)
+    require_manager(current_user)
 
     store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
     # Determine which head reviews based on category
@@ -1088,7 +1064,7 @@ async def submit_promoter_request(data: PromoterRequest, current_user: User = De
 async def get_head_promoters(store_id: str = None, category: str = None,
                              current_user: User = Depends(get_current_user)):
     """Retail head views promoters for their assigned stores."""
-    _require_head(current_user)
+    require_head(current_user)
     store_ids = current_user.assignedStores or []
     query = {'storeId': {'$in': store_ids}, 'status': ACTIVE_STATUS}
     if store_id and store_id != 'all':
@@ -1101,7 +1077,7 @@ async def get_head_promoters(store_id: str = None, category: str = None,
 
 @router.get('/head/promoter-requests')
 async def get_head_promoter_requests(current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     store_ids = current_user.assignedStores or []
     # Filter by head type
     query = {'storeId': {'$in': store_ids}, 'status': 'pending'}
@@ -1116,7 +1092,7 @@ async def get_head_promoter_requests(current_user: User = Depends(get_current_us
 @router.post('/head/promoter-request-review')
 async def review_promoter_request(request_id: str, action: str, current_user: User = Depends(get_current_user)):
     """Head approves/rejects a promoter add/remove request."""
-    _require_head(current_user)
+    require_head(current_user)
 
     req = await db.promoter_requests.find_one({'id': request_id}, {'_id': 0})
     if not req:
@@ -1152,7 +1128,7 @@ async def review_promoter_request(request_id: str, action: str, current_user: Us
             'category': req.get('category', 'Retail'),
             'weeklyOffDay': 'Sunday',
             'joiningDate': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
-            'status': 'Active',
+            'status': 'active',
             'pendingCredentials': True,  # Flag: admin needs to set login
             'createdVia': 'store_request',
             'requestedBy': req.get('requestedBy', ''),
@@ -1174,7 +1150,7 @@ async def review_promoter_request(request_id: str, action: str, current_user: Us
 
 @router.get('/head/promoters-for-verification')
 async def get_promoters_for_verification(store_id: str, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
@@ -1198,7 +1174,7 @@ async def get_promoters_for_verification(store_id: str, current_user: User = Dep
 
 @router.post('/head/verify-promoter')
 async def verify_promoter(data: PromoterVerification, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     promoter = await db.promoters.find_one({'id': data.promoterId}, {'_id': 0})
     if not promoter:
         raise HTTPException(status_code=404, detail='Promoter not found')
@@ -1224,13 +1200,13 @@ async def verify_promoter(data: PromoterVerification, current_user: User = Depen
 
 @router.get('/admin/promoter-dashboard')
 async def admin_promoter_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await _build_promoter_dashboard(brand=brand)
 
 
 @router.get('/head/promoter-dashboard')
 async def head_promoter_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     return await _build_promoter_dashboard(current_user.assignedStores or [], brand=brand)
 
 
@@ -1345,7 +1321,7 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
 
 @router.get('/admin/promoter-detail-list')
 async def admin_promoter_detail(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await _get_promoter_detail_list(list_type, brand=brand)
 
 
@@ -1360,7 +1336,7 @@ async def power_promoter_detail(list_type: str, brand: str = None, current_user:
 
 @router.get('/head/promoter-detail-list')
 async def head_promoter_detail(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     return await _get_promoter_detail_list(list_type, current_user.assignedStores, brand)
 
 
@@ -1762,7 +1738,7 @@ def _get_default_dates(date_from: str = None, date_to: str = None) -> tuple[str,
 @router.get('/admin/attendance-summary-history')
 async def admin_attendance_summary_history(limit: int = 30, current_user: User = Depends(get_current_user)):
     """View stored daily attendance summaries (auto-generated at 9 AM IST)."""
-    _require_admin(current_user)
+    require_admin(current_user)
     summaries = await db.attendance_summaries.find({}, {'_id': 0}).sort('date', -1).limit(limit).to_list(limit)
     return summaries
 
@@ -1776,7 +1752,7 @@ async def admin_attendance_analytics(
     date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None, promoter_id: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    _require_admin(current_user)
+    require_admin(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _attendance_analytics(df, dt, brand=brand, store_id=store_id, promoter_id=promoter_id)
 
@@ -1787,7 +1763,7 @@ async def admin_attendance_daily_log(
     brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    _require_admin(current_user)
+    require_admin(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _attendance_daily_log(df, dt, page, page_size, brand=brand, store_id=store_id, promoter_id=promoter_id, status=status)
 
@@ -1795,7 +1771,7 @@ async def admin_attendance_daily_log(
 @router.get('/admin/attendance-promoter/{promoter_id}')
 async def admin_attendance_promoter(promoter_id: str, date_from: str = None, date_to: str = None,
                                      current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _promoter_drilldown(promoter_id, df, dt)
 
@@ -1803,7 +1779,7 @@ async def admin_attendance_promoter(promoter_id: str, date_from: str = None, dat
 @router.get('/admin/attendance-store/{store_id}')
 async def admin_attendance_store(store_id: str, date_from: str = None, date_to: str = None,
                                   current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _store_attendance_view(store_id, df, dt)
 
@@ -1811,7 +1787,7 @@ async def admin_attendance_store(store_id: str, date_from: str = None, date_to: 
 @router.get('/admin/attendance-export-excel')
 async def admin_attendance_export(date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None,
                                    current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _export_attendance_excel(df, dt, brand=brand, store_id=store_id)
 
@@ -1887,7 +1863,7 @@ async def head_attendance_analytics(
     date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None, promoter_id: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    _require_head(current_user)
+    require_head(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _attendance_analytics(df, dt, current_user.assignedStores or [], brand=brand, store_id=store_id, promoter_id=promoter_id)
 
@@ -1898,7 +1874,7 @@ async def head_attendance_daily_log(
     brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None,
     current_user: User = Depends(get_current_user)
 ):
-    _require_head(current_user)
+    require_head(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _attendance_daily_log(df, dt, page, page_size, current_user.assignedStores or [], brand=brand, store_id=store_id, promoter_id=promoter_id, status=status)
 
@@ -1906,7 +1882,7 @@ async def head_attendance_daily_log(
 @router.get('/head/attendance-promoter/{promoter_id}')
 async def head_attendance_promoter(promoter_id: str, date_from: str = None, date_to: str = None,
                                     current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _promoter_drilldown(promoter_id, df, dt)
 
@@ -1914,7 +1890,7 @@ async def head_attendance_promoter(promoter_id: str, date_from: str = None, date
 @router.get('/head/attendance-store/{store_id}')
 async def head_attendance_store(store_id: str, date_from: str = None, date_to: str = None,
                                  current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _store_attendance_view(store_id, df, dt, current_user.assignedStores or [])
 
@@ -1922,7 +1898,7 @@ async def head_attendance_store(store_id: str, date_from: str = None, date_to: s
 @router.get('/head/attendance-export-excel')
 async def head_attendance_export(date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None,
                                   current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     df, dt = _get_default_dates(date_from, date_to)
     return await _export_attendance_excel(df, dt, current_user.assignedStores or [], brand=brand, store_id=store_id)
 
@@ -1931,7 +1907,7 @@ async def head_attendance_export(date_from: str = None, date_to: str = None, bra
 
 @router.get('/admin/promoter-search')
 async def admin_promoter_search(q: str = '', current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await _search_promoters(q)
 
 
@@ -1946,7 +1922,7 @@ async def power_promoter_search(q: str = '', current_user: User = Depends(get_cu
 
 @router.get('/head/promoter-search')
 async def head_promoter_search(q: str = '', current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     return await _search_promoters(q, current_user.assignedStores or [])
 
 
@@ -1966,7 +1942,7 @@ async def _search_promoters(q: str, store_ids: list = None) -> list:
 @router.post('/admin/promoters/master-reset')
 async def master_reset_promoters(current_user: User = Depends(get_current_user)):
     """Delete ALL promoters, their user accounts, attendance, verifications, and requests."""
-    _require_admin(current_user)
+    require_admin(current_user)
 
     # Log all deletions
     all_promoters = await db.promoters.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
@@ -2003,7 +1979,7 @@ async def master_reset_promoters(current_user: User = Depends(get_current_user))
 @router.get('/admin/promoter-audit-log')
 async def admin_promoter_audit_log(date_from: str = None, date_to: str = None, action: str = None,
                                    current_user: User = Depends(get_current_user)):
-    _require_admin(current_user)
+    require_admin(current_user)
     return await _get_audit_log(date_from, date_to, action)
 
 
@@ -2021,7 +1997,7 @@ async def power_promoter_audit_log(date_from: str = None, date_to: str = None, a
 @router.get('/head/promoter-audit-log')
 async def head_promoter_audit_log(date_from: str = None, date_to: str = None, action: str = None,
                                   current_user: User = Depends(get_current_user)):
-    _require_head(current_user)
+    require_head(current_user)
     return await _get_audit_log(date_from, date_to, action, current_user.assignedStores)
 
 
@@ -2059,7 +2035,7 @@ async def _get_audit_log(date_from, date_to, action, store_ids=None):
 @router.post('/admin/promoters/cleanup-data')
 async def cleanup_promoter_data(current_user: User = Depends(get_current_user)):
     """Fix corrupted data: clear mobile fields that contain category text."""
-    _require_admin(current_user)
+    require_admin(current_user)
     bad_values = ['Retail', 'Mobile', 'Finance', 'retail', 'mobile', 'finance']
     result = await db.promoters.update_many(
         {'mobile': {'$in': bad_values}},
@@ -2074,7 +2050,7 @@ async def cleanup_promoter_data(current_user: User = Depends(get_current_user)):
 async def incharge_get_promoters(page: int = 1, page_size: int = 50, search: str = None,
                                  store_id: str = None, category: str = None, brand: str = None,
                                  current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     query = {}
     if store_id and store_id != 'all':
         query['storeId'] = store_id
@@ -2094,7 +2070,7 @@ async def incharge_get_promoters(page: int = 1, page_size: int = 50, search: str
 @router.get('/incharge/pending-credentials')
 async def incharge_pending_credentials(current_user: User = Depends(get_current_user)):
     """Get all promoters that need login credentials set."""
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     pending = await db.promoters.find(
         {'$or': [{'userId': None}, {'userId': {'$exists': False}}, {'pendingCredentials': True}, {'email': ''}, {'email': {'$exists': False}}]},
         {'_id': 0}
@@ -2105,7 +2081,7 @@ async def incharge_pending_credentials(current_user: User = Depends(get_current_
 @router.post('/incharge/set-credentials/{promoter_id}')
 async def incharge_set_credentials(promoter_id: str, email: str, password: str = '123',
                                    current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
     if not promoter:
         raise HTTPException(status_code=404, detail='Promoter not found')
@@ -2128,13 +2104,13 @@ async def incharge_set_credentials(promoter_id: str, email: str, password: str =
 
 @router.get('/incharge/promoter-requests')
 async def incharge_promoter_requests(current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await db.promoter_requests.find({'status': 'pending'}, {'_id': 0}).sort('requestedAt', -1).to_list(500)
 
 
 @router.post('/incharge/promoter-request-review')
 async def incharge_review_request(request_id: str, action: str, current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     req = await db.promoter_requests.find_one({'id': request_id}, {'_id': 0})
     if not req:
         raise HTTPException(status_code=404, detail='Request not found')
@@ -2159,7 +2135,7 @@ async def incharge_review_request(request_id: str, action: str, current_user: Us
             'storeId': req.get('storeId', ''), 'storeName': store.get('name', '') if store else '',
             'category': req.get('category', 'Retail'), 'weeklyOffDay': 'Sunday',
             'joiningDate': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
-            'status': 'Active', 'pendingCredentials': True, 'createdVia': 'store_request',
+            'status': 'active', 'pendingCredentials': True, 'createdVia': 'store_request',
             'createdAt': datetime.now(timezone.utc).isoformat(),
         }
         await db.promoters.insert_one(new_p)
@@ -2174,31 +2150,31 @@ async def incharge_review_request(request_id: str, action: str, current_user: Us
 
 @router.get('/incharge/promoter-dashboard')
 async def incharge_dashboard(brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await _build_promoter_dashboard(brand=brand)
 
 
 @router.get('/incharge/promoter-detail-list')
 async def incharge_detail_list(list_type: str, brand: str = None, current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await _get_promoter_detail_list(list_type, brand=brand)
 
 
 @router.get('/incharge/promoter-audit-log')
 async def incharge_audit_log(date_from: str = None, date_to: str = None, action: str = None,
                              current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await _get_audit_log(date_from, date_to, action)
 
 
 @router.get('/incharge/brands')
 async def incharge_brands(current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await db.brands.find({}, {'_id': 0}).sort('name', 1).to_list(500)
 
 
 @router.get('/incharge/stores')
 async def incharge_stores(current_user: User = Depends(get_current_user)):
-    _require_promoter_incharge(current_user)
+    require_promoter_incharge(current_user)
     return await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).sort('name', 1).to_list(5000)
 

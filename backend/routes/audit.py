@@ -13,7 +13,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 import openpyxl
 from pydantic import BaseModel
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, require_admin, require_head, require_manager
 from core.database import db
 from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
 from services.geo import calculate_distance_meters
@@ -21,24 +21,6 @@ from services.ai_verification import verify_serial_number_in_image
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Mobile Audit"])
-
-
-def require_admin(current_user: User):
-    """Verify user is admin."""
-    if current_user.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
-
-
-def require_manager(current_user: User):
-    """Verify user is any manager type."""
-    if current_user.role not in ('manager', 'manager_mobile', 'manager_accounts'):
-        raise HTTPException(status_code=403, detail='Manager access required')
-
-
-def require_head(current_user: User):
-    """Verify user is any head type."""
-    if current_user.role not in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
-        raise HTTPException(status_code=403, detail='Head access required')
 
 
 # ==================== ADMIN - INVENTORY MANAGEMENT ====================

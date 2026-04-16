@@ -5,7 +5,7 @@ from pywebpush import webpush, WebPushException
 import json
 import asyncio
 
-from core.config import VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_CLAIMS_EMAIL
+from core.config import VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_CLAIMS_EMAIL, IST_OFFSET
 from core.database import db
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ async def check_deadline_notifications():
 
 
 # IST offset and tracking slots (must match routes/location.py)
-_IST_OFFSET = timedelta(hours=5, minutes=30)
+
 _TRACKING_SLOTS = [
     '10:30', '11:30', '12:30', '13:30', '14:30', '15:30',
     '16:30', '17:30', '18:30', '19:30', '20:30', '21:30',
@@ -114,7 +114,7 @@ async def check_location_ping_reminders():
     who have no ping recorded for that slot today."""
     while True:
         try:
-            ist_now = datetime.now(timezone.utc) + _IST_OFFSET
+            ist_now = datetime.now(timezone.utc) + IST_OFFSET
             ist_h, ist_m = ist_now.hour, ist_now.minute
             today_ist = ist_now.strftime('%Y-%m-%d')
 

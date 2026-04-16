@@ -1,6 +1,7 @@
 """Application configuration and environment variables."""
 import os
 from pathlib import Path
+from datetime import timedelta
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).parent.parent
@@ -21,6 +22,9 @@ VAPID_CLAIMS_EMAIL: str = os.environ.get('VAPID_CLAIMS_EMAIL', '')
 
 # CORS
 CORS_ORIGINS: str = os.environ.get('CORS_ORIGINS', '*')
+
+# Timezone offset for IST (UTC+5:30) — single source of truth
+IST_OFFSET: timedelta = timedelta(hours=5, minutes=30)
 
 # Geo-fencing
 GEOFENCE_RADIUS_METERS: int = 700

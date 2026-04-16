@@ -10,7 +10,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 
 from core.security import User, get_current_user
 from core.database import db
-from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, IST_OFFSET
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/power", tags=["Power User"])
@@ -125,7 +125,7 @@ async def power_yesterday_summary(
     date_query = {'date': query_start, 'storeId': {'$in': store_ids}} if not is_range else {
         'date': {'$gte': query_start, '$lte': query_end}, 'storeId': {'$in': store_ids}
     }
-    submissions = await db.submissions.find(date_query, {'_id': 0}).to_list(10000)
+    submissions = await db.submissions.find(date_query, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     mobile_audits = await db.mobile_audit_tasks.find(
         {k: v for k, v in date_query.items()},
         {'_id': 0}
@@ -525,7 +525,6 @@ async def power_mobile_audit_results(date: str = None, current_user: User = Depe
     return audits
 
 
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 @router.get('/daily-tracker')

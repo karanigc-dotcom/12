@@ -4,22 +4,21 @@ from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
 import logging
 
-from core.security import User, get_current_user
+from core.security import User, get_current_user, HEAD_ROLES
 from core.database import db
-from core.config import MAX_PAGE_SIZE
+from core.config import MAX_PAGE_SIZE, IST_OFFSET
 from services.pdf_service import (
     generate_task_summary_pdf,
     generate_analytics_pdf,
     generate_attendance_pdf,
     generate_audit_pdf,
 )
-from routes.head import get_head_task_ids, HEAD_ROLES
+from routes.head import get_head_task_ids
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["PDF Export"])
 
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 # ─── Helpers ───────────────────────────────────────────────────────
 
@@ -32,7 +31,7 @@ def _pdf_response(buffer, filename):
 
 
 def _require_any_head_or_admin(user: User):
-    if user.role not in ['admin', 'power_user'] + HEAD_ROLES:
+    if user.role not in {'admin', 'power_user'} | HEAD_ROLES:
         raise HTTPException(status_code=403, detail='Admin or Head access required')
 
 

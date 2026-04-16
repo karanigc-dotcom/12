@@ -80,3 +80,40 @@ async def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail='User not found')
     return User(**user)
+
+
+# ─── Centralized role guards ───
+
+ADMIN_ROLES = {'admin'}
+HEAD_ROLES = {'head', 'head_mobile', 'head_marketing', 'head_accounts'}
+MANAGER_ROLES = {'manager', 'manager_mobile', 'manager_accounts'}
+
+
+def require_admin(user: User) -> None:
+    """Verify user is admin. Raises 403 if not."""
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+
+def require_head(user: User) -> None:
+    """Verify user is any head type. Raises 403 if not."""
+    if user.role not in HEAD_ROLES:
+        raise HTTPException(status_code=403, detail='Head access required')
+
+
+def require_manager(user: User) -> None:
+    """Verify user is any manager type. Raises 403 if not."""
+    if user.role not in MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail='Manager access required')
+
+
+def require_head_or_incharge(user: User) -> None:
+    """Verify user is head or promoter incharge. Raises 403 if not."""
+    if user.role not in HEAD_ROLES and user.role != 'promoter_incharge':
+        raise HTTPException(status_code=403, detail='Access required')
+
+
+def require_promoter_incharge(user: User) -> None:
+    """Verify user is promoter incharge. Raises 403 if not."""
+    if user.role != 'promoter_incharge':
+        raise HTTPException(status_code=403, detail='Promoter Incharge access required')

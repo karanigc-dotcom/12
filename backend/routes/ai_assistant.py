@@ -14,13 +14,12 @@ load_dotenv()
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from core.security import User, get_current_user
 from core.database import db
-from core.config import MAX_PAGE_SIZE
+from core.config import MAX_PAGE_SIZE, IST_OFFSET
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai", tags=["AI Assistant"])
 
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 ALLOWED_ROLES = ['admin', 'head', 'head_mobile', 'head_marketing', 'head_accounts', 'power_user']
 

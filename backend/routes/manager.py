@@ -8,7 +8,7 @@ import traceback
 from core.security import User, get_current_user
 from models.submission import DailySubmission, SubmissionCreate
 from core.database import db
-from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS, IST_OFFSET
 from services.geo import calculate_distance_meters
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
 
         # Start time enforcement (start times are in IST)
         if task.get('hasStartTime') and task.get('startTime'):
-            ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+            ist_now = datetime.now(timezone.utc) + IST_OFFSET
             try:
                 sh, sm = map(int, task['startTime'].split(':'))
                 if (ist_now.hour < sh) or (ist_now.hour == sh and ist_now.minute < sm):

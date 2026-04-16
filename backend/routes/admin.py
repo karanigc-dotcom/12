@@ -7,22 +7,16 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-from core.security import User, hash_password, get_current_user
+from core.security import User, hash_password, get_current_user, require_admin
 from models.user import UserCreate
 from models.task import TaskTemplate, TaskTemplateCreate
 from models.store import Store, StoreCreate
 from core.database import db
-from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, IST_OFFSET
 from routes.excel_helpers import create_styled_workbook, apply_status_style, set_column_widths, workbook_to_response
 from routes.utils import build_date_filter, normalize_date_expr
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
-
-
-def require_admin(current_user: User) -> None:
-    """Verify user is admin."""
-    if current_user.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
 
 
 # ==================== USER MANAGEMENT ====================
@@ -82,8 +76,23 @@ async def get_users(
 
 @router.delete('/users/{user_id}')
 async def delete_user(user_id: str, current_user: User = Depends(get_current_user)):
-    """Delete a user."""
+    """Delete a user with cascade cleanup of store references."""
     require_admin(current_user)
+
+    user = await db.users.find_one({'id': user_id}, {'_id': 0, 'role': 1, 'storeId': 1})
+    if not user:
+        raise HTTPException(status_code=404, detail='User not found')
+
+    # Clean up store references pointing to this user
+    head_fields = ['retailHeadId', 'retailHeadMobileId', 'marketingHeadId', 'accountsHeadId']
+    mgr_fields = ['storeManagerMobileId', 'storeAccountsId']
+    for field in head_fields + mgr_fields:
+        name_field = field.replace('Id', 'Name')
+        await db.stores.update_many(
+            {field: user_id},
+            {'$set': {field: None, name_field: None}}
+        )
+
     await db.users.delete_one({'id': user_id})
     return {'success': True}
 
@@ -281,8 +290,32 @@ async def get_stores(
 
 @router.delete('/stores/{store_id}')
 async def delete_store(store_id: str, current_user: User = Depends(get_current_user)):
-    """Delete a store."""
+    """Delete a store with cascade cleanup of user assignments."""
     require_admin(current_user)
+
+    store = await db.stores.find_one({'id': store_id}, {'_id': 0})
+    if not store:
+        raise HTTPException(status_code=404, detail='Store not found')
+
+    sid = store.get('storeId', '')
+
+    # Check if store has active promoters — block deletion if so
+    active_count = await db.promoters.count_documents({'storeId': sid, 'status': 'active'})
+    if active_count > 0:
+        raise HTTPException(status_code=400, detail=f'Cannot delete store with {active_count} active promoters. Deactivate them first.')
+
+    # Remove storeId from heads' assignedStores arrays
+    await db.users.update_many(
+        {'assignedStores': sid},
+        {'$pull': {'assignedStores': sid}}
+    )
+
+    # Clear storeId from managers assigned to this store
+    await db.users.update_many(
+        {'storeId': sid, 'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}},
+        {'$set': {'storeId': None, 'storeName': None}}
+    )
+
     await db.stores.delete_one({'id': store_id})
     return {'success': True}
 
@@ -683,7 +716,7 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
     stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
     date_query = build_date_filter(query_start, query_start) if not is_range else build_date_filter(query_start, query_end)
-    submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(10000)
+    submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(MAX_PAGE_SIZE)
     mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0, 'storefrontPhoto': 0}).to_list(2000)
 
     # Normalize date values for in-memory comparison
@@ -1122,7 +1155,6 @@ async def sap_push_inventory(
 
 
 
-IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 HEAD_FIELD_MAP = {
@@ -1169,7 +1201,7 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
         sub_filter['storeId'] = {'$in': all_store_ids}
     submissions = await db.submissions.find(
         sub_filter, {'_id': 0, 'storeId': 1, 'storeManagerId': 1, 'taskTemplateId': 1}
-    ).to_list(10000)
+    ).to_list(MAX_PAGE_SIZE)
 
     audit_filter = {'date': query_date}
     if all_store_ids:

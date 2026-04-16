@@ -4,6 +4,7 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 
 from core.database import db
+from core.config import IST_OFFSET
 from .notifications import check_deadline_notifications, check_location_ping_reminders, send_push_notification
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ async def close_incomplete_audits() -> None:
     import uuid
     while True:
         try:
-            ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+            ist_now = datetime.now(timezone.utc) + IST_OFFSET
             if ist_now.hour == 21 and ist_now.minute < 2:
                 today = ist_now.strftime('%Y-%m-%d')
                 logger.info(f"Running 9 PM audit closure for {today}")
@@ -189,7 +190,6 @@ async def daily_attendance_summary_notification() -> None:
     """Send daily attendance summary push notifications at 9:00 AM IST.
     Recipients: admin, power_user, head (all head types).
     Content: Yesterday's attendance numbers + comparison with 7-day avg."""
-    IST_OFFSET = timedelta(hours=5, minutes=30)
     TARGET_ROLES = ['admin', 'power_user', 'head', 'head_mobile', 'head_marketing', 'head_accounts']
 
     while True:
@@ -204,7 +204,7 @@ async def daily_attendance_summary_notification() -> None:
 
                 # Total active promoters
                 total_promoters = await db.promoters.count_documents(
-                    {'status': {'$regex': '^active$', '$options': 'i'}}
+                    {'status': 'active'}
                 )
 
                 if total_promoters == 0:

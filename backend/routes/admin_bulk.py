@@ -5,7 +5,7 @@ import io
 import uuid
 import openpyxl
 
-from core.security import User, hash_password, get_current_user
+from core.security import User, hash_password, get_current_user, require_admin
 from core.database import db
 from core.config import MAX_PAGE_SIZE
 from routes.excel_helpers import (
@@ -14,12 +14,6 @@ from routes.excel_helpers import (
 )
 
 router = APIRouter(prefix="/admin", tags=["Admin Bulk Operations"])
-
-
-def require_admin(current_user: User):
-    """Verify user is admin."""
-    if current_user.role != 'admin':
-        raise HTTPException(status_code=403, detail='Admin access required')
 
 
 def _parse_header_columns(ws) -> dict[str, int]:
@@ -99,7 +93,7 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
 
         col_map = _parse_header_columns(ws)
 
-        existing_emails = {u['email'] for u in await db.users.find({}, {'_id': 0, 'email': 1}).to_list(10000)}
+        existing_emails = {u['email'] for u in await db.users.find({}, {'_id': 0, 'email': 1}).to_list(MAX_PAGE_SIZE)}
         store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
 
         from pymongo import InsertOne
