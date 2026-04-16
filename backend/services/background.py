@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 
 from core.database import db
-from .notifications import check_deadline_notifications, check_location_ping_reminders
+from .notifications import check_deadline_notifications, check_location_ping_reminders, send_push_notification
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +185,134 @@ async def close_incomplete_audits() -> None:
         await asyncio.sleep(60)
 
 
+async def daily_attendance_summary_notification() -> None:
+    """Send daily attendance summary push notifications at 9:00 AM IST.
+    Recipients: admin, power_user, head (all head types).
+    Content: Yesterday's attendance numbers + comparison with 7-day avg."""
+    IST_OFFSET = timedelta(hours=5, minutes=30)
+    TARGET_ROLES = ['admin', 'power_user', 'head', 'head_mobile', 'head_marketing', 'head_accounts']
+
+    while True:
+        try:
+            ist_now = datetime.now(timezone.utc) + IST_OFFSET
+            # Fire at 9:00 AM IST (within 2-minute window)
+            if ist_now.hour == 9 and ist_now.minute < 2:
+                yesterday = (ist_now - timedelta(days=1)).strftime('%Y-%m-%d')
+                seven_days_ago = (ist_now - timedelta(days=7)).strftime('%Y-%m-%d')
+
+                logger.info(f"Generating daily attendance summary for {yesterday}")
+
+                # Total active promoters
+                total_promoters = await db.promoters.count_documents(
+                    {'status': {'$regex': '^active$', '$options': 'i'}}
+                )
+
+                if total_promoters == 0:
+                    logger.info("No active promoters — skipping attendance summary")
+                    await asyncio.sleep(300)
+                    continue
+
+                # Yesterday's attendance
+                yesterday_att = await db.promoter_attendance.aggregate([
+                    {'$match': {'date': yesterday}},
+                    {'$group': {
+                        '_id': None,
+                        'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+                        'weekOff': {'$sum': {'$cond': [{'$eq': ['$weekOff', True]}, 1, 0]}},
+                    }}
+                ]).to_list(1)
+                y_data = yesterday_att[0] if yesterday_att else {'present': 0, 'weekOff': 0}
+                y_present = y_data['present']
+                y_weekoff = y_data['weekOff']
+                y_absent = max(total_promoters - y_present - y_weekoff, 0)
+                y_pct = round(y_present / total_promoters * 100) if total_promoters else 0
+
+                # 7-day average attendance
+                seven_day_att = await db.promoter_attendance.aggregate([
+                    {'$match': {'date': {'$gte': seven_days_ago, '$lte': yesterday}}},
+                    {'$group': {
+                        '_id': '$date',
+                        'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+                    }}
+                ]).to_list(7)
+                avg_7d_pct = 0
+                if seven_day_att:
+                    total_present_7d = sum(d['present'] for d in seven_day_att)
+                    avg_7d_pct = round(total_present_7d / (len(seven_day_att) * total_promoters) * 100) if total_promoters else 0
+
+                # Trend indicator
+                trend = ''
+                if y_pct > avg_7d_pct:
+                    trend = f' (+{y_pct - avg_7d_pct}% vs 7d avg)'
+                elif y_pct < avg_7d_pct:
+                    trend = f' ({y_pct - avg_7d_pct}% vs 7d avg)'
+
+                # Top 3 absent stores
+                top_absent = await db.promoter_attendance.aggregate([
+                    {'$match': {'date': yesterday, 'present': False, 'weekOff': {'$ne': True}}},
+                    {'$group': {'_id': '$storeName', 'count': {'$sum': 1}}},
+                    {'$sort': {'count': -1}},
+                    {'$limit': 3}
+                ]).to_list(3)
+                absent_stores = ', '.join(f"{s['_id']}({s['count']})" for s in top_absent) if top_absent else 'None'
+
+                # Build notification
+                title = f'Attendance Summary — {yesterday}'
+                body = (
+                    f'Present: {y_present}/{total_promoters} ({y_pct}%){trend}\n'
+                    f'Absent: {y_absent} | Week Off: {y_weekoff}\n'
+                    f'7-day avg: {avg_7d_pct}% | Top absent: {absent_stores}'
+                )
+
+                # Get all target users
+                target_users = await db.users.find(
+                    {'role': {'$in': TARGET_ROLES}},
+                    {'_id': 0, 'id': 1, 'email': 1, 'role': 1}
+                ).to_list(500)
+
+                sent_count = 0
+                for user in target_users:
+                    success = await send_push_notification(
+                        user_id=user['id'],
+                        title=title,
+                        body=body,
+                        url='/admin/promoter-dashboard'
+                    )
+                    if success:
+                        sent_count += 1
+
+                logger.info(
+                    f"Daily attendance summary sent: {sent_count}/{len(target_users)} users. "
+                    f"Yesterday: {y_present}/{total_promoters} ({y_pct}%), 7d avg: {avg_7d_pct}%"
+                )
+
+                # Also store the summary in DB for history
+                await db.attendance_summaries.update_one(
+                    {'date': yesterday},
+                    {'$set': {
+                        'date': yesterday,
+                        'totalPromoters': total_promoters,
+                        'present': y_present,
+                        'absent': y_absent,
+                        'weekOff': y_weekoff,
+                        'pct': y_pct,
+                        'avg7dPct': avg_7d_pct,
+                        'topAbsentStores': [{'store': s['_id'], 'count': s['count']} for s in top_absent],
+                        'notificationsSent': sent_count,
+                        'generatedAt': datetime.now(timezone.utc).isoformat(),
+                    }},
+                    upsert=True
+                )
+
+                # Sleep 5 min to prevent re-trigger
+                await asyncio.sleep(300)
+
+        except Exception as e:
+            logger.error(f"Daily attendance summary error: {e}")
+
+        await asyncio.sleep(60)
+
+
 async def start_background_tasks() -> None:
     """Start all background tasks."""
     asyncio.create_task(cleanup_old_photos())
@@ -192,4 +320,5 @@ async def start_background_tasks() -> None:
     asyncio.create_task(check_location_ping_reminders())
     asyncio.create_task(daily_sap_sync())
     asyncio.create_task(close_incomplete_audits())
-    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, location ping reminders, SAP daily sync, 9PM audit closure")
+    asyncio.create_task(daily_attendance_summary_notification())
+    logger.info(f"Background tasks started: photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, location ping reminders, SAP daily sync, 9PM audit closure, 9AM attendance summary")

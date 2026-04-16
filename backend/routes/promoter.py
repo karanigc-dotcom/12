@@ -1718,6 +1718,16 @@ def _get_default_dates(date_from: str = None, date_to: str = None) -> tuple[str,
     return date_from, date_to
 
 
+@router.get('/admin/attendance-summary-history')
+async def admin_attendance_summary_history(limit: int = 30, current_user: User = Depends(get_current_user)):
+    """View stored daily attendance summaries (auto-generated at 9 AM IST)."""
+    _require_admin(current_user)
+    summaries = await db.attendance_summaries.find({}, {'_id': 0}).sort('date', -1).limit(limit).to_list(limit)
+    return summaries
+
+
+
+
 # --- Admin endpoints ---
 
 @router.get('/admin/attendance-analytics')
