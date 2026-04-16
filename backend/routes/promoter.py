@@ -1469,15 +1469,16 @@ async def _attendance_analytics(
     ]
     brand_data = await db.promoter_attendance.aggregate(brand_pipeline).to_list(100)
 
-    # Store-wise aggregation
+    # Store-wise aggregation (group by storeId only to avoid dupes from inconsistent storeName)
     store_pipeline = [
         {'$match': att_query},
         {'$group': {
-            '_id': {'storeId': '$storeId', 'storeName': '$storeName'},
+            '_id': '$storeId',
+            'storeName': {'$first': '$storeName'},
             'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
             'total': {'$sum': 1},
         }},
-        {'$sort': {'_id.storeName': 1}},
+        {'$sort': {'storeName': 1}},
     ]
     store_data = await db.promoter_attendance.aggregate(store_pipeline).to_list(500)
 
@@ -1504,7 +1505,7 @@ async def _attendance_analytics(
         'brandStats': [{'brand': b['_id'] or 'Unknown', 'present': b['present'], 'total': b['total'],
                         'pct': round(b['present'] / b['total'] * 100) if b['total'] else 0}
                        for b in brand_data],
-        'storeStats': [{'storeId': s['_id']['storeId'], 'storeName': s['_id']['storeName'] or s['_id']['storeId'],
+        'storeStats': [{'storeId': s['_id'], 'storeName': s['storeName'] or s['_id'],
                         'present': s['present'], 'total': s['total'],
                         'pct': round(s['present'] / s['total'] * 100) if s['total'] else 0}
                        for s in store_data],
@@ -1616,7 +1617,7 @@ async def _store_attendance_view(
     records = await db.promoter_attendance.find(
         {'storeId': target_store_id, 'date': {'$gte': date_from, '$lte': date_to}},
         {'_id': 0}
-    ).to_list(50000)
+    ).to_list(20000)
 
     # Build attendance map: {promoterId: {date: record}}
     att_map: dict = {}
@@ -1675,7 +1676,7 @@ async def _export_attendance_excel(
     if brand and brand != 'all':
         att_query['brand'] = brand
 
-    records = await db.promoter_attendance.find(att_query, {'_id': 0}).sort([('date', -1), ('promoterName', 1)]).to_list(50000)
+    records = await db.promoter_attendance.find(att_query, {'_id': 0}).sort([('date', -1), ('promoterName', 1)]).to_list(20000)
 
     wb = Workbook()
     ws = wb.active

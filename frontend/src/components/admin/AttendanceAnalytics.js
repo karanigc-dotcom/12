@@ -169,9 +169,14 @@ const DailyLogTable = ({ log, page, setPage, loading }) => {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead><tr className="border-b bg-muted/50">
-            {['Date', 'Promoter', 'Brand', 'Store', 'Category', 'Status', 'Time In', 'Marked By'].map(h => (
-              <th key={h} className="text-left py-2 px-3 text-xs font-semibold">{h}</th>
-            ))}
+            <th className="text-left py-2 px-3 text-xs font-semibold">Date</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Promoter</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Brand</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Store</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Category</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Status</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Time In</th>
+            <th className="text-left py-2 px-3 text-xs font-semibold">Marked By</th>
           </tr></thead>
           <tbody>
             {log.records.map((r, i) => {
@@ -429,9 +434,10 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
   }, [activeCard, base, brand]);
 
   useEffect(() => { fetchToday(); }, [fetchToday]);
-  useEffect(() => { if (tab === 'analytics') fetchAnalytics(); }, [tab, fetchAnalytics]);
+  useEffect(() => {
+    if (tab === 'analytics' || tab === 'stores' || tab === 'promoters') fetchAnalytics();
+  }, [tab, fetchAnalytics]);
   useEffect(() => { if (tab === 'log') { setLogPage(1); } }, [tab, dateFrom, dateTo, brand, storeId, logStatus]);
-  useEffect(() => { if (tab === 'analytics' || tab === 'log') fetchLog(); }, [tab, fetchLog]);
 
   const brands = useMemo(() => todayData?.brands || analytics?.brands || [], [todayData, analytics]);
   const stores = useMemo(() => analytics?.stores || [], [analytics]);
@@ -449,7 +455,17 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
         <h2 className="text-2xl font-semibold">Attendance Analytics</h2>
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => { setTab(v); setDrilldown(null); setStoreView(null); }} className="w-full">
+      <Tabs value={tab} onValueChange={(v) => {
+        setTab(v);
+        setDrilldown(null);
+        setStoreView(null);
+        // Auto-expand date range when going to analytics/stores/promoters with today-only range
+        if ((v === 'analytics' || v === 'stores' || v === 'promoters') && dateFrom === dateTo) {
+          const e = new Date(); const s = new Date(); s.setDate(s.getDate() - 6);
+          setDateFrom(s.toISOString().split('T')[0]);
+          setDateTo(e.toISOString().split('T')[0]);
+        }
+      }} className="w-full">
         <TabsList className="grid w-full grid-cols-4 max-w-lg" data-testid="attendance-tabs">
           <TabsTrigger value="today" data-testid="tab-today">Today</TabsTrigger>
           <TabsTrigger value="analytics" data-testid="tab-analytics">Analytics</TabsTrigger>
@@ -626,24 +642,33 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
         </TabsContent>
       </Tabs>
 
-      {/* Daily Log (always accessible via tab switch or could be separate) */}
+      {/* Daily Log — load on demand to avoid hanging on large datasets */}
       {tab === 'analytics' && analytics && (
         <Card><CardHeader>
           <div className="flex justify-between items-center">
             <CardTitle className="text-sm">Daily Attendance Log</CardTitle>
-            <Select value={logStatus} onValueChange={v => { setLogStatus(v); setLogPage(1); }}>
-              <SelectTrigger className="w-[120px] h-7 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="present">Present</SelectItem>
-                <SelectItem value="absent">Absent</SelectItem>
-                <SelectItem value="weekoff">Week Off</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex gap-2">
+              <Select value={logStatus} onValueChange={v => { setLogStatus(v); setLogPage(1); }}>
+                <SelectTrigger className="w-[120px] h-7 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="present">Present</SelectItem>
+                  <SelectItem value="absent">Absent</SelectItem>
+                  <SelectItem value="weekoff">Week Off</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={fetchLog} data-testid="load-log-btn">
+                {logLoading ? 'Loading...' : log ? 'Refresh' : 'Load Log'}
+              </Button>
+            </div>
           </div>
         </CardHeader>
           <CardContent>
-            <DailyLogTable log={log} page={logPage} setPage={setLogPage} loading={logLoading} />
+            {log ? (
+              <DailyLogTable log={log} page={logPage} setPage={setLogPage} loading={logLoading} />
+            ) : (
+              <div className="text-center py-6 text-muted-foreground text-sm">Click "Load Log" to view detailed attendance records</div>
+            )}
           </CardContent>
         </Card>
       )}
