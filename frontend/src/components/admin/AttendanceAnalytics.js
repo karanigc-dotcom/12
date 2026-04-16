@@ -122,17 +122,18 @@ const TrendChart = ({ trend }) => {
 
 /* ─── Store Bar Chart ─── */
 const StoreChart = ({ storeStats }) => {
-  if (!storeStats?.length) return <div className="text-center py-8 text-muted-foreground text-sm">No store data</div>;
+  const filtered = storeStats?.filter(s => s.storeId) || [];
+  if (!filtered.length) return <div className="text-center py-8 text-muted-foreground text-sm">No store data</div>;
   return (
     <div data-testid="store-chart">
-      <ResponsiveContainer width="100%" height={Math.max(200, storeStats.length * 28)}>
-        <BarChart data={storeStats} layout="vertical" margin={CHART_MARGIN_STORE}>
+      <ResponsiveContainer width="100%" height={Math.max(200, filtered.length * 28)}>
+        <BarChart data={filtered} layout="vertical" margin={CHART_MARGIN_STORE}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
           <XAxis type="number" domain={[0, 100]} tick={TICK_SM} />
           <YAxis dataKey="storeName" type="category" width={100} tick={TICK_XS} />
           <Tooltip formatter={(v) => `${v}%`} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="pct" name="Attendance %" radius={BAR_RADIUS}>
-            {storeStats.map((s) => <Cell key={s.storeId} fill={pctBg(s.pct)} />)}
+            {filtered.map((s) => <Cell key={s.storeId} fill={pctBg(s.pct)} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -142,17 +143,18 @@ const StoreChart = ({ storeStats }) => {
 
 /* ─── Brand Bar Chart ─── */
 const BrandChart = ({ brandStats }) => {
-  if (!brandStats?.length) return <div className="text-center py-8 text-muted-foreground text-sm">No brand data</div>;
+  const filtered = brandStats?.filter(b => b.brand) || [];
+  if (!filtered.length) return <div className="text-center py-8 text-muted-foreground text-sm">No brand data</div>;
   return (
     <div data-testid="brand-chart">
       <ResponsiveContainer width="100%" height={260}>
-        <BarChart data={brandStats} margin={CHART_MARGIN}>
+        <BarChart data={filtered} margin={CHART_MARGIN}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
           <XAxis dataKey="brand" tick={TICK_XS} angle={-30} textAnchor="end" height={60} />
           <YAxis domain={[0, 100]} tick={TICK_SM} />
           <Tooltip formatter={(v) => `${v}%`} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="pct" name="Attendance %" radius={BAR_RADIUS}>
-            {brandStats.map((b) => <Cell key={b.brand} fill={pctBg(b.pct)} />)}
+            {filtered.map((b) => <Cell key={b.brand} fill={pctBg(b.pct)} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -443,8 +445,8 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
   }, [tab, fetchAnalytics]);
   useEffect(() => { if (tab === 'log') { setLogPage(1); } }, [tab, dateFrom, dateTo, brand, storeId, logStatus]);
 
-  const brands = useMemo(() => todayData?.brands || analytics?.brands || [], [todayData, analytics]);
-  const stores = useMemo(() => analytics?.stores || [], [analytics]);
+  const brands = useMemo(() => (todayData?.brands || analytics?.brands || []).filter(Boolean), [todayData, analytics]);
+  const stores = useMemo(() => (analytics?.stores || []).filter(s => s && s.storeId), [analytics]);
 
   const BASE_COLUMNS = useMemo(() => [
     {key:'name',label:'Name'}, {key:'brand',label:'Brand'}, {key:'storeName',label:'Store'},
@@ -535,7 +537,7 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
                 <th className="text-left py-2 px-3 text-xs font-semibold">Brand</th><th className="text-left py-2 px-3 text-xs font-semibold">Total</th>
                 <th className="text-left py-2 px-3 text-xs font-semibold">Present</th><th className="text-left py-2 px-3 text-xs font-semibold">%</th>
               </tr></thead><tbody>
-                {[...todayData.brandStats].sort((a,b) => a.percentage - b.percentage).map((r) => (
+                {[...todayData.brandStats].filter(r => r.brand).sort((a,b) => a.percentage - b.percentage).map((r) => (
                   <tr key={r.brand} className="border-b"><td className="py-2 px-3 text-xs">{r.brand}</td><td className="py-2 px-3 text-xs">{r.total}</td>
                     <td className="py-2 px-3 text-xs">{r.present}</td><td className={`py-2 px-3 text-xs font-bold ${pctColor(r.percentage)}`}>{r.percentage}%</td></tr>
                 ))}
