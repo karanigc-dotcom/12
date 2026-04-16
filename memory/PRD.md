@@ -9,35 +9,21 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - **Database**: MongoDB Atlas
 - **Integrations**: OpenAI GPT-4o + Whisper (Emergent LLM Key), SAP B1 HANA (Push API), Web Push (VAPID)
 
-## User Roles (12)
-Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store Manager (General/Mobile/Accounts), Promoter Incharge, Promoter
-
 ## What's Been Implemented (Complete)
-- Full role-based authentication and routing for 12 roles
-- Task management, Store management, Submission workflow
-- AI-powered mobile IMEI verification (GPT-4o OCR)
-- Store Visit module, Hourly location tracking & push notifications
-- SAP B1 HANA push integration, Promoter module, Incentive engine, Bulk upload
-- PWA, AI Retail Assistant chatbot, Newsflash alerts
-- AI CRM Module, Voice Notes, Daily Task Tracker, Lead Excel Export
-- Code Quality Refactoring Rounds 1-9
+- Full role-based auth/routing (12 roles), Task/Store/Submission workflows
+- AI mobile IMEI verification, Store Visits, Location tracking, Push notifications
+- SAP B1 HANA integration, Promoter module, Incentive engine, Bulk upload
+- PWA, AI Assistant, Newsflash, CRM Module, Voice Notes, Daily Tracker, Lead Excel Export
+- Attendance Analytics Module (4 tabs, charts, drilldown, export)
+- Daily Attendance Summary Notification (9 AM IST push to admins/heads)
+- Code Quality Refactoring Rounds 1-10
 
-### Attendance Analytics Module (April 2026)
-- 4-Tab Interface: Today | Analytics | Promoters | Stores
-- Date Range Filtering, Multi-Level Filters, Charts (Recharts)
-- Promoter Drilldown (calendar heatmap), Store View (daily grid)
-- Daily Log Table (paginated), Excel/PDF Export
-- 18 new backend endpoints (6 per role)
-- Time In Fix: fallback to markedAt timestamp
-- Mobile Audit Fix: re-upload replaces previous data
-
-### Daily Attendance Summary Notification (April 2026)
-- **Schedule**: 9:00 AM IST daily (background task)
-- **Recipients**: All admins, power users, and retail heads (all types)
-- **Content**: Yesterday's Present/Absent/WeekOff counts, attendance %, 7-day avg comparison, trend indicator, top 3 absent stores
-- **Delivery**: Web Push notification via existing VAPID infrastructure
-- **History**: Summaries stored in `attendance_summaries` collection for audit
-- **Admin API**: `GET /api/admin/attendance-summary-history` to view past summaries
+### Code Quality Round 10 (April 2026)
+- **Security**: Removed hardcoded credentials from test_attendance_analytics.py → env vars with fallbacks
+- **React Key Props**: Fixed index-as-key in AttendanceAnalytics chart Cell components → storeId/brand keys
+- **Inline Objects**: Extracted 6 chart constants (CHART_MARGIN, TICK_SM, TICK_XS, TOOLTIP_STYLE, CHART_MARGIN_STORE, BAR_RADIUS)
+- **Python Refactoring**: `bulk_upload_incentive_rules` (CC:35, 91L) split into `_parse_incentive_row`, `_build_slab_entry`, `_insert_per_unit_rules`, `_insert_slab_rules`
+- **DB Indexes**: Added 3 new indexes for `promoter_attendance` (storeId+date, date+brand, date)
 
 ## Pending / Backlog
 ### P1 - Upcoming
@@ -50,8 +36,8 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Auto-email digest for scheduled PDF reports
 
 ### P3 - Future
-- Customer Communication (WhatsApp/SMS for billing/lead notifications)
+- Customer Communication (WhatsApp/SMS)
 - Dealer Management & Order Tracking
 - Display Matrix Monitoring
 - Duplicate lead detection & fraud detection
-- VoIP-based call recording (Twilio/Exotel integration)
+- VoIP-based call recording
