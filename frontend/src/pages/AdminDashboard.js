@@ -20,6 +20,7 @@ import VisitChecklistManagement from '@/components/admin/VisitChecklistManagemen
 import VisitReports from '@/components/admin/VisitReports';
 import PromoterMaster from '@/components/admin/PromoterMaster';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
+import AttendanceAnalytics from '@/components/admin/AttendanceAnalytics';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
@@ -72,7 +73,7 @@ const navGroups = [
     items: [
       { path: '/admin/promoters', label: 'Promoter Master', icon: UserCheck },
       { path: '/admin/brands', label: 'Brand Master', icon: Tag },
-      { path: '/admin/promoter-dashboard', label: 'Promoter Dashboard', icon: BarChart3 },
+      { path: '/admin/promoter-dashboard', label: 'Attendance Analytics', icon: BarChart3 },
       { path: '/admin/promoter-log', label: 'Activity Log', icon: UserCheck },
       { path: '/admin/incentives', label: 'Incentives', icon: Store },
     ],
@@ -207,7 +208,7 @@ const AdminDashboard = () => {
             <Route path="/visit-reports" element={<VisitReports />} />
             <Route path="/promoters" element={<PromoterMaster />} />
             <Route path="/brands" element={<BrandMaster />} />
-            <Route path="/promoter-dashboard" element={<PromoterDashboard />} />
+            <Route path="/promoter-dashboard" element={<AttendanceAnalytics />} />
             <Route path="/promoter-log" element={<PromoterAuditLog />} />
             <Route path="/incentives" element={<IncentiveManagement />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />

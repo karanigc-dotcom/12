@@ -13,6 +13,7 @@ import AttendanceReport from '@/components/admin/AttendanceReport';
 import VisitReports from '@/components/admin/VisitReports';
 import AIAssistant from '@/components/admin/AIAssistant';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
+import AttendanceAnalytics from '@/components/admin/AttendanceAnalytics';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
@@ -58,7 +59,7 @@ const PowerUserDashboard = () => {
     { path: '/power/leads', label: 'CRM Leads', icon: Target },
     { path: '/power/lead-reports', label: 'Lead Reports', icon: Zap },
     { path: '/power/voice-notes', label: 'Voice Notes', icon: Mic },
-    { path: '/power/promoter-dashboard', label: 'Promoters', icon: UserCheck },
+    { path: '/power/promoter-dashboard', label: 'Attendance', icon: UserCheck },
     { path: '/power/promoter-log', label: 'Promoter Log', icon: UserCheck },
     { path: '/power/ai-assistant', label: 'AI Assistant', icon: Bot },
   ];
@@ -127,7 +128,7 @@ const PowerUserDashboard = () => {
           <Route path="/leads" element={<PowerLeads />} />
           <Route path="/lead-reports" element={<LeadReporting />} />
           <Route path="/voice-notes" element={<PowerVoiceNotes />} />
-          <Route path="/promoter-dashboard" element={<PromoterDashboard apiPrefix="/api/power" />} />
+          <Route path="/promoter-dashboard" element={<AttendanceAnalytics apiPrefix="/api/power" />} />
           <Route path="/promoter-log" element={<PromoterAuditLog apiPrefix="/api/power" />} />
           <Route path="/ai-assistant" element={<AIAssistant />} />
         </Routes>

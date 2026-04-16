@@ -1388,7 +1388,15 @@ async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
         promoters = await db.promoters.find({**p_query, 'id': {'$in': list(present_map.keys())}}, fields).to_list(5000)
         for p in promoters:
             att = present_map.get(p.get('id'))
-            p['timeIn'] = att.get('timeIn', '') if att else ''
+            time_in = att.get('timeIn', '') if att else ''
+            # Fallback: derive timeIn from markedAt if missing
+            if not time_in and att and att.get('markedAt'):
+                try:
+                    dt = datetime.fromisoformat(att['markedAt'].replace('Z', '+00:00'))
+                    time_in = (dt + IST_OFFSET).strftime('%H:%M')
+                except (ValueError, TypeError):
+                    pass
+            p['timeIn'] = time_in
         return promoters
 
     if list_type == 'absent':
@@ -1407,6 +1415,499 @@ async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
         return await db.promoters.find({**p_query, 'id': {'$in': list(unverified)}}, fields).to_list(5000)
 
     return []
+
+
+
+# ==================== ATTENDANCE ANALYTICS ====================
+
+async def _attendance_analytics(
+    date_from: str, date_to: str,
+    store_ids: list = None, brand: str = None, store_id: str = None, promoter_id: str = None
+) -> dict:
+    """Core analytics engine — aggregates attendance data across a date range."""
+    p_query: dict = {'status': ACTIVE_STATUS}
+    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+
+    if store_ids:
+        p_query['storeId'] = {'$in': store_ids}
+        att_query['storeId'] = {'$in': store_ids}
+    if store_id and store_id != 'all':
+        p_query['storeId'] = store_id
+        att_query['storeId'] = store_id
+    if brand and brand != 'all':
+        p_query['brand'] = brand
+        att_query['brand'] = brand
+    if promoter_id:
+        att_query['promoterId'] = promoter_id
+
+    total_promoters = await db.promoters.count_documents(p_query)
+    all_brands = await db.promoters.distinct('brand', p_query)
+    all_stores = await db.promoters.distinct('storeId', p_query)
+
+    # Daily trend aggregation
+    trend_pipeline = [
+        {'$match': att_query},
+        {'$group': {
+            '_id': '$date',
+            'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+            'weekOff': {'$sum': {'$cond': [{'$eq': ['$weekOff', True]}, 1, 0]}},
+            'total': {'$sum': 1},
+        }},
+        {'$sort': {'_id': 1}},
+    ]
+    trend_data = await db.promoter_attendance.aggregate(trend_pipeline).to_list(366)
+
+    # Brand-wise aggregation
+    brand_pipeline = [
+        {'$match': att_query},
+        {'$group': {
+            '_id': '$brand',
+            'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+            'total': {'$sum': 1},
+        }},
+        {'$sort': {'_id': 1}},
+    ]
+    brand_data = await db.promoter_attendance.aggregate(brand_pipeline).to_list(100)
+
+    # Store-wise aggregation
+    store_pipeline = [
+        {'$match': att_query},
+        {'$group': {
+            '_id': {'storeId': '$storeId', 'storeName': '$storeName'},
+            'present': {'$sum': {'$cond': [{'$and': [{'$eq': ['$present', True]}, {'$ne': ['$weekOff', True]}]}, 1, 0]}},
+            'total': {'$sum': 1},
+        }},
+        {'$sort': {'_id.storeName': 1}},
+    ]
+    store_data = await db.promoter_attendance.aggregate(store_pipeline).to_list(500)
+
+    # Compute averages
+    num_days = len(trend_data) or 1
+    total_present = sum(d['present'] for d in trend_data)
+    total_records = sum(d['total'] for d in trend_data)
+    avg_attendance_pct = round(total_present / total_records * 100) if total_records else 0
+
+    return {
+        'dateFrom': date_from,
+        'dateTo': date_to,
+        'totalPromoters': total_promoters,
+        'totalDays': num_days,
+        'avgAttendancePct': avg_attendance_pct,
+        'totalPresent': total_present,
+        'totalRecords': total_records,
+        'brands': sorted(all_brands),
+        'stores': [{'storeId': s} for s in sorted(all_stores)],
+        'trend': [{'date': d['_id'], 'present': d['present'], 'weekOff': d['weekOff'],
+                   'absent': max(total_promoters - d['present'] - d['weekOff'], 0),
+                   'total': total_promoters, 'pct': round(d['present'] / total_promoters * 100) if total_promoters else 0}
+                  for d in trend_data],
+        'brandStats': [{'brand': b['_id'] or 'Unknown', 'present': b['present'], 'total': b['total'],
+                        'pct': round(b['present'] / b['total'] * 100) if b['total'] else 0}
+                       for b in brand_data],
+        'storeStats': [{'storeId': s['_id']['storeId'], 'storeName': s['_id']['storeName'] or s['_id']['storeId'],
+                        'present': s['present'], 'total': s['total'],
+                        'pct': round(s['present'] / s['total'] * 100) if s['total'] else 0}
+                       for s in store_data],
+    }
+
+
+async def _attendance_daily_log(
+    date_from: str, date_to: str, page: int = 1, page_size: int = 50,
+    store_ids: list = None, brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None
+) -> dict:
+    """Paginated daily attendance log with filters."""
+    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+    if store_ids:
+        att_query['storeId'] = {'$in': store_ids}
+    if store_id and store_id != 'all':
+        att_query['storeId'] = store_id
+    if brand and brand != 'all':
+        att_query['brand'] = brand
+    if promoter_id:
+        att_query['promoterId'] = promoter_id
+    if status == 'present':
+        att_query['present'] = True
+        att_query['weekOff'] = {'$ne': True}
+    elif status == 'absent':
+        att_query['present'] = False
+        att_query['weekOff'] = {'$ne': True}
+    elif status == 'weekoff':
+        att_query['weekOff'] = True
+
+    total = await db.promoter_attendance.count_documents(att_query)
+    skip = (page - 1) * page_size
+    records = await db.promoter_attendance.find(att_query, {'_id': 0}).sort([('date', -1), ('promoterName', 1)]).skip(skip).limit(page_size).to_list(page_size)
+
+    # Enrich timeIn from markedAt if missing
+    for r in records:
+        if not r.get('timeIn') and r.get('markedAt'):
+            try:
+                dt = datetime.fromisoformat(r['markedAt'].replace('Z', '+00:00'))
+                ist_time = dt + IST_OFFSET
+                r['timeIn'] = ist_time.strftime('%H:%M')
+            except (ValueError, TypeError):
+                pass
+
+    return {
+        'records': records,
+        'total': total,
+        'page': page,
+        'pageSize': page_size,
+        'totalPages': (total + page_size - 1) // page_size,
+    }
+
+
+async def _promoter_drilldown(promoter_id: str, date_from: str, date_to: str) -> dict:
+    """Individual promoter attendance drilldown — calendar data, stats."""
+    promoter = await db.promoters.find_one({'id': promoter_id}, {'_id': 0})
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter not found')
+
+    records = await db.promoter_attendance.find(
+        {'promoterId': promoter_id, 'date': {'$gte': date_from, '$lte': date_to}},
+        {'_id': 0}
+    ).sort('date', 1).to_list(366)
+
+    present_days = sum(1 for r in records if r.get('present') and not r.get('weekOff'))
+    weekoff_days = sum(1 for r in records if r.get('weekOff'))
+    absent_days = len(records) - present_days - weekoff_days
+    total_days = len(records) or 1
+
+    last_attendance = None
+    for r in reversed(records):
+        if r.get('present'):
+            last_attendance = r.get('date')
+            break
+
+    calendar = []
+    for r in records:
+        status = 'weekoff' if r.get('weekOff') else ('present' if r.get('present') else 'absent')
+        time_in = r.get('timeIn', '')
+        if not time_in and r.get('markedAt'):
+            try:
+                dt = datetime.fromisoformat(r['markedAt'].replace('Z', '+00:00'))
+                time_in = (dt + IST_OFFSET).strftime('%H:%M')
+            except (ValueError, TypeError):
+                pass
+        calendar.append({'date': r['date'], 'status': status, 'timeIn': time_in})
+
+    return {
+        'promoter': {k: v for k, v in promoter.items() if k != '_id'},
+        'dateFrom': date_from, 'dateTo': date_to,
+        'presentDays': present_days, 'absentDays': absent_days, 'weekOffDays': weekoff_days,
+        'attendancePct': round(present_days / total_days * 100) if total_days else 0,
+        'lastAttendance': last_attendance,
+        'calendar': calendar,
+    }
+
+
+async def _store_attendance_view(
+    target_store_id: str, date_from: str, date_to: str, store_ids: list = None
+) -> dict:
+    """Store-level attendance view — daily grid for all promoters at a store."""
+    if store_ids and target_store_id not in store_ids:
+        raise HTTPException(status_code=403, detail='Store not in your scope')
+
+    store = await db.stores.find_one({'storeId': target_store_id}, {'_id': 0})
+    promoters = await db.promoters.find(
+        {'storeId': target_store_id, 'status': ACTIVE_STATUS}, {'_id': 0}
+    ).sort('name', 1).to_list(500)
+
+    records = await db.promoter_attendance.find(
+        {'storeId': target_store_id, 'date': {'$gte': date_from, '$lte': date_to}},
+        {'_id': 0}
+    ).to_list(50000)
+
+    # Build attendance map: {promoterId: {date: record}}
+    att_map: dict = {}
+    for r in records:
+        att_map.setdefault(r['promoterId'], {})[r['date']] = r
+
+    # Get unique dates in range
+    dates_in_range = sorted(set(r['date'] for r in records))
+
+    # Build per-promoter summary
+    promoter_rows = []
+    for p in promoters:
+        p_records = att_map.get(p['id'], {})
+        present = sum(1 for d in p_records.values() if d.get('present') and not d.get('weekOff'))
+        total = len(dates_in_range) or 1
+        daily = {}
+        for d in dates_in_range:
+            rec = p_records.get(d)
+            if rec:
+                daily[d] = 'weekoff' if rec.get('weekOff') else ('present' if rec.get('present') else 'absent')
+            else:
+                daily[d] = 'no_record'
+        promoter_rows.append({
+            'promoterId': p['id'], 'name': p.get('name', ''), 'brand': p.get('brand', ''),
+            'category': p.get('category', ''), 'pct': round(present / total * 100) if total else 0,
+            'daily': daily,
+        })
+
+    # Daily summary
+    daily_summary = []
+    for d in dates_in_range:
+        present = sum(1 for p in promoters if att_map.get(p['id'], {}).get(d, {}).get('present') and not att_map.get(p['id'], {}).get(d, {}).get('weekOff'))
+        daily_summary.append({'date': d, 'present': present, 'total': len(promoters),
+                              'pct': round(present / len(promoters) * 100) if promoters else 0})
+
+    return {
+        'store': {'storeId': target_store_id, 'name': store.get('name', target_store_id) if store else target_store_id},
+        'dateFrom': date_from, 'dateTo': date_to,
+        'dates': dates_in_range,
+        'promoters': promoter_rows,
+        'dailySummary': daily_summary,
+        'totalPromoters': len(promoters),
+    }
+
+
+async def _export_attendance_excel(
+    date_from: str, date_to: str,
+    store_ids: list = None, brand: str = None, store_id: str = None
+) -> StreamingResponse:
+    """Export attendance data to Excel."""
+    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+    if store_ids:
+        att_query['storeId'] = {'$in': store_ids}
+    if store_id and store_id != 'all':
+        att_query['storeId'] = store_id
+    if brand and brand != 'all':
+        att_query['brand'] = brand
+
+    records = await db.promoter_attendance.find(att_query, {'_id': 0}).sort([('date', -1), ('promoterName', 1)]).to_list(50000)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Attendance Log'
+    headers = ['Date', 'Promoter Name', 'Brand', 'Store', 'Category', 'Status', 'Time In', 'Marked By']
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill(start_color='DBEAFE', end_color='DBEAFE', fill_type='solid')
+
+    for r in records:
+        status = 'Week Off' if r.get('weekOff') else ('Present' if r.get('present') else 'Absent')
+        time_in = r.get('timeIn', '')
+        if not time_in and r.get('markedAt'):
+            try:
+                dt = datetime.fromisoformat(r['markedAt'].replace('Z', '+00:00'))
+                time_in = (dt + IST_OFFSET).strftime('%H:%M')
+            except (ValueError, TypeError):
+                pass
+        ws.append([r.get('date', ''), r.get('promoterName', ''), r.get('brand', ''),
+                   r.get('storeName', ''), r.get('category', ''), status, time_in, r.get('markedBy', '')])
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return StreamingResponse(
+        output,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename=attendance_{date_from}_to_{date_to}.xlsx'}
+    )
+
+
+def _get_default_dates(date_from: str = None, date_to: str = None) -> tuple[str, str]:
+    """Return default date range (today) if not provided."""
+    ist = datetime.now(timezone.utc) + IST_OFFSET
+    if not date_to:
+        date_to = ist.strftime('%Y-%m-%d')
+    if not date_from:
+        date_from = date_to
+    return date_from, date_to
+
+
+# --- Admin endpoints ---
+
+@router.get('/admin/attendance-analytics')
+async def admin_attendance_analytics(
+    date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None, promoter_id: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    _require_admin(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_analytics(df, dt, brand=brand, store_id=store_id, promoter_id=promoter_id)
+
+
+@router.get('/admin/attendance-daily-log')
+async def admin_attendance_daily_log(
+    date_from: str = None, date_to: str = None, page: int = 1, page_size: int = 50,
+    brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    _require_admin(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_daily_log(df, dt, page, page_size, brand=brand, store_id=store_id, promoter_id=promoter_id, status=status)
+
+
+@router.get('/admin/attendance-promoter/{promoter_id}')
+async def admin_attendance_promoter(promoter_id: str, date_from: str = None, date_to: str = None,
+                                     current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _promoter_drilldown(promoter_id, df, dt)
+
+
+@router.get('/admin/attendance-store/{store_id}')
+async def admin_attendance_store(store_id: str, date_from: str = None, date_to: str = None,
+                                  current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _store_attendance_view(store_id, df, dt)
+
+
+@router.get('/admin/attendance-export-excel')
+async def admin_attendance_export(date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None,
+                                   current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _export_attendance_excel(df, dt, brand=brand, store_id=store_id)
+
+
+# --- Power User endpoints ---
+
+@router.get('/power/attendance-analytics')
+async def power_attendance_analytics(
+    date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None, promoter_id: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    sids = [s['storeId'] for s in stores]
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_analytics(df, dt, sids, brand=brand, store_id=store_id, promoter_id=promoter_id)
+
+
+@router.get('/power/attendance-daily-log')
+async def power_attendance_daily_log(
+    date_from: str = None, date_to: str = None, page: int = 1, page_size: int = 50,
+    brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    sids = [s['storeId'] for s in stores]
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_daily_log(df, dt, page, page_size, sids, brand=brand, store_id=store_id, promoter_id=promoter_id, status=status)
+
+
+@router.get('/power/attendance-promoter/{promoter_id}')
+async def power_attendance_promoter(promoter_id: str, date_from: str = None, date_to: str = None,
+                                     current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _promoter_drilldown(promoter_id, df, dt)
+
+
+@router.get('/power/attendance-store/{store_id}')
+async def power_attendance_store(store_id: str, date_from: str = None, date_to: str = None,
+                                  current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    df, dt = _get_default_dates(date_from, date_to)
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    sids = [s['storeId'] for s in stores]
+    return await _store_attendance_view(store_id, df, dt, sids)
+
+
+@router.get('/power/attendance-export-excel')
+async def power_attendance_export(date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None,
+                                   current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    sids = [s['storeId'] for s in stores]
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _export_attendance_excel(df, dt, sids, brand=brand, store_id=store_id)
+
+
+# --- Head endpoints ---
+
+@router.get('/head/attendance-analytics')
+async def head_attendance_analytics(
+    date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None, promoter_id: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    _require_head(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_analytics(df, dt, current_user.assignedStores or [], brand=brand, store_id=store_id, promoter_id=promoter_id)
+
+
+@router.get('/head/attendance-daily-log')
+async def head_attendance_daily_log(
+    date_from: str = None, date_to: str = None, page: int = 1, page_size: int = 50,
+    brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None,
+    current_user: User = Depends(get_current_user)
+):
+    _require_head(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _attendance_daily_log(df, dt, page, page_size, current_user.assignedStores or [], brand=brand, store_id=store_id, promoter_id=promoter_id, status=status)
+
+
+@router.get('/head/attendance-promoter/{promoter_id}')
+async def head_attendance_promoter(promoter_id: str, date_from: str = None, date_to: str = None,
+                                    current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _promoter_drilldown(promoter_id, df, dt)
+
+
+@router.get('/head/attendance-store/{store_id}')
+async def head_attendance_store(store_id: str, date_from: str = None, date_to: str = None,
+                                 current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _store_attendance_view(store_id, df, dt, current_user.assignedStores or [])
+
+
+@router.get('/head/attendance-export-excel')
+async def head_attendance_export(date_from: str = None, date_to: str = None, brand: str = None, store_id: str = None,
+                                  current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    df, dt = _get_default_dates(date_from, date_to)
+    return await _export_attendance_excel(df, dt, current_user.assignedStores or [], brand=brand, store_id=store_id)
+
+
+# --- Promoter search for filters ---
+
+@router.get('/admin/promoter-search')
+async def admin_promoter_search(q: str = '', current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    return await _search_promoters(q)
+
+
+@router.get('/power/promoter-search')
+async def power_promoter_search(q: str = '', current_user: User = Depends(get_current_user)):
+    if current_user.role != 'power_user':
+        raise HTTPException(status_code=403, detail='Access denied')
+    head_ids = current_user.assignedRetailHeads or []
+    stores = await db.stores.find({'retailHeadId': {'$in': head_ids}}, {'_id': 0, 'storeId': 1}).to_list(MAX_PAGE_SIZE)
+    return await _search_promoters(q, [s['storeId'] for s in stores])
+
+
+@router.get('/head/promoter-search')
+async def head_promoter_search(q: str = '', current_user: User = Depends(get_current_user)):
+    _require_head(current_user)
+    return await _search_promoters(q, current_user.assignedStores or [])
+
+
+async def _search_promoters(q: str, store_ids: list = None) -> list:
+    """Search promoters by name for filter dropdowns."""
+    query: dict = {'status': ACTIVE_STATUS}
+    if store_ids:
+        query['storeId'] = {'$in': store_ids}
+    if q:
+        query['name'] = {'$regex': q, '$options': 'i'}
+    return await db.promoters.find(query, {'_id': 0, 'id': 1, 'name': 1, 'brand': 1, 'storeName': 1}).sort('name', 1).limit(50).to_list(50)
+
 
 
 # ==================== ADMIN - MASTER RESET ====================
