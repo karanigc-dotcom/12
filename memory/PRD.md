@@ -18,15 +18,30 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - Daily Attendance Summary Notification (9 AM IST push to admins/heads)
 - Code Quality Refactoring Rounds 1-11
 
+### Architectural Refactoring (April 2026)
+**P0 — Consistency & DRY:**
+- Centralized `IST_OFFSET` into `core/config.py` (removed from 12 files)
+- Centralized role guards (`require_admin`, `require_head`, `require_manager`, `require_head_or_incharge`, `require_promoter_incharge`) + role sets (`HEAD_ROLES`, `ADMIN_ROLES`, `MANAGER_ROLES`) into `core/security.py` (removed 7 duplicate definitions across 8 route files)
+- Normalized promoter status to lowercase `'active'` across all creation paths; simplified queries from `{'$in': ['active', 'Active', 'ACTIVE']}` to `{'status': 'active'}`
+
+**P1 — Data Safety & Scalability:**
+- Capped all unbounded `.to_list(10000/50000)` to `MAX_PAGE_SIZE` (5000) across routes
+- Added cascade delete protection for stores: blocks deletion if active promoters exist, cleans `assignedStores` from heads and `storeId` from managers
+- Added cascade delete protection for users: cleans all store reference fields (`retailHeadId`, `storeManagerMobileId`, etc.)
+
+**P2 — Security:**
+- Added login rate limiting: 10 attempts per 5-minute window per IP+email combo, returns HTTP 429
+
 ### Code Quality Round 11 (April 2026)
-- **Component Splitting**: Split `AttendanceAnalytics.js` (686 lines) into 7 sub-components under `components/admin/attendance/`: constants, AttendanceFilters, AttendanceSummaryCards, AttendanceCharts, AttendanceDailyLog, PromoterDrilldown, AttendanceStoreView
-- **Python Refactoring**: `ai_assistant.py:execute_intent()` refactored from 108-line monolith into 6 handler functions + dispatch table (`_handle_task_compliance`, `_handle_mobile_audit`, `_handle_promoter_absence`, `_handle_store_visit`, `_handle_sales_summary`, `_handle_promoter_incentive`)
-- **Python Refactoring**: `admin_bulk.py:_process_store_update_row()` split into `_resolve_update_roles()` and `_parse_coordinates()` helpers
-- **Performance**: Added `useMemo` for `sortedBrandStats` in AttendanceAnalytics, `timeline` in ManagerLeads, `pendingSubmissions` in HeadDashboard
-- **Test Files**: Replaced `is`/`is not` with `==`/`!=` across 15 test files (44 lines) for strict CI/CD compliance
+- Split `AttendanceAnalytics.js` (686L) into 7 sub-components under `components/admin/attendance/`
+- Refactored `ai_assistant.py:execute_intent()` into 6 handler functions + dispatch table
+- Refactored `admin_bulk.py:_process_store_update_row()` into helpers
+- Added `useMemo` for expensive operations; replaced `is`/`is not` with `==`/`!=` in test files
 
 ## Pending / Backlog
 ### P1 - Upcoming
+- Split `promoter.py` (2205L, 80 endpoints) into 4 route files (brands, attendance, master, requests)
+- Extract shared admin/power query logic into service layer
 - Multi-language support (Hindi/regional)
 - Native mobile app (React Native/Flutter) for background location tracking
 - PDF export for MIS reports
@@ -34,6 +49,7 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 ### P2
 - Advanced Analytics (trend analysis, predictive insights)
 - Auto-email digest for scheduled PDF reports
+- Replace polling background tasks with APScheduler for production-grade scheduling
 
 ### P3 - Future
 - Customer Communication (WhatsApp/SMS)
