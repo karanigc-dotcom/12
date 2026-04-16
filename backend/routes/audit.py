@@ -58,11 +58,21 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
 
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
+        # Clear any existing inventory for today before inserting
+        # (re-upload replaces the previous upload for the same date)
+        deleted = await db.mobile_inventory.delete_many({'uploadDate': today})
+        if deleted.deleted_count > 0:
+            logger.info(f"Cleared {deleted.deleted_count} existing inventory items for {today}")
+
         results = {
             'success': [],
             'errors': [],
-            'total': 0
+            'total': 0,
+            'previousItemsCleared': deleted.deleted_count
         }
+
+        # Track seen serial numbers to prevent duplicates within the same upload
+        seen_serials = set()
 
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
@@ -83,6 +93,16 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
                     })
                     continue
 
+                # Skip duplicate serial numbers within the same file
+                if serial_number in seen_serials:
+                    results['errors'].append({
+                        'row': row_idx,
+                        'storeCode': store_code,
+                        'error': f'Duplicate serial number {serial_number} — skipped'
+                    })
+                    continue
+                seen_serials.add(serial_number)
+
                 inventory_item = {
                     'id': str(uuid.uuid4()),
                     'storeId': store_code,
@@ -92,13 +112,7 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
                     'createdAt': datetime.now(timezone.utc).isoformat()
                 }
 
-                await db.mobile_inventory.insert_one(inventory_item)
-                results['success'].append({
-                    'row': row_idx,
-                    'storeCode': store_code,
-                    'modelName': model_name,
-                    'serialNumber': serial_number
-                })
+                results['success'].append(inventory_item)
 
             except Exception as e:
                 results['errors'].append({
@@ -107,9 +121,14 @@ async def upload_mobile_inventory(file: UploadFile = File(...), current_user: Us
                     'error': str(e)
                 })
 
-        # Generate audit tasks for today
+        # Bulk insert all valid items at once (much faster than individual inserts)
         if results['success']:
+            await db.mobile_inventory.insert_many(results['success'], ordered=False)
             await generate_mobile_audit_tasks(today)
+
+        # Slim down success list for response (don't return full docs)
+        results['inserted'] = len(results['success'])
+        results['success'] = [{'storeCode': s['storeId'], 'serialNumber': s['serialNumber']} for s in results['success'][:20]]
 
         return results
 

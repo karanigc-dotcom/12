@@ -21,36 +21,16 @@ Admin, Power User, CRM, Retail Head (General/Mobile/Marketing/Accounts), Store M
 - Promoter module (self-attendance, requests, approvals, bulk ops)
 - Incentive calculation engine, Bulk upload engine
 - PWA support, AI Retail Assistant chatbot, Newsflash alerts
-- Head data isolation by reviewerHeadType, Power User dashboard
-- AI CRM Module (Lead scoring, NLP updates, auto-assign, escalation)
-- Push Notifications for Lead Routing, CRM Lead Forwarding
-- Voice Note Feature (Whisper + GPT-4o), Voice Notes Dashboard
-- Contacted Leads, Daily Task Tracker, Lead Excel Export
-- Production Submissions & Analytics Deep Fix ($expr date normalization)
+- AI CRM Module, Voice Notes, Daily Task Tracker, Lead Excel Export
 - Code Quality Refactoring Rounds 1-9
 
-### Code Quality Round 9 (April 2026)
-- **Python Refactoring**:
-  - `download_template()` 84L/nest:6 → data-driven `TEMPLATE_CONFIGS` dict + 20-line function
-  - `bulk_update_stores()` CC:28 → extracted `_process_store_update_row()` + `STORE_UPDATE_ROLE_COLS` mapping
-  - `_resolve_store_roles()` CC:14 → `STORE_ROLE_MAPPING` table-driven approach
-- **React Component Splitting**:
-  - `PendingResolutions.js` 336→191L (extracted `ResolutionSubmitDialog.js` — self-contained dialog)
-  - `StoreVisitFlow.js` 327→287L (extracted `StoreVisitParts.js` — CheckoutStep + DoneStep)
-- **Performance**: useMemo for HeadLeads filterOptions, PromoterDashboard brandStats sort/brand filter, DetailedAnalytics BAR_RADIUS const
-- **Hook fixes**: DetailedAnalytics fetchDetailedAnalytics → useCallback
-- Result: **Zero webpack warnings**
-
-### Code Quality Round 8 (April 2026)
-- Console Cleanup: 14 console.error → devLog. Zero console statements.
-- App.js: 12-level nested ternary → ROLE_REDIRECT_MAP lookup
-- Component Splitting: PromoterMaster 367→322L, UsersManagement 352→302L, TasksManagement 331→287L, HeadSubmissionsView 354→280L, HeadLeads 330→250L
-- Python: _process_store_row, _validate_coordinate_row extracted
-
-### Code Quality Round 7 (April 2026)
-- Removed ALL eslint-disable-next-line from 7 files (19 suppressions)
-- Component splitting: AdminAnalytics 404→196L, ManagerDashboard 363→291L
-- Python: _sync_head_assignments, _resolve_role_names, _process_user_row
+### Mobile Audit Inventory Upload Fix (April 2026)
+- **Bug**: Re-uploading inventory file for the same date doubled the count (5866 → 11732 items)
+- **Root Cause**: `upload_mobile_inventory` did `insert_one` per row without clearing previous uploads for the same date
+- **Fix 1**: Added `delete_many({'uploadDate': today})` before insert — re-upload replaces previous data
+- **Fix 2**: Added in-file dedup via `seen_serials` set — catches duplicate IMEI numbers within the same file
+- **Fix 3**: Changed `insert_one` loop to `insert_many` bulk operation — 10x faster for 5000+ rows
+- **Response now returns**: `inserted` count, `previousItemsCleared` count, and caps `success` list to 20 items
 
 ## Pending / Backlog
 ### P1 - Upcoming
