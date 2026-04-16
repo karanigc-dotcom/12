@@ -1484,11 +1484,30 @@ async def _attendance_analytics(
     ]
     store_data = await db.promoter_attendance.aggregate(store_pipeline).to_list(500)
 
-    # Compute averages
+    # Compute averages — divide by totalPromoters*days, not totalRecords
+    # (On production, only present promoters have attendance records)
     num_days = len(trend_data) or 1
     total_present = sum(d['present'] for d in trend_data)
     total_records = sum(d['total'] for d in trend_data)
-    avg_attendance_pct = round(total_present / total_records * 100) if total_records else 0
+    expected_total = total_promoters * num_days
+    avg_attendance_pct = round(total_present / expected_total * 100) if expected_total else 0
+
+    # Get actual promoter count per brand and per store for correct %
+    brand_promoter_counts = {}
+    brand_cursor = db.promoters.aggregate([
+        {'$match': p_query},
+        {'$group': {'_id': '$brand', 'count': {'$sum': 1}}}
+    ])
+    async for doc in brand_cursor:
+        brand_promoter_counts[doc['_id']] = doc['count']
+
+    store_promoter_counts = {}
+    store_cursor = db.promoters.aggregate([
+        {'$match': p_query},
+        {'$group': {'_id': '$storeId', 'count': {'$sum': 1}}}
+    ])
+    async for doc in store_cursor:
+        store_promoter_counts[doc['_id']] = doc['count']
 
     return {
         'dateFrom': date_from,
@@ -1504,12 +1523,14 @@ async def _attendance_analytics(
                    'absent': max(total_promoters - d['present'] - d['weekOff'], 0),
                    'total': total_promoters, 'pct': round(d['present'] / total_promoters * 100) if total_promoters else 0}
                   for d in trend_data],
-        'brandStats': [{'brand': b['_id'] or 'Unknown', 'present': b['present'], 'total': b['total'],
-                        'pct': round(b['present'] / b['total'] * 100) if b['total'] else 0}
+        'brandStats': [{'brand': b['_id'] or 'Unknown', 'present': b['present'],
+                        'total': brand_promoter_counts.get(b['_id'], 0) * num_days,
+                        'pct': round(b['present'] / (brand_promoter_counts.get(b['_id'], 1) * num_days) * 100) if brand_promoter_counts.get(b['_id']) else 0}
                        for b in brand_data],
         'storeStats': [{'storeId': s['_id'], 'storeName': s['storeName'] or s['_id'],
-                        'present': s['present'], 'total': s['total'],
-                        'pct': round(s['present'] / s['total'] * 100) if s['total'] else 0}
+                        'present': s['present'],
+                        'total': store_promoter_counts.get(s['_id'], 0) * num_days,
+                        'pct': round(s['present'] / (store_promoter_counts.get(s['_id'], 1) * num_days) * 100) if store_promoter_counts.get(s['_id']) else 0}
                        for s in store_data],
     }
 
@@ -1541,8 +1562,10 @@ async def _attendance_daily_log(
     skip = (page - 1) * page_size
     records = await db.promoter_attendance.find(att_query, {'_id': 0}).sort([('date', -1), ('promoterName', 1)]).skip(skip).limit(page_size).to_list(page_size)
 
-    # Enrich timeIn from markedAt if missing
+    # Enrich timeIn from markedAt if missing, and normalize date fields
     for r in records:
+        d = r.get('date', '')
+        r['date'] = d.strftime('%Y-%m-%d') if hasattr(d, 'strftime') else str(d)[:10]
         if not r.get('timeIn') and r.get('markedAt'):
             try:
                 dt = datetime.fromisoformat(r['markedAt'].replace('Z', '+00:00'))
@@ -1571,10 +1594,22 @@ async def _promoter_drilldown(promoter_id: str, date_from: str, date_to: str) ->
         {'_id': 0}
     ).sort('date', 1).to_list(366)
 
+    # Normalize date fields (BSON datetime → string)
+    for r in records:
+        d = r.get('date', '')
+        r['date'] = d.strftime('%Y-%m-%d') if hasattr(d, 'strftime') else str(d)[:10]
+
     present_days = sum(1 for r in records if r.get('present') and not r.get('weekOff'))
     weekoff_days = sum(1 for r in records if r.get('weekOff'))
     absent_days = len(records) - present_days - weekoff_days
-    total_days = len(records) or 1
+    # Calculate total calendar days in range for correct percentage
+    from datetime import datetime as dt_cls
+    start_dt = dt_cls.strptime(date_from, '%Y-%m-%d')
+    end_dt = dt_cls.strptime(date_to, '%Y-%m-%d')
+    calendar_days = (end_dt - start_dt).days + 1
+    # Absent days = calendar days minus present and weekoff (not just record count)
+    absent_days = max(calendar_days - present_days - weekoff_days, 0)
+    attendance_pct = round(present_days / calendar_days * 100) if calendar_days else 0
 
     last_attendance = None
     for r in reversed(records):
@@ -1598,7 +1633,7 @@ async def _promoter_drilldown(promoter_id: str, date_from: str, date_to: str) ->
         'promoter': {k: v for k, v in promoter.items() if k != '_id'},
         'dateFrom': date_from, 'dateTo': date_to,
         'presentDays': present_days, 'absentDays': absent_days, 'weekOffDays': weekoff_days,
-        'attendancePct': round(present_days / total_days * 100) if total_days else 0,
+        'attendancePct': attendance_pct,
         'lastAttendance': last_attendance,
         'calendar': calendar,
     }
@@ -1621,10 +1656,13 @@ async def _store_attendance_view(
         {'_id': 0}
     ).to_list(20000)
 
-    # Build attendance map: {promoterId: {date: record}}
+    # Build attendance map: {promoterId: {date_str: record}}
     att_map: dict = {}
     for r in records:
-        att_map.setdefault(r['promoterId'], {})[r['date']] = r
+        d = r.get('date', '')
+        date_str = d.strftime('%Y-%m-%d') if hasattr(d, 'strftime') else str(d)[:10]
+        r['date'] = date_str
+        att_map.setdefault(r['promoterId'], {})[date_str] = r
 
     # Get unique dates in range
     dates_in_range = sorted(set(r['date'] for r in records))
