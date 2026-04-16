@@ -50,54 +50,51 @@ async def send_push_notification(user_id: str, title: str, body: str, url: str =
 
 
 async def check_deadline_notifications():
-    """Check for upcoming task deadlines and send reminders."""
-    while True:
-        try:
-            now = datetime.now(timezone.utc)
-            today = now.strftime('%Y-%m-%d')
+    """Check for upcoming task deadlines and send reminders (called by scheduler)."""
+    try:
+        now = datetime.now(timezone.utc)
+        today = now.strftime('%Y-%m-%d')
 
-            tasks_with_deadlines = await db.task_templates.find(
-                {'hasDeadline': True, 'deadlineTime': {'$exists': True}},
-                {'_id': 0}
-            ).to_list(100)
+        tasks_with_deadlines = await db.task_templates.find(
+            {'hasDeadline': True, 'deadlineTime': {'$exists': True}},
+            {'_id': 0}
+        ).to_list(100)
 
-            managers = await db.users.find(
-                {'role': 'manager'},
-                {'_id': 0}
-            ).to_list(500)
+        managers = await db.users.find(
+            {'role': 'manager'},
+            {'_id': 0}
+        ).to_list(500)
 
-            for task in tasks_with_deadlines:
-                deadline_time_str = task.get('deadlineTime', '23:59')
-                try:
-                    deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
-                    deadline = now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
+        for task in tasks_with_deadlines:
+            deadline_time_str = task.get('deadlineTime', '23:59')
+            try:
+                deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
+                deadline = now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
 
-                    time_until_deadline = (deadline - now).total_seconds() / 60
+                time_until_deadline = (deadline - now).total_seconds() / 60
 
-                    if 25 <= time_until_deadline <= 35:
-                        for manager in managers:
-                            existing_submission = await db.submissions.find_one({
-                                'storeManagerId': manager['id'],
-                                'taskTemplateId': task['id'],
-                                'date': today
-                            })
+                if 25 <= time_until_deadline <= 35:
+                    for manager in managers:
+                        existing_submission = await db.submissions.find_one({
+                            'storeManagerId': manager['id'],
+                            'taskTemplateId': task['id'],
+                            'date': today
+                        })
 
-                            if not existing_submission:
-                                await send_push_notification(
-                                    user_id=manager['id'],
-                                    title='Task Deadline Reminder',
-                                    body=f"'{task['title']}' is due in 30 minutes!",
-                                    url='/manager'
-                                )
-                                logger.info(f"Sent deadline reminder to {manager['email']} for task {task['title']}")
+                        if not existing_submission:
+                            await send_push_notification(
+                                user_id=manager['id'],
+                                title='Task Deadline Reminder',
+                                body=f"'{task['title']}' is due in 30 minutes!",
+                                url='/manager'
+                            )
+                            logger.info(f"Sent deadline reminder to {manager['email']} for task {task['title']}")
 
-                except ValueError as e:
-                    logger.error(f"Invalid deadline time format for task {task['id']}: {e}")
+            except ValueError as e:
+                logger.error(f"Invalid deadline time format for task {task['id']}: {e}")
 
-        except Exception as e:
-            logger.error(f"Error in deadline notification check: {e}")
-
-        await asyncio.sleep(60)
+    except Exception as e:
+        logger.error(f"Error in deadline notification check: {e}")
 
 
 # IST offset and tracking slots (must match routes/location.py)
@@ -109,47 +106,40 @@ _TRACKING_SLOTS = [
 
 
 async def check_location_ping_reminders():
-    """Send push notifications to managers who missed a location ping slot.
-    Runs every minute. Fires a reminder 5-15 min after each slot for managers
-    who have no ping recorded for that slot today."""
-    while True:
-        try:
-            ist_now = datetime.now(timezone.utc) + IST_OFFSET
-            ist_h, ist_m = ist_now.hour, ist_now.minute
-            today_ist = ist_now.strftime('%Y-%m-%d')
+    """Send push notifications to managers who missed a location ping slot (called by scheduler)."""
+    try:
+        ist_now = datetime.now(timezone.utc) + IST_OFFSET
+        ist_h, ist_m = ist_now.hour, ist_now.minute
+        today_ist = ist_now.strftime('%Y-%m-%d')
 
-            for slot in _TRACKING_SLOTS:
-                sh, sm = map(int, slot.split(':'))
-                minutes_past = (ist_h * 60 + ist_m) - (sh * 60 + sm)
-                # Fire once in the 5-6 min window after the slot
-                if minutes_past < 5 or minutes_past > 6:
+        for slot in _TRACKING_SLOTS:
+            sh, sm = map(int, slot.split(':'))
+            minutes_past = (ist_h * 60 + ist_m) - (sh * 60 + sm)
+            if minutes_past < 5 or minutes_past > 6:
+                continue
+
+            logger.info(f"Checking missed pings for slot {slot} IST ({minutes_past} min past)")
+
+            managers = await db.users.find(
+                {'role': 'manager', 'storeId': {'$exists': True, '$ne': None}},
+                {'_id': 0}
+            ).to_list(500)
+
+            for mgr in managers:
+                ping = await db.location_pings.find_one(
+                    {'managerId': mgr['id'], 'date': today_ist, f'slots.{slot}': {'$exists': True}},
+                    {'_id': 0}
+                )
+                if ping:
                     continue
 
-                logger.info(f"Checking missed pings for slot {slot} IST ({minutes_past} min past)")
+                await send_push_notification(
+                    user_id=mgr['id'],
+                    title='Location Check Required',
+                    body=f'Your {slot} IST location check was missed. Please open the app now.',
+                    url='/manager'
+                )
+                logger.info(f"Sent missed-ping reminder to {mgr['email']} for slot {slot}")
 
-                managers = await db.users.find(
-                    {'role': 'manager', 'storeId': {'$exists': True, '$ne': None}},
-                    {'_id': 0}
-                ).to_list(500)
-
-                for mgr in managers:
-                    # Check if this manager already has a ping for this slot today
-                    ping = await db.location_pings.find_one(
-                        {'managerId': mgr['id'], 'date': today_ist, f'slots.{slot}': {'$exists': True}},
-                        {'_id': 0}
-                    )
-                    if ping:
-                        continue  # Already pinged
-
-                    await send_push_notification(
-                        user_id=mgr['id'],
-                        title='Location Check Required',
-                        body=f'Your {slot} IST location check was missed. Please open the app now.',
-                        url='/manager'
-                    )
-                    logger.info(f"Sent missed-ping reminder to {mgr['email']} for slot {slot}")
-
-        except Exception as e:
-            logger.error(f"Error in location ping reminder check: {e}")
-
-        await asyncio.sleep(60)
+    except Exception as e:
+        logger.error(f"Error in location ping reminder check: {e}")
