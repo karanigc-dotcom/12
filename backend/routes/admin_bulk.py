@@ -568,72 +568,46 @@ async def bulk_update_stores(file: UploadFile = File(...), current_user: User = 
 
 
 @router.post('/bulk-upload-incentive-rules')
-async def bulk_upload_incentive_rules(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
-    """Bulk upload incentive rules. Per-unit rules: one row each. Slab rules: one row per slab, grouped by Name."""
-    require_admin(current_user)
-    contents = await file.read()
-    wb_file = openpyxl.load_workbook(io.BytesIO(contents))
-    ws = wb_file.active
-    results = {'success': 0, 'errors': [], 'total': 0}
+def _parse_incentive_row(row: tuple, row_idx: int) -> dict:
+    """Parse a single incentive rule row from Excel."""
+    name = str(row[0]).strip() if row[0] else None
+    rule_type = str(row[1]).strip().lower() if row[1] else 'per_unit'
+    rate_mode = str(row[2]).strip().lower() if len(row) > 2 and row[2] else 'flat'
+    category = str(row[3]).strip() if len(row) > 3 and row[3] else ''
+    brand = str(row[4]).strip() if len(row) > 4 and row[4] else ''
+    sku = str(row[5]).strip() if len(row) > 5 and row[5] else ''
+    rate_val = str(row[6]).strip() if len(row) > 6 and row[6] else ''
+    price_cond = str(row[7]).strip() if len(row) > 7 and row[7] else 'none'
+    price_pct = float(row[8]) if len(row) > 8 and row[8] else None
+    valid_from = str(row[9]).strip() if len(row) > 9 and row[9] else '2026-01-01'
+    valid_to = str(row[10]).strip() if len(row) > 10 and row[10] else '2027-12-31'
+    active = str(row[11]).strip().lower() if len(row) > 11 and row[11] else 'yes'
 
-    # First pass: group slab rows by name
-    slab_groups = {}  # name -> list of (minQty, amount)
-    per_unit_rows = []
+    return {
+        'row': row_idx, 'name': name, 'ruleType': rule_type, 'rateMode': rate_mode,
+        'category': category, 'brand': brand, 'sku': sku, 'rateVal': rate_val,
+        'priceCond': price_cond, 'pricePct': price_pct,
+        'validFrom': valid_from, 'validTo': valid_to, 'active': active,
+    }
 
-    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        if not any(row):
-            continue
-        results['total'] += 1
-        try:
-            name = str(row[0]).strip() if row[0] else None
-            rule_type = str(row[1]).strip().lower() if row[1] else 'per_unit'
-            rate_mode = str(row[2]).strip().lower() if len(row) > 2 and row[2] else 'flat'
-            category = str(row[3]).strip() if len(row) > 3 and row[3] else ''
-            brand = str(row[4]).strip() if len(row) > 4 and row[4] else ''
-            sku = str(row[5]).strip() if len(row) > 5 and row[5] else ''
-            rate_val = str(row[6]).strip() if len(row) > 6 and row[6] else ''
-            price_cond = str(row[7]).strip() if len(row) > 7 and row[7] else 'none'
-            price_pct = float(row[8]) if len(row) > 8 and row[8] else None
-            valid_from = str(row[9]).strip() if len(row) > 9 and row[9] else '2026-01-01'
-            valid_to = str(row[10]).strip() if len(row) > 10 and row[10] else '2027-12-31'
-            active = str(row[11]).strip().lower() if len(row) > 11 and row[11] else 'yes'
 
-            if not name:
-                results['errors'].append({'row': row_idx, 'error': 'Name required'})
-                continue
+def _build_slab_entry(parsed: dict) -> tuple[int, float]:
+    """Parse slab minQty:amount from rate value string."""
+    rate_val = parsed['rateVal']
+    if ':' in rate_val:
+        parts = rate_val.split(':')
+        return int(float(parts[0])), float(parts[1])
+    return int(float(rate_val)), 0
 
-            if rule_type == 'slab':
-                # Parse slab: rate_val can be "minQty:amount" or just a number
-                if ':' in rate_val:
-                    parts = rate_val.split(':')
-                    min_qty = int(float(parts[0]))
-                    amount = float(parts[1])
-                else:
-                    min_qty = int(float(rate_val))
-                    amount = 0
-                if name not in slab_groups:
-                    slab_groups[name] = {'category': category, 'brand': brand, 'sku': sku, 'rateType': rate_mode,
-                                         'priceCond': price_cond, 'pricePct': price_pct, 'validFrom': valid_from,
-                                         'validTo': valid_to, 'active': active, 'slabs': []}
-                slab_groups[name]['slabs'].append({'minQty': min_qty, 'amount': amount})
-            else:
-                per_unit_rows.append({
-                    'row': row_idx, 'name': name, 'rateType': rate_mode,
-                    'category': category, 'brand': brand, 'sku': sku,
-                    'rate': float(rate_val) if rate_val else 0,
-                    'priceCond': price_cond, 'pricePct': price_pct,
-                    'validFrom': valid_from, 'validTo': valid_to, 'active': active,
-                })
-        except Exception as e:
-            results['errors'].append({'row': row_idx, 'error': str(e)})
 
-    # Insert per-unit rules
+async def _insert_per_unit_rules(per_unit_rows: list, results: dict) -> None:
+    """Insert per-unit incentive rules into database."""
     for r in per_unit_rows:
         try:
             await db.incentive_rules.insert_one({
                 'id': str(uuid.uuid4()), 'name': r['name'], 'incentiveType': 'per_unit',
-                'rateType': r['rateType'], 'category': r['category'], 'brand': r['brand'], 'sku': r['sku'],
-                'rate': r['rate'], 'slabs': [],
+                'rateType': r['rateMode'], 'category': r['category'], 'brand': r['brand'], 'sku': r['sku'],
+                'rate': float(r['rateVal']) if r['rateVal'] else 0, 'slabs': [],
                 'priceCondition': r['priceCond'], 'priceThresholdPercent': r['pricePct'],
                 'validFrom': r['validFrom'], 'validTo': r['validTo'],
                 'active': r['active'] in ('yes', 'true', '1'),
@@ -643,7 +617,9 @@ async def bulk_upload_incentive_rules(file: UploadFile = File(...), current_user
         except Exception as e:
             results['errors'].append({'row': r['row'], 'error': str(e)})
 
-    # Insert slab rules (grouped)
+
+async def _insert_slab_rules(slab_groups: dict, results: dict) -> None:
+    """Insert slab-grouped incentive rules into database."""
     for name, grp in slab_groups.items():
         try:
             await db.incentive_rules.insert_one({
@@ -658,6 +634,47 @@ async def bulk_upload_incentive_rules(file: UploadFile = File(...), current_user
             results['success'] += 1
         except Exception as e:
             results['errors'].append({'name': name, 'error': str(e)})
+
+
+@router.post('/bulk-upload-incentive-rules')
+async def bulk_upload_incentive_rules(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk upload incentive rules. Per-unit rules: one row each. Slab rules: one row per slab, grouped by Name."""
+    require_admin(current_user)
+    contents = await file.read()
+    wb_file = openpyxl.load_workbook(io.BytesIO(contents))
+    ws = wb_file.active
+    results = {'success': 0, 'errors': [], 'total': 0}
+
+    slab_groups = {}
+    per_unit_rows = []
+
+    for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if not any(row):
+            continue
+        results['total'] += 1
+        try:
+            parsed = _parse_incentive_row(row, row_idx)
+            if not parsed['name']:
+                results['errors'].append({'row': row_idx, 'error': 'Name required'})
+                continue
+
+            if parsed['ruleType'] == 'slab':
+                min_qty, amount = _build_slab_entry(parsed)
+                if parsed['name'] not in slab_groups:
+                    slab_groups[parsed['name']] = {
+                        'category': parsed['category'], 'brand': parsed['brand'], 'sku': parsed['sku'],
+                        'rateType': parsed['rateMode'], 'priceCond': parsed['priceCond'],
+                        'pricePct': parsed['pricePct'], 'validFrom': parsed['validFrom'],
+                        'validTo': parsed['validTo'], 'active': parsed['active'], 'slabs': [],
+                    }
+                slab_groups[parsed['name']]['slabs'].append({'minQty': min_qty, 'amount': amount})
+            else:
+                per_unit_rows.append(parsed)
+        except Exception as e:
+            results['errors'].append({'row': row_idx, 'error': str(e)})
+
+    await _insert_per_unit_rules(per_unit_rows, results)
+    await _insert_slab_rules(slab_groups, results)
 
     return results
 

@@ -21,6 +21,11 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const pctColor = (p) => p >= 80 ? 'text-green-600' : p >= 50 ? 'text-yellow-600' : 'text-red-600';
 const pctBg = (p) => p >= 80 ? '#10B981' : p >= 50 ? '#F59E0B' : '#EF4444';
 const BAR_RADIUS = [3, 3, 0, 0];
+const CHART_MARGIN = { top: 5, right: 10, left: -20, bottom: 5 };
+const CHART_MARGIN_STORE = { top: 5, right: 30, left: 10, bottom: 5 };
+const TICK_SM = { fontSize: 10 };
+const TICK_XS = { fontSize: 9 };
+const TOOLTIP_STYLE = { fontSize: 12 };
 
 const DATE_PRESETS = [
   { label: 'Today', getValue: () => { const d = new Date(); const s = d.toISOString().split('T')[0]; return [s, s]; } },
@@ -102,11 +107,11 @@ const TrendChart = ({ trend }) => {
   return (
     <div data-testid="trend-chart">
       <ResponsiveContainer width="100%" height={260}>
-        <LineChart data={chartData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
+        <LineChart data={chartData} margin={CHART_MARGIN}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-          <YAxis tick={{ fontSize: 10 }} />
-          <Tooltip contentStyle={{ fontSize: 12 }} />
+          <XAxis dataKey="date" tick={TICK_SM} />
+          <YAxis tick={TICK_SM} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Line type="monotone" dataKey="present" stroke="#10B981" name="Present" strokeWidth={2} dot={chartData.length < 15} />
           <Line type="monotone" dataKey="absent" stroke="#EF4444" name="Absent" strokeWidth={2} dot={chartData.length < 15} />
         </LineChart>
@@ -121,13 +126,13 @@ const StoreChart = ({ storeStats }) => {
   return (
     <div data-testid="store-chart">
       <ResponsiveContainer width="100%" height={Math.max(200, storeStats.length * 28)}>
-        <BarChart data={storeStats} layout="vertical" margin={{ top: 5, right: 30, left: 10, bottom: 5 }}>
+        <BarChart data={storeStats} layout="vertical" margin={CHART_MARGIN_STORE}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-          <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10 }} />
-          <YAxis dataKey="storeName" type="category" width={100} tick={{ fontSize: 9 }} />
-          <Tooltip formatter={(v) => `${v}%`} contentStyle={{ fontSize: 12 }} />
+          <XAxis type="number" domain={[0, 100]} tick={TICK_SM} />
+          <YAxis dataKey="storeName" type="category" width={100} tick={TICK_XS} />
+          <Tooltip formatter={(v) => `${v}%`} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="pct" name="Attendance %" radius={BAR_RADIUS}>
-            {storeStats.map((s, i) => <Cell key={i} fill={pctBg(s.pct)} />)}
+            {storeStats.map((s) => <Cell key={s.storeId} fill={pctBg(s.pct)} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -141,13 +146,13 @@ const BrandChart = ({ brandStats }) => {
   return (
     <div data-testid="brand-chart">
       <ResponsiveContainer width="100%" height={260}>
-        <BarChart data={brandStats} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
+        <BarChart data={brandStats} margin={CHART_MARGIN}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-          <XAxis dataKey="brand" tick={{ fontSize: 9 }} angle={-30} textAnchor="end" height={60} />
-          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
-          <Tooltip formatter={(v) => `${v}%`} contentStyle={{ fontSize: 12 }} />
+          <XAxis dataKey="brand" tick={TICK_XS} angle={-30} textAnchor="end" height={60} />
+          <YAxis domain={[0, 100]} tick={TICK_SM} />
+          <Tooltip formatter={(v) => `${v}%`} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="pct" name="Attendance %" radius={BAR_RADIUS}>
-            {brandStats.map((b, i) => <Cell key={i} fill={pctBg(b.pct)} />)}
+            {brandStats.map((b) => <Cell key={b.brand} fill={pctBg(b.pct)} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -262,11 +267,11 @@ const StoreView = ({ data, onBack }) => {
         <Card><CardHeader><CardTitle className="text-sm">Daily Attendance</CardTitle></CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={data.dailySummary.map(d => ({...d, date: d.date?.slice(5)}))} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
+              <BarChart data={data.dailySummary.map(d => ({...d, date: d.date?.slice(5)}))} margin={CHART_MARGIN}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                <XAxis dataKey="date" tick={{ fontSize: 9 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip contentStyle={{ fontSize: 12 }} />
+                <XAxis dataKey="date" tick={TICK_XS} />
+                <YAxis tick={TICK_SM} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Bar dataKey="present" fill="#10B981" name="Present" radius={BAR_RADIUS} />
               </BarChart>
             </ResponsiveContainer>
@@ -510,8 +515,8 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
                 <th className="text-left py-2 px-3 text-xs font-semibold">Brand</th><th className="text-left py-2 px-3 text-xs font-semibold">Total</th>
                 <th className="text-left py-2 px-3 text-xs font-semibold">Present</th><th className="text-left py-2 px-3 text-xs font-semibold">%</th>
               </tr></thead><tbody>
-                {[...todayData.brandStats].sort((a,b) => a.percentage - b.percentage).map((r, i) => (
-                  <tr key={r.brand || i} className="border-b"><td className="py-2 px-3 text-xs">{r.brand}</td><td className="py-2 px-3 text-xs">{r.total}</td>
+                {[...todayData.brandStats].sort((a,b) => a.percentage - b.percentage).map((r) => (
+                  <tr key={r.brand} className="border-b"><td className="py-2 px-3 text-xs">{r.brand}</td><td className="py-2 px-3 text-xs">{r.total}</td>
                     <td className="py-2 px-3 text-xs">{r.present}</td><td className={`py-2 px-3 text-xs font-bold ${pctColor(r.percentage)}`}>{r.percentage}%</td></tr>
                 ))}
               </tbody></table></div></CardContent>
