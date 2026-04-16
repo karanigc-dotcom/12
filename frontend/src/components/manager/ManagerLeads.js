@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -233,7 +233,10 @@ const ManagerLeadDetail = ({ lead, onClose, onRefresh }) => {
   };
 
   const ai = detail.aiScore || {};
-  const timeline = [...(detail.timeline || [])].reverse().slice(0, 10);
+  const timeline = useMemo(
+    () => [...(detail.timeline || [])].reverse().slice(0, 10),
+    [detail.timeline]
+  );
   const isForwardedToPromoter = !!detail.assignedPromoterId;
 
   return (

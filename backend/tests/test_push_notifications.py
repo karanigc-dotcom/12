@@ -68,7 +68,7 @@ class TestPushNotifications:
     def test_subscribe_success(self):
         """Test successful subscription"""
         token = self.get_auth_token(self.manager_credentials)
-        assert token is not None, "Failed to get auth token"
+        assert token != None, "Failed to get auth token"
 
         headers = {"Authorization": f"Bearer {token}"}
         response = requests.post(

@@ -63,110 +63,144 @@ async def get_store_filter(user: User):
         return user.assignedStores or []
 
 
-async def execute_intent(intent: str, filters: dict, store_ids: list):
-    """Execute the detected intent against MongoDB."""
+def _build_date_range(filters: dict) -> tuple[str, str]:
+    """Extract and default date range from filters."""
     date_from = filters.get('date_from') or (datetime.now(timezone.utc) + IST_OFFSET - timedelta(days=7)).strftime('%Y-%m-%d')
     date_to = filters.get('date_to') or (datetime.now(timezone.utc) + IST_OFFSET).strftime('%Y-%m-%d')
+    return date_from, date_to
 
-    base_query = {'date': {'$gte': date_from, '$lte': date_to}}
+
+def _build_base_query(date_from: str, date_to: str, store_ids: list, filters: dict) -> dict:
+    """Build the common MongoDB query with date range and store filters."""
+    query = {'date': {'$gte': date_from, '$lte': date_to}}
     if store_ids is not None:
-        base_query['storeId'] = {'$in': store_ids}
+        query['storeId'] = {'$in': store_ids}
     if filters.get('store_id'):
-        base_query['storeId'] = filters['store_id']
+        query['storeId'] = filters['store_id']
+    return query
 
+
+async def _handle_task_compliance(base_query: dict) -> dict:
+    total = await db.submissions.count_documents(base_query)
+    approved = await db.submissions.count_documents({**base_query, 'status': 'approved'})
+    rejected = await db.submissions.count_documents({**base_query, 'status': 'rejected'})
+    pending = await db.submissions.count_documents({**base_query, 'status': 'pending'})
+    pipeline = [{'$match': base_query}, {'$group': {'_id': '$storeName', 'total': {'$sum': 1},
+                 'approved': {'$sum': {'$cond': [{'$eq': ['$status', 'approved']}, 1, 0]}}}},
+                {'$sort': {'approved': 1}}, {'$limit': 10}]
+    store_data = await db.submissions.aggregate(pipeline).to_list(10)
+    return {
+        'summary': f"{total} submissions: {approved} approved, {rejected} rejected, {pending} pending",
+        'data': {'total': total, 'approved': approved, 'rejected': rejected, 'pending': pending,
+                 'complianceRate': f"{round(approved/total*100)}%" if total else "0%"},
+        'storeBreakdown': [{'store': s['_id'] or 'Unknown', 'total': s['total'], 'approved': s['approved']} for s in store_data],
+    }
+
+
+async def _handle_mobile_audit(date_from: str, date_to: str, store_ids: list) -> dict:
+    audit_query = {'date': {'$gte': date_from, '$lte': date_to}}
+    if store_ids is not None:
+        audit_query['storeId'] = {'$in': store_ids}
+    failed = await db.failed_audit_resolutions.find(
+        {**audit_query, 'status': {'$in': ['pending', 'resolution_submitted']}},
+        {'_id': 0, 'storeName': 1, 'expectedSerial': 1, 'modelName': 1, 'status': 1, 'auditDate': 1}
+    ).limit(20).to_list(20)
+    total_failed = await db.failed_audit_resolutions.count_documents(
+        {**audit_query, 'status': {'$in': ['pending', 'resolution_submitted']}})
+    return {'summary': f"{total_failed} unresolved failed audits in the period", 'data': failed}
+
+
+async def _handle_promoter_absence(base_query: dict, filters: dict, store_ids: list, date_from: str, date_to: str) -> dict:
+    att_query = {'date': {'$gte': date_from, '$lte': date_to}, 'present': False, 'weekOff': {'$ne': True}}
+    if store_ids is not None:
+        att_query['storeId'] = {'$in': store_ids}
+    if filters.get('brand'):
+        att_query['brand'] = filters['brand']
+    absent_count = await db.promoter_attendance.count_documents(att_query)
+    pipeline = [{'$match': att_query}, {'$group': {'_id': {'name': '$promoterName', 'store': '$storeName'},
+                 'absentDays': {'$sum': 1}}}, {'$sort': {'absentDays': -1}}, {'$limit': 15}]
+    top_absent = await db.promoter_attendance.aggregate(pipeline).to_list(15)
+    return {
+        'summary': f"{absent_count} absence records in the period",
+        'data': [{'promoter': a['_id']['name'], 'store': a['_id']['store'], 'absentDays': a['absentDays']} for a in top_absent],
+    }
+
+
+async def _handle_store_visit(date_from: str, date_to: str, store_ids: list) -> dict:
+    visit_query = {'date': {'$gte': date_from, '$lte': date_to}, 'status': 'completed'}
+    if store_ids is not None:
+        visit_query['storeId'] = {'$in': store_ids}
+    visits = await db.store_visits.find(visit_query, {'_id': 0, 'storeName': 1, 'retailHeadEmail': 1,
+            'date': 1, 'averageRating': 1, 'timeSpentMinutes': 1}).sort('date', -1).limit(20).to_list(20)
+    total = await db.store_visits.count_documents(visit_query)
+    all_stores = await db.stores.find({'storeId': {'$in': store_ids}} if store_ids else {}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(MAX_PAGE_SIZE)
+    visited_ids = set()
+    for v in await db.store_visits.find(visit_query, {'_id': 0, 'storeId': 1}).to_list(1000):
+        visited_ids.add(v['storeId'])
+    not_visited = [s['name'] for s in all_stores if s['storeId'] not in visited_ids]
+    return {
+        'summary': f"{total} visits completed. {len(not_visited)} stores not visited.",
+        'data': visits,
+        'notVisited': not_visited[:20],
+    }
+
+
+async def _handle_sales_summary(date_from: str, date_to: str, store_ids: list, filters: dict) -> dict:
+    sales_query = {'billDate': {'$gte': date_from, '$lte': date_to}, 'billStatus': 'Active'}
+    if store_ids is not None:
+        sales_query['storeId'] = {'$in': store_ids}
+    if filters.get('brand'):
+        sales_query['brand'] = filters['brand']
+    if filters.get('category'):
+        sales_query['category'] = filters['category']
+    pipeline = [{'$match': sales_query}, {'$group': {'_id': None, 'totalQty': {'$sum': '$quantity'},
+                 'totalValue': {'$sum': '$salesValue'}, 'billCount': {'$sum': 1}}}]
+    agg = await db.sales_transactions.aggregate(pipeline).to_list(1)
+    totals = agg[0] if agg else {'totalQty': 0, 'totalValue': 0, 'billCount': 0}
+    cat_pipeline = [{'$match': sales_query}, {'$group': {'_id': '$category', 'qty': {'$sum': '$quantity'},
+                     'value': {'$sum': '$salesValue'}}}, {'$sort': {'value': -1}}]
+    cat_data = await db.sales_transactions.aggregate(cat_pipeline).to_list(20)
+    return {
+        'summary': f"{totals['billCount']} bills, {round(totals['totalQty'])} units, \u20b9{round(totals['totalValue']):,} sales value",
+        'data': {'totalBills': totals['billCount'], 'totalQty': round(totals['totalQty']),
+                 'totalValue': round(totals['totalValue'])},
+        'categoryBreakdown': [{'category': c['_id'] or 'Unknown', 'qty': round(c['qty']), 'value': round(c['value'])} for c in cat_data],
+    }
+
+
+async def _handle_promoter_incentive(date_from: str, store_ids: list) -> dict:
+    month = date_from[:7] if date_from else (datetime.now(timezone.utc) + IST_OFFSET).strftime('%Y-%m')
+    inc_query = {'month': month}
+    if store_ids is not None:
+        inc_query['storeId'] = {'$in': store_ids}
+    incentives = await db.promoter_monthly_incentives.find(inc_query, {'_id': 0, 'promoterName': 1, 'storeName': 1,
+            'totalIncentive': 1, 'finalAmount': 1, 'status': 1, 'roleType': 1}).sort('finalAmount', -1).limit(20).to_list(20)
+    total_payout = sum(i.get('finalAmount', 0) for i in incentives)
+    return {
+        'summary': f"{len(incentives)} incentive records for {month}, total \u20b9{round(total_payout):,}",
+        'data': incentives,
+    }
+
+
+INTENT_HANDLERS = {
+    'task_compliance': lambda bq, df, dt, si, f: _handle_task_compliance(bq),
+    'mobile_audit_failure': lambda bq, df, dt, si, f: _handle_mobile_audit(df, dt, si),
+    'promoter_absence': lambda bq, df, dt, si, f: _handle_promoter_absence(bq, f, si, df, dt),
+    'store_visit_status': lambda bq, df, dt, si, f: _handle_store_visit(df, dt, si),
+    'sales_summary': lambda bq, df, dt, si, f: _handle_sales_summary(df, dt, si, f),
+    'promoter_incentive': lambda bq, df, dt, si, f: _handle_promoter_incentive(df, si),
+}
+
+
+async def execute_intent(intent: str, filters: dict, store_ids: list):
+    """Execute the detected intent against MongoDB."""
+    date_from, date_to = _build_date_range(filters)
+    base_query = _build_base_query(date_from, date_to, store_ids, filters)
     results = {'intent': intent, 'dateRange': f"{date_from} to {date_to}"}
 
-    if intent == 'task_compliance':
-        total = await db.submissions.count_documents(base_query)
-        approved = await db.submissions.count_documents({**base_query, 'status': 'approved'})
-        rejected = await db.submissions.count_documents({**base_query, 'status': 'rejected'})
-        pending = await db.submissions.count_documents({**base_query, 'status': 'pending'})
-        results['summary'] = f"{total} submissions: {approved} approved, {rejected} rejected, {pending} pending"
-        results['data'] = {'total': total, 'approved': approved, 'rejected': rejected, 'pending': pending,
-                           'complianceRate': f"{round(approved/total*100)}%" if total else "0%"}
-        # Store-wise breakdown
-        pipeline = [{'$match': base_query}, {'$group': {'_id': '$storeName', 'total': {'$sum': 1},
-                     'approved': {'$sum': {'$cond': [{'$eq': ['$status', 'approved']}, 1, 0]}}}},
-                    {'$sort': {'approved': 1}}, {'$limit': 10}]
-        store_data = await db.submissions.aggregate(pipeline).to_list(10)
-        results['storeBreakdown'] = [{'store': s['_id'] or 'Unknown', 'total': s['total'], 'approved': s['approved']} for s in store_data]
-
-    elif intent == 'mobile_audit_failure':
-        audit_query = {'date': {'$gte': date_from, '$lte': date_to}}
-        if store_ids is not None:
-            audit_query['storeId'] = {'$in': store_ids}
-        failed = await db.failed_audit_resolutions.find(
-            {**audit_query, 'status': {'$in': ['pending', 'resolution_submitted']}},
-            {'_id': 0, 'storeName': 1, 'expectedSerial': 1, 'modelName': 1, 'status': 1, 'auditDate': 1}
-        ).limit(20).to_list(20)
-        total_failed = await db.failed_audit_resolutions.count_documents(
-            {**audit_query, 'status': {'$in': ['pending', 'resolution_submitted']}})
-        results['summary'] = f"{total_failed} unresolved failed audits in the period"
-        results['data'] = failed
-
-    elif intent == 'promoter_absence':
-        att_query = {'date': {'$gte': date_from, '$lte': date_to}, 'present': False, 'weekOff': {'$ne': True}}
-        if store_ids is not None:
-            att_query['storeId'] = {'$in': store_ids}
-        if filters.get('brand'):
-            att_query['brand'] = filters['brand']
-        absent_count = await db.promoter_attendance.count_documents(att_query)
-        # Top absent promoters
-        pipeline = [{'$match': att_query}, {'$group': {'_id': {'name': '$promoterName', 'store': '$storeName'},
-                     'absentDays': {'$sum': 1}}}, {'$sort': {'absentDays': -1}}, {'$limit': 15}]
-        top_absent = await db.promoter_attendance.aggregate(pipeline).to_list(15)
-        results['summary'] = f"{absent_count} absence records in the period"
-        results['data'] = [{'promoter': a['_id']['name'], 'store': a['_id']['store'], 'absentDays': a['absentDays']} for a in top_absent]
-
-    elif intent == 'store_visit_status':
-        visit_query = {'date': {'$gte': date_from, '$lte': date_to}, 'status': 'completed'}
-        if store_ids is not None:
-            visit_query['storeId'] = {'$in': store_ids}
-        visits = await db.store_visits.find(visit_query, {'_id': 0, 'storeName': 1, 'retailHeadEmail': 1,
-                'date': 1, 'averageRating': 1, 'timeSpentMinutes': 1}).sort('date', -1).limit(20).to_list(20)
-        total = await db.store_visits.count_documents(visit_query)
-        # Not visited stores
-        all_stores = await db.stores.find({'storeId': {'$in': store_ids}} if store_ids else {}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(MAX_PAGE_SIZE)
-        visited_ids = set()
-        for v in await db.store_visits.find(visit_query, {'_id': 0, 'storeId': 1}).to_list(1000):
-            visited_ids.add(v['storeId'])
-        not_visited = [s['name'] for s in all_stores if s['storeId'] not in visited_ids]
-        results['summary'] = f"{total} visits completed. {len(not_visited)} stores not visited."
-        results['data'] = visits
-        results['notVisited'] = not_visited[:20]
-
-    elif intent == 'sales_summary':
-        sales_query = {'billDate': {'$gte': date_from, '$lte': date_to}, 'billStatus': 'Active'}
-        if store_ids is not None:
-            sales_query['storeId'] = {'$in': store_ids}
-        if filters.get('brand'):
-            sales_query['brand'] = filters['brand']
-        if filters.get('category'):
-            sales_query['category'] = filters['category']
-        pipeline = [{'$match': sales_query}, {'$group': {'_id': None, 'totalQty': {'$sum': '$quantity'},
-                     'totalValue': {'$sum': '$salesValue'}, 'billCount': {'$sum': 1}}}]
-        agg = await db.sales_transactions.aggregate(pipeline).to_list(1)
-        totals = agg[0] if agg else {'totalQty': 0, 'totalValue': 0, 'billCount': 0}
-        # Category breakdown
-        cat_pipeline = [{'$match': sales_query}, {'$group': {'_id': '$category', 'qty': {'$sum': '$quantity'},
-                         'value': {'$sum': '$salesValue'}}}, {'$sort': {'value': -1}}]
-        cat_data = await db.sales_transactions.aggregate(cat_pipeline).to_list(20)
-        results['summary'] = f"{totals['billCount']} bills, {round(totals['totalQty'])} units, ₹{round(totals['totalValue']):,} sales value"
-        results['data'] = {'totalBills': totals['billCount'], 'totalQty': round(totals['totalQty']),
-                           'totalValue': round(totals['totalValue'])}
-        results['categoryBreakdown'] = [{'category': c['_id'] or 'Unknown', 'qty': round(c['qty']), 'value': round(c['value'])} for c in cat_data]
-
-    elif intent == 'promoter_incentive':
-        month = date_from[:7] if date_from else (datetime.now(timezone.utc) + IST_OFFSET).strftime('%Y-%m')
-        inc_query = {'month': month}
-        if store_ids is not None:
-            inc_query['storeId'] = {'$in': store_ids}
-        incentives = await db.promoter_monthly_incentives.find(inc_query, {'_id': 0, 'promoterName': 1, 'storeName': 1,
-                'totalIncentive': 1, 'finalAmount': 1, 'status': 1, 'roleType': 1}).sort('finalAmount', -1).limit(20).to_list(20)
-        total_payout = sum(i.get('finalAmount', 0) for i in incentives)
-        results['summary'] = f"{len(incentives)} incentive records for {month}, total ₹{round(total_payout):,}"
-        results['data'] = incentives
-
+    handler = INTENT_HANDLERS.get(intent)
+    if handler:
+        results.update(await handler(base_query, date_from, date_to, store_ids, filters))
     else:
         results['summary'] = "I can help with: task compliance, mobile audit failures, promoter absence, store visits, sales summary, and promoter incentives."
         results['data'] = None

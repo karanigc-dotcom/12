@@ -488,6 +488,36 @@ STORE_UPDATE_ROLE_COLS = [
 ]
 
 
+async def _resolve_update_roles(row: tuple, existing: dict, store_id: str, row_idx: int, results: dict) -> dict:
+    """Resolve role assignments from row columns and apply side-effects."""
+    update = {}
+    for col_idx, id_field, name_field, role in STORE_UPDATE_ROLE_COLS:
+        email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
+        if not email:
+            continue
+        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
+        if not u:
+            results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'{role} with email {email} not found'})
+            continue
+        old_id = existing.get(id_field)
+        update[id_field] = u['id']
+        update[name_field] = u['email']
+        if role.startswith('head'):
+            if old_id and old_id != u['id']:
+                await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': store_id}})
+            await db.users.update_one({'id': u['id']}, {'$addToSet': {'assignedStores': store_id}})
+        if role.startswith('manager'):
+            await db.users.update_one({'id': u['id']}, {'$set': {'storeId': store_id}})
+    return update
+
+
+def _parse_coordinates(row: tuple) -> tuple:
+    """Extract lat/lon from row columns 8 and 9."""
+    lat = float(row[8]) if len(row) > 8 and row[8] else None
+    lon = float(row[9]) if len(row) > 9 and row[9] else None
+    return lat, lon
+
+
 async def _process_store_update_row(row: tuple, row_idx: int, results: dict) -> None:
     """Process a single row for bulk store update."""
     store_id = str(row[0]).strip() if row[0] else None
@@ -505,26 +535,10 @@ async def _process_store_update_row(row: tuple, row_idx: int, results: dict) -> 
     if name:
         update['name'] = name
 
-    for col_idx, id_field, name_field, role in STORE_UPDATE_ROLE_COLS:
-        email = str(row[col_idx]).strip() if len(row) > col_idx and row[col_idx] else None
-        if not email:
-            continue
-        u = await db.users.find_one({'email': email, 'role': role}, {'_id': 0})
-        if u:
-            old_id = existing.get(id_field)
-            update[id_field] = u['id']
-            update[name_field] = u['email']
-            if role.startswith('head'):
-                if old_id and old_id != u['id']:
-                    await db.users.update_one({'id': old_id}, {'$pull': {'assignedStores': store_id}})
-                await db.users.update_one({'id': u['id']}, {'$addToSet': {'assignedStores': store_id}})
-            if role.startswith('manager'):
-                await db.users.update_one({'id': u['id']}, {'$set': {'storeId': store_id}})
-        else:
-            results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'{role} with email {email} not found'})
+    role_update = await _resolve_update_roles(row, existing, store_id, row_idx, results)
+    update.update(role_update)
 
-    lat = float(row[8]) if len(row) > 8 and row[8] else None
-    lon = float(row[9]) if len(row) > 9 and row[9] else None
+    lat, lon = _parse_coordinates(row)
     if lat is not None:
         update['latitude'] = lat
     if lon is not None:

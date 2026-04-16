@@ -99,7 +99,7 @@ class TestPromoterLeadVisibilityFix:
 
     def test_promoter_login_works(self, promoter_token):
         """Verify promoter can log in successfully."""
-        assert promoter_token is not None, "Promoter login failed"
+        assert promoter_token != None, "Promoter login failed"
         print(f"Promoter token obtained: {promoter_token[:20]}...")
 
     def test_promoter_user_info(self, promoter_token):
@@ -181,7 +181,7 @@ class TestPromoterLeadAccessControl:
         
         other_lead = None
         for lead in crm_leads:
-            if lead['id'] not in promoter_lead_ids and lead.get('assignedPromoterId') is None:
+            if lead['id'] not in promoter_lead_ids and lead.get('assignedPromoterId') == None:
                 other_lead = lead
                 break
         
@@ -315,7 +315,7 @@ class TestFullLeadForwardingFlow:
                 break
         
         # This is the CRITICAL assertion - the bug fix should make this pass
-        assert found_lead is not None, f"BUG NOT FIXED: Promoter cannot see lead {lead_id} that was forwarded to them!"
+        assert found_lead != None, f"BUG NOT FIXED: Promoter cannot see lead {lead_id} that was forwarded to them!"
         print(f"SUCCESS: Promoter can see forwarded lead: {found_lead['id']}")
         
         # Step 6: Verify promoter can view lead details

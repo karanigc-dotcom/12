@@ -131,11 +131,11 @@ class TestDirectRMApprovalFeature:
 
         resolution = asyncio.get_event_loop().run_until_complete(check_db())
 
-        assert resolution is not None, "Resolution not found in database"
+        assert resolution != None, "Resolution not found in database"
         assert resolution.get('status') == 'approved', f"Expected status='approved', got: {resolution.get('status')}"
         assert resolution.get('directApprovalByRM'), f"Expected directApprovalByRM=True, got: {resolution.get('directApprovalByRM')}"
 
-        print("✓ directApprovalByRM flag is True in database")
+        print("✓ directApprovalByRM flag == True in database")
 
     def test_approved_audit_has_correct_approvalType(self):
         """Verify that after direct approval, approvalType is 'direct_rm_verification'"""
@@ -153,7 +153,7 @@ class TestDirectRMApprovalFeature:
 
         resolution = asyncio.get_event_loop().run_until_complete(check_db())
 
-        assert resolution is not None, "Resolution not found in database"
+        assert resolution != None, "Resolution not found in database"
         assert resolution.get('approvalType') == 'direct_rm_verification', \
             f"Expected approvalType='direct_rm_verification', got: {resolution.get('approvalType')}"
 
@@ -180,7 +180,7 @@ class TestDirectRMApprovalFeature:
 
         audit_task = asyncio.get_event_loop().run_until_complete(check_db())
 
-        if audit_task is None:
+        if audit_task == None:
             pytest.skip("Audit task not found - may not exist for this test data")
 
         # Find the submitted image for our mobile
@@ -190,7 +190,7 @@ class TestDirectRMApprovalFeature:
                 submitted_image = img
                 break
 
-        assert submitted_image is not None, "Submitted image not found for mobile"
+        assert submitted_image != None, "Submitted image not found for mobile"
 
         verification = submitted_image.get('verification', {})
         assert verification.get('status') == 'verified', \

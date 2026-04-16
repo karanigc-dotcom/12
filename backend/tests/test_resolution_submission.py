@@ -340,7 +340,7 @@ class TestResolutionSubmissionFullFlow:
         audit = submitted_audits[0]
 
         # Verify resolution fields are present
-        assert 'resolutionImageUrl' in audit or audit.get('resolutionImageUrl') is not None, \
+        assert 'resolutionImageUrl' in audit or audit.get('resolutionImageUrl') != None, \
             "Missing resolutionImageUrl after submission"
         assert 'resolutionSubmittedAt' in audit, "Missing resolutionSubmittedAt timestamp"
 

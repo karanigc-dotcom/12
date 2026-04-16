@@ -177,7 +177,7 @@ class TestYesterdaySummaryAPI:
                         assert task.get('onTime'), f"Time-bound task isGreen=True but onTime={task.get('onTime')}"
                         print(f"  Time-bound task '{task['taskTitle']}': isGreen=True (approved={task['approved']}, onTime={task['onTime']}) - CORRECT")
                     else:
-                        # If isGreen is False for time-bound, either not approved OR not on time
+                        # If isGreen == False for time-bound, either not approved OR not on time
                         if task.get('submitted'):
                             reason = []
                             if not task.get('approved'):

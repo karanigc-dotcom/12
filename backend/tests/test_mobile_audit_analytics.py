@@ -35,7 +35,7 @@ class TestMobileAuditAnalytics:
     def test_admin_detailed_analytics_endpoint_returns_200(self):
         """Test that admin detailed analytics endpoint returns 200"""
         token = self.get_auth_token(self.admin_email, self.admin_password)
-        assert token is not None, "Failed to get admin auth token"
+        assert token != None, "Failed to get admin auth token"
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/admin/detailed-analytics")
@@ -46,7 +46,7 @@ class TestMobileAuditAnalytics:
     def test_admin_detailed_analytics_contains_mobile_audit_field(self):
         """Test that admin analytics response contains mobileAuditAnalytics field"""
         token = self.get_auth_token(self.admin_email, self.admin_password)
-        assert token is not None, "Failed to get admin auth token"
+        assert token != None, "Failed to get admin auth token"
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/admin/detailed-analytics")
@@ -60,7 +60,7 @@ class TestMobileAuditAnalytics:
     def test_admin_mobile_audit_has_weekly_stats(self):
         """Test that admin mobile audit analytics has weekly stats"""
         token = self.get_auth_token(self.admin_email, self.admin_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/admin/detailed-analytics")
@@ -85,7 +85,7 @@ class TestMobileAuditAnalytics:
     def test_admin_mobile_audit_has_monthly_stats(self):
         """Test that admin mobile audit analytics has monthly stats"""
         token = self.get_auth_token(self.admin_email, self.admin_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/admin/detailed-analytics")
@@ -107,7 +107,7 @@ class TestMobileAuditAnalytics:
     def test_head_detailed_analytics_endpoint_returns_200(self):
         """Test that head detailed analytics endpoint returns 200"""
         token = self.get_auth_token(self.head_email, self.head_password)
-        assert token is not None, "Failed to get head auth token"
+        assert token != None, "Failed to get head auth token"
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/head/detailed-analytics")
@@ -118,7 +118,7 @@ class TestMobileAuditAnalytics:
     def test_head_detailed_analytics_contains_mobile_audit_field(self):
         """Test that head analytics response contains mobileAuditAnalytics field"""
         token = self.get_auth_token(self.head_email, self.head_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/head/detailed-analytics")
@@ -132,7 +132,7 @@ class TestMobileAuditAnalytics:
     def test_head_mobile_audit_has_weekly_stats(self):
         """Test that head mobile audit analytics has weekly stats"""
         token = self.get_auth_token(self.head_email, self.head_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/head/detailed-analytics")
@@ -153,7 +153,7 @@ class TestMobileAuditAnalytics:
     def test_head_mobile_audit_has_monthly_stats(self):
         """Test that head mobile audit analytics has monthly stats"""
         token = self.get_auth_token(self.head_email, self.head_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/head/detailed-analytics")
@@ -175,7 +175,7 @@ class TestMobileAuditAnalytics:
         """Test that correctPercentage is in valid range (0-100)"""
         # Test Admin
         token = self.get_auth_token(self.admin_email, self.admin_password)
-        assert token is not None
+        assert token != None
 
         self.session.headers.update({"Authorization": f"Bearer {token}"})
         response = self.session.get(f"{BASE_URL}/api/admin/detailed-analytics")

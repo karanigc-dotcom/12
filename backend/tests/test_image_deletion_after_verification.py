@@ -71,7 +71,7 @@ class TestImageDeletionAfterVerification:
             return None
 
         audit_task = data.get('auditTask')
-        assert audit_task is not None, "auditTask missing in response"
+        assert audit_task != None, "auditTask missing in response"
 
         # Verify structure
         assert 'assignedMobiles' in audit_task, "assignedMobiles field missing"
@@ -158,7 +158,7 @@ class TestImageDeletionAfterVerification:
                 # Check imageUrl status
                 if submission.get('verificationStatus') == 'verified':
                     print(f"Verified submission - imageUrl should be null: {submission.get('imageUrl')}")
-                    assert submission.get('imageUrl') is None, "imageUrl should be null for verified submissions"
+                    assert submission.get('imageUrl') == None, "imageUrl should be null for verified submissions"
                 else:
                     print(f"Non-verified submission - imageUrl: {'present' if submission.get('imageUrl') else 'null'}")
             return
@@ -346,7 +346,7 @@ class TestDatabaseImageStorage:
 
             for img in submitted_images:
                 status = img.get('verificationStatus', img.get('verification', {}).get('status', 'unknown'))
-                has_image = img.get('imageUrl') is not None
+                has_image = img.get('imageUrl') != None
                 deleted_flag = img.get('imageDeletedAfterVerification', False)
 
                 print(f"  - Mobile {img.get('mobileId')}: status={status}, hasImage={has_image}, deletedFlag={deleted_flag}")

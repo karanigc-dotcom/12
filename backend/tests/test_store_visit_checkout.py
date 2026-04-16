@@ -103,7 +103,7 @@ class TestStoreVisitStart(TestAuth):
         assert 'checkinLatitude' in data
         assert 'checkinLongitude' in data
         assert 'startedAt' in data
-        assert data['id'] is not None
+        assert data['id'] != None
 
         # Store visit ID for cleanup
         TestStoreVisitStart.visit_id = data['id']
@@ -123,7 +123,7 @@ class TestStoreVisitStart(TestAuth):
 
         if data.get('activeVisit'):
             visit = data['activeVisit']
-            assert visit.get('checkinLatitude') is not None or visit.get('latitude') is not None
+            assert visit.get('checkinLatitude') != None or visit.get('latitude') != None
             print("Visit has checkin coordinates recorded")
 
 
@@ -173,7 +173,7 @@ class TestStoreVisitSubmit(TestAuth):
         if updated.get('activeVisit'):
             assert updated['activeVisit']['status'] == 'checklist_done', \
                 f"Expected 'checklist_done', got {updated['activeVisit']['status']}"
-            assert updated['activeVisit'].get('checklistCompletedAt') is not None
+            assert updated['activeVisit'].get('checklistCompletedAt') != None
             print("Visit status updated to checklist_done")
 
         TestStoreVisitSubmit.visit_id = visit_id
@@ -222,7 +222,7 @@ class TestStoreVisitCheckout(TestAuth):
         # Verify no more active visit
         active_resp = requests.get(f"{BASE_URL}/api/head/active-visit", headers=headers)
         updated = active_resp.json()
-        assert updated.get('activeVisit') is None, "Visit should no longer be active after checkout"
+        assert updated.get('activeVisit') == None, "Visit should no longer be active after checkout"
 
     def test_checkout_rejects_outside_geofence(self, head_token):
         """Checkout should reject if outside geofence radius (700m)"""
@@ -472,7 +472,7 @@ class TestVisitDetail(TestAuth):
 
         if detail['status'] == 'completed':
             assert 'timeSpentMinutes' in detail
-            assert detail['timeSpentMinutes'] is not None
+            assert detail['timeSpentMinutes'] != None
             print(f"Visit detail shows timeSpentMinutes: {detail['timeSpentMinutes']}")
 
         # Should have checkout fields
@@ -562,7 +562,7 @@ class TestCompleteVisitFlow(TestAuth):
         our_visit = next((v for v in reports.get('visits', []) if v['id'] == visit_id), None)
         if our_visit:
             assert our_visit['status'] == 'completed'
-            assert our_visit.get('timeSpentMinutes') is not None
+            assert our_visit.get('timeSpentMinutes') != None
             print(f"Step 4: Verified in reports - status={our_visit['status']}, time={our_visit.get('timeSpentMinutes')} min")
 
         print("Complete visit flow test PASSED")

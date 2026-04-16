@@ -30,7 +30,7 @@ class TestHeadAuth:
     
     def test_head_login(self, auth_token):
         """Test head user can login"""
-        assert auth_token is not None
+        assert auth_token != None
         assert len(auth_token) > 0
         print(f"✓ Head user login successful")
 

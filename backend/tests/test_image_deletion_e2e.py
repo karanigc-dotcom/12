@@ -96,7 +96,7 @@ class TestImageDeletionE2E:
         assert data.get('hasAuditTask') == True, "No audit task created for manager's store"
 
         audit_task = data.get('auditTask')
-        assert audit_task is not None, "auditTask missing"
+        assert audit_task != None, "auditTask missing"
         assert len(audit_task.get('assignedMobiles', [])) > 0, "No mobiles assigned"
 
         print(f"✓ Audit task found with {len(audit_task['assignedMobiles'])} assigned mobiles")
@@ -128,7 +128,7 @@ class TestImageDeletionE2E:
             if submitted_images:
                 for img in submitted_images:
                     print(f"Existing submission: mobileId={img.get('mobileId')}, verificationStatus={img.get('verificationStatus')}")
-                    print(f"  imageUrl present: {img.get('imageUrl') is not None}")
+                    print(f"  imageUrl present: {img.get('imageUrl') != None}")
                     print(f"  imageDeletedAfterVerification: {img.get('imageDeletedAfterVerification')}")
             pytest.skip("All mobiles already submitted")
             return
@@ -220,7 +220,7 @@ class TestImageDeletionE2E:
 
             for idx, img in enumerate(submitted_images):
                 status = img.get('verificationStatus', 'unknown')
-                has_image = img.get('imageUrl') is not None
+                has_image = img.get('imageUrl') != None
                 deleted_flag = img.get('imageDeletedAfterVerification', False)
 
                 print(f"\n  Submission {idx + 1}:")
@@ -237,9 +237,9 @@ class TestImageDeletionE2E:
                         print("    ✓ Verified submission correctly has null imageUrl")
 
                     if deleted_flag:
-                        print("    ✓ imageDeletedAfterVerification flag is True")
+                        print("    ✓ imageDeletedAfterVerification flag == True")
                     else:
-                        print("    ⚠ Note: imageDeletedAfterVerification flag is False")
+                        print("    ⚠ Note: imageDeletedAfterVerification flag == False")
                 else:
                     if has_image:
                         print("    ✓ Non-verified submission correctly has imageUrl preserved")

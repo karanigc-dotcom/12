@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
@@ -85,7 +85,10 @@ const HeadDashboard = () => {
     toast.success('Logged out successfully');
   };
 
-  const pendingSubmissions = submissions.filter((s) => s.status === 'pending');
+  const pendingSubmissions = useMemo(
+    () => submissions.filter((s) => s.status === 'pending'),
+    [submissions]
+  );
 
   return (
     <div className="min-h-screen bg-surface">

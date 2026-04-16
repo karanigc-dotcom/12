@@ -61,19 +61,19 @@ class TestHealthAndAuth:
 
     def test_admin_login(self, admin_token):
         """Test admin login returns valid token."""
-        assert admin_token is not None
+        assert admin_token != None
         assert len(admin_token) > 0
         print("✓ Admin login successful")
 
     def test_head_login(self, head_token):
         """Test head login returns valid token."""
-        assert head_token is not None
+        assert head_token != None
         assert len(head_token) > 0
         print("✓ Head login successful")
 
     def test_manager_login(self, manager_token):
         """Test manager login returns valid token."""
-        assert manager_token is not None
+        assert manager_token != None
         assert len(manager_token) > 0
         print("✓ Manager login successful")
 

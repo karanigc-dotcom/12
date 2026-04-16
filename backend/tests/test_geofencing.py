@@ -62,7 +62,7 @@ class TestGeoFencing:
 
         # Find store STR001 (the one with geo-fencing)
         str001 = next((s for s in stores if s['storeId'] == 'STR001'), None)
-        assert str001 is not None, "Store STR001 not found"
+        assert str001 != None, "Store STR001 not found"
         assert 'latitude' in str001
         assert 'longitude' in str001
         assert str001['latitude'] == pytest.approx(STORE_LAT, abs=0.001)
@@ -115,7 +115,7 @@ class TestGeoFencing:
         )
         users = response.json()
         retail_head = next((u for u in users if u['role'] == 'head'), None)
-        assert retail_head is not None, "No retail head found"
+        assert retail_head != None, "No retail head found"
 
         # Create store with coordinates
         create_payload = {
@@ -288,7 +288,7 @@ class TestGeoFencing:
         # Note: In our tests, both stores now have coordinates set
         print(f"Total stores: {len(stores)}")
         for store in stores:
-            has_geofence = store.get('latitude') is not None and store.get('longitude') is not None
+            has_geofence = store.get('latitude') != None and store.get('longitude') != None
             status = "Geo-fencing enabled" if has_geofence else "No location set"
             print(f"  {store['storeId']}: {status}")
 

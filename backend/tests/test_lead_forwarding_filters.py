@@ -113,7 +113,7 @@ class TestFilterOptions:
         data = response.json()
 
         # Head should NOT have retailHeads (only CRM/power_user)
-        assert 'retailHeads' not in data or data.get('retailHeads') is None, "Head should not have retailHeads"
+        assert 'retailHeads' not in data or data.get('retailHeads') == None, "Head should not have retailHeads"
 
         # Should have stores (their assigned stores)
         assert 'stores' in data, "Head should have stores"

@@ -112,7 +112,7 @@ class TestStoreCreationAllHeadsManagers:
         data = resp.json()
 
         # Verify all fields are accepted
-        assert 'retailHeadMobileId' in data or data.get('retailHeadMobileName') is not None or 'id' in data
+        assert 'retailHeadMobileId' in data or data.get('retailHeadMobileName') != None or 'id' in data
         print("✓ Store creation accepts all head/manager optional fields")
 
     def test_store_model_has_all_fields(self):

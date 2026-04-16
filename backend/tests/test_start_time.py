@@ -67,7 +67,7 @@ class TestTaskStartTimeBackend:
             print(f"  hasStartTime: {evening_task.get('hasStartTime')}")
             print(f"  startTime: {evening_task.get('startTime')}")
             assert evening_task.get("hasStartTime") == True or evening_task.get("hasStartTime")
-            assert evening_task.get("startTime") is not None
+            assert evening_task.get("startTime") != None
 
     def test_create_task_with_start_time(self, admin_headers):
         """Test POST /api/admin/tasks creates a task with hasStartTime=true and startTime."""
