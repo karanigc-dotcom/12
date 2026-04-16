@@ -369,7 +369,11 @@ const AttendanceAnalytics = ({ apiPrefix = '/api/admin' }) => {
       if (storeId !== 'all') params.append('store_id', storeId);
       const r = await axios.get(`${base}/attendance-analytics?${params}`);
       setAnalytics(r.data);
-    } catch (err) { devLog('fetchAnalytics error:', err.message); }
+    } catch (err) {
+      devLog('fetchAnalytics error:', err.message);
+      // Set empty analytics instead of null so UI doesn't crash
+      setAnalytics({ totalPromoters: 0, avgAttendancePct: 0, totalDays: 0, totalPresent: 0, totalRecords: 0, brands: [], stores: [], trend: [], brandStats: [], storeStats: [] });
+    }
     finally { setLoading(false); }
   }, [base, dateFrom, dateTo, brand, storeId]);
 

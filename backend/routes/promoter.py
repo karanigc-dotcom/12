@@ -15,13 +15,14 @@ from core.security import User, hash_password, get_current_user
 from core.database import db
 from core.config import MAX_PAGE_SIZE, GEOFENCE_RADIUS_METERS
 from services.geo import calculate_distance_meters
+from routes.utils import build_date_filter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Promoter Management"])
 
 IST_OFFSET = timedelta(hours=5, minutes=30)
 CATEGORIES = ['Retail', 'Mobile', 'Finance']
-ACTIVE_STATUS = {'$regex': '^active$', '$options': 'i'}
+ACTIVE_STATUS = {'$in': ['active', 'Active', 'ACTIVE']}
 
 
 # ==================== MODELS ====================
@@ -1427,7 +1428,7 @@ async def _attendance_analytics(
 ) -> dict:
     """Core analytics engine — aggregates attendance data across a date range."""
     p_query: dict = {'status': ACTIVE_STATUS}
-    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+    att_query: dict = build_date_filter(date_from, date_to)
 
     if store_ids:
         p_query['storeId'] = {'$in': store_ids}
@@ -1518,7 +1519,7 @@ async def _attendance_daily_log(
     store_ids: list = None, brand: str = None, store_id: str = None, promoter_id: str = None, status: str = None
 ) -> dict:
     """Paginated daily attendance log with filters."""
-    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+    att_query: dict = build_date_filter(date_from, date_to)
     if store_ids:
         att_query['storeId'] = {'$in': store_ids}
     if store_id and store_id != 'all':
@@ -1566,7 +1567,7 @@ async def _promoter_drilldown(promoter_id: str, date_from: str, date_to: str) ->
         raise HTTPException(status_code=404, detail='Promoter not found')
 
     records = await db.promoter_attendance.find(
-        {'promoterId': promoter_id, 'date': {'$gte': date_from, '$lte': date_to}},
+        {**build_date_filter(date_from, date_to), 'promoterId': promoter_id},
         {'_id': 0}
     ).sort('date', 1).to_list(366)
 
@@ -1616,7 +1617,7 @@ async def _store_attendance_view(
     ).sort('name', 1).to_list(500)
 
     records = await db.promoter_attendance.find(
-        {'storeId': target_store_id, 'date': {'$gte': date_from, '$lte': date_to}},
+        {**build_date_filter(date_from, date_to), 'storeId': target_store_id},
         {'_id': 0}
     ).to_list(20000)
 
@@ -1669,7 +1670,7 @@ async def _export_attendance_excel(
     store_ids: list = None, brand: str = None, store_id: str = None
 ) -> StreamingResponse:
     """Export attendance data to Excel."""
-    att_query: dict = {'date': {'$gte': date_from, '$lte': date_to}}
+    att_query: dict = build_date_filter(date_from, date_to)
     if store_ids:
         att_query['storeId'] = {'$in': store_ids}
     if store_id and store_id != 'all':
