@@ -76,7 +76,7 @@ const SummaryCards = ({ data, todayData, onCardClick, activeTab }) => {
     { key: 'present', label: 'Present', value: todayData ? `${todayData.presentToday} (${todayData.presentPercent}%)` : `${data?.totalPresent || 0}`, icon: UserCheck, color: 'border-green-200 bg-green-50/50' },
     { key: 'absent', label: 'Absent', value: todayData ? `${todayData.absentToday} (${todayData.absentPercent}%)` : '-', icon: UserX, color: 'border-red-200 bg-red-50/50' },
     { key: 'weekoff', label: 'Week Off', value: todayData?.weekOffToday || 0, icon: Calendar, color: '' },
-    { key: 'avgPct', label: 'Avg Attendance', value: `${data?.avgAttendancePct || 0}%`, icon: TrendingUp, color: 'border-blue-200 bg-blue-50/50' },
+    { key: 'avgPct', label: 'Avg Attendance', value: `${todayData?.presentPercent ?? data?.avgAttendancePct ?? 0}%`, icon: TrendingUp, color: 'border-blue-200 bg-blue-50/50' },
     { key: 'pending', label: 'Verify Pending', value: todayData?.pendingVerification || 0, icon: AlertTriangle, color: todayData?.pendingVerification ? 'border-yellow-200 bg-yellow-50/50' : '' },
     { key: 'gaps', label: 'Store Gaps', value: todayData?.storeGaps?.length || 0, icon: Store, color: '' },
   ];

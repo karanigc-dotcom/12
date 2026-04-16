@@ -1385,7 +1385,7 @@ async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
     weekoff_ids = {a['promoterId'] for a in today_att if a.get('weekOff')}
 
     if list_type == 'present':
-        promoters = await db.promoters.find({**p_query, 'id': {'$in': list(present_map.keys())}}, fields).to_list(5000)
+        promoters = await db.promoters.find({**p_query, 'id': {'$in': list(present_map.keys())}}, {**fields, 'id': 1}).to_list(5000)
         for p in promoters:
             att = present_map.get(p.get('id'))
             time_in = att.get('timeIn', '') if att else ''
@@ -1397,6 +1397,7 @@ async def _get_promoter_detail_list(list_type, store_ids=None, brand=None):
                 except (ValueError, TypeError):
                     pass
             p['timeIn'] = time_in
+            p.pop('id', None)
         return promoters
 
     if list_type == 'absent':
