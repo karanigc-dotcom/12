@@ -119,6 +119,7 @@ async def _create_collection_indexes() -> None:
         (db.submissions, [("storeManagerId", ASCENDING), ("date", DESCENDING)], False),
         (db.submissions, [("storeId", ASCENDING), ("date", DESCENDING)], False),
         (db.submissions, [("taskTemplateId", ASCENDING), ("date", DESCENDING)], False),
+        (db.submissions, "date", False),
         (db.submissions, "submittedAt", False),
         (db.submissions, "status", False),
         (db.mobile_audit_tasks, [("storeId", ASCENDING), ("date", DESCENDING)], False),

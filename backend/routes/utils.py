@@ -3,28 +3,25 @@ from datetime import datetime
 
 
 def build_date_filter(start_str: str, end_str: str) -> dict:
-    """Build a MongoDB date filter that handles ALL date storage formats.
+    """Build a MongoDB date filter that handles both string and BSON Date formats.
     
-    Uses $expr with $cond to normalize the date field to a comparable string,
-    then does a simple string range comparison. This handles:
-    - String: '2026-04-12'
-    - BSON Date: ISODate('2026-04-12T00:00:00Z')
-    - ISO string: '2026-04-12T10:30:00.000Z'
+    Uses $or with:
+    1. Simple string comparison (index-friendly, fast for string dates)
+    2. BSON Date range comparison (for datetime objects)
     """
-    # Normalize expression: converts any date type to 'YYYY-MM-DD' string
-    norm_expr = {
-        '$cond': [
-            {'$eq': [{'$type': '$date'}, 'date']},
-            {'$dateToString': {'format': '%Y-%m-%d', 'date': '$date'}},
-            {'$substrCP': [{'$ifNull': [{'$toString': '$date'}, '']}, 0, 10]}
-        ]
-    }
-    return {'$expr': {
-        '$and': [
-            {'$gte': [norm_expr, start_str]},
-            {'$lte': [norm_expr, end_str]}
-        ]
-    }}
+    from datetime import datetime
+    start_dt = datetime.strptime(start_str, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_str, '%Y-%m-%d').replace(hour=23, minute=59, second=59)
+
+    if start_str == end_str:
+        return {'$or': [
+            {'date': start_str},
+            {'date': {'$gte': start_dt, '$lte': end_dt}},
+        ]}
+    return {'$or': [
+        {'date': {'$gte': start_str, '$lte': end_str}},
+        {'date': {'$gte': start_dt, '$lte': end_dt}},
+    ]}
 
 
 def normalize_date_expr() -> dict:

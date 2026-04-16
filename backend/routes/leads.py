@@ -494,7 +494,11 @@ async def upload_voice_note(lead_id: str, request: Request, current_user: User =
     # Step 2: Extract insights with GPT-4o
     ai_insights = {}
     try:
-        chat = LlmChat(api_key=EMERGENT_LLM_KEY, model='gpt-4o')
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"voice-insight-{lead_id}",
+            system_message="You are a retail CRM analyst for VALUE PLUS. Analyze call notes and return ONLY valid JSON."
+        )
         insight_prompt = f"""Analyze this call summary note for a retail CRM lead.
 
 Lead context:
