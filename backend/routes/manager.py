@@ -31,10 +31,18 @@ def require_manager(current_user: User):
         raise HTTPException(status_code=403, detail='Manager access required')
 
 
+async def _fresh_store_id(user: User) -> str:
+    """Get the manager's current storeId from DB (JWT claim may be stale)."""
+    fresh = await db.users.find_one({'id': user.id}, {'_id': 0, 'storeId': 1})
+    return (fresh or {}).get('storeId') or user.storeId or ''
+
+
 @router.get('/tasks', )
 async def get_manager_tasks(current_user: User = Depends(get_current_user)):
     """Get tasks assigned to this manager type."""
     require_manager(current_user)
+
+    store_id = await _fresh_store_id(current_user)
 
     if current_user.role == 'manager':
         # Regular manager: gets own tasks + legacy tasks + fallback for missing specialized managers
@@ -42,8 +50,8 @@ async def get_manager_tasks(current_user: User = Depends(get_current_user)):
             {'assignedManagerType': 'manager'},
             {'assignedManagerType': {'$exists': False}},  # legacy tasks
         ]}
-        if current_user.storeId:
-            store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if store_id:
+            store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
             if store:
                 extra_types = []
                 if not store.get('storeManagerMobileId'):
@@ -93,6 +101,11 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
         logger.info(f"Location: lat={submission_data.latitude}, lon={submission_data.longitude}")
         logger.info(f"Images count: {len(submission_data.images)}")
 
+        # Always fetch fresh user data from DB for the storeId — JWT claims may be stale
+        manager_store_id = await _fresh_store_id(current_user)
+        if not manager_store_id:
+            raise HTTPException(status_code=400, detail='No store assigned to your account. Contact admin.')
+
         task = await db.task_templates.find_one({'id': submission_data.taskTemplateId}, {'_id': 0})
         if not task:
             logger.warning(f"Task not found: {submission_data.taskTemplateId}")
@@ -112,10 +125,10 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
             except ValueError:
                 pass  # If time format is invalid, skip check
 
-        store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        store = await db.stores.find_one({'storeId': manager_store_id}, {'_id': 0})
         if not store:
-            logger.warning(f"Store not found: {current_user.storeId}")
-            raise HTTPException(status_code=404, detail='Store not found')
+            logger.warning(f"Store not found: {manager_store_id}")
+            raise HTTPException(status_code=404, detail='Store not found. Your store assignment may have changed — please log out and log back in.')
         logger.info(f"Found store: {store.get('name')}, coords: lat={store.get('latitude')}, lon={store.get('longitude')}")
 
         # Geo-fencing check
@@ -152,8 +165,8 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
         submission = DailySubmission(
             storeManagerId=current_user.id,
             storeManagerName=current_user.email,
-            storeId=current_user.storeId,
-            storeName=current_user.storeName or store.get('name', 'Unknown Store'),
+            storeId=manager_store_id,
+            storeName=store.get('name', 'Unknown Store'),
             taskTemplateId=task['id'],
             taskTitle=task['title'],
             taskDescription=task['description'],
@@ -206,14 +219,15 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
     require_manager(current_user)
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    store_id = await _fresh_store_id(current_user)
 
     if current_user.role == 'manager':
         task_query = {'$or': [
             {'assignedManagerType': 'manager'},
             {'assignedManagerType': {'$exists': False}},
         ]}
-        if current_user.storeId:
-            store = await db.stores.find_one({'storeId': current_user.storeId}, {'_id': 0})
+        if store_id:
+            store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
             if store:
                 extra = []
                 if not store.get('storeManagerMobileId'):
