@@ -186,7 +186,7 @@ const HeadDashboard = () => {
       <SubmissionReviewDialog
         submission={selectedSubmission}
         onClose={() => setSelectedSubmission(null)}
-        onReviewComplete={() => fetchData(period)}
+        onReviewComplete={refetchSubmissions}
       />
 
       {/* Quick Review Mode */}
@@ -194,7 +194,8 @@ const HeadDashboard = () => {
         isOpen={quickReviewOpen}
         onClose={() => setQuickReviewOpen(false)}
         submissions={submissions}
-        onReviewComplete={() => fetchData(period)}
+        onReviewComplete={refetchSubmissions}
+        submissionsQueryKey={['head', 'submissions', period]}
       />
 
       {/* Mobile Floating Action Button for Quick Review */}

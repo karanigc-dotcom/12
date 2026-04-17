@@ -8,18 +8,20 @@ import { toast } from 'sonner';
 import { CheckCircle, Zap, Clock, ImageIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { RatingPickerOverlay, ReviewActionBar } from './QuickReviewParts';
+import { useOptimisticReview } from '@/hooks/useOptimistic';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
+const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete, submissionsQueryKey }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [reviewing, setReviewing] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [selectedRating, setSelectedRating] = useState(5);
   const [showRatingPicker, setShowRatingPicker] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const [loadedImages, setLoadedImages] = useState({});
+
+  const reviewMutation = useOptimisticReview(submissionsQueryKey || ['head', 'submissions']);
 
   const pendingSubmissions = submissions.filter(s => s.status === 'pending');
   const currentSubmission = pendingSubmissions[currentIndex];
@@ -66,27 +68,39 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
 
   const handleQuickAction = (status) => { setPendingAction(status); setShowRatingPicker(true); };
 
-  const handleConfirmWithRating = async () => {
+  const handleConfirmWithRating = () => {
     if (!currentSubmission || !pendingAction) return;
-    setReviewing(true);
-    try {
-      await axios.post(`${API}/head/review`, { submissionId: currentSubmission.id, status: pendingAction, rating: selectedRating, comments: null });
-      toast.success(`${pendingAction === 'approved' ? 'Approved' : 'Rejected'} with ${selectedRating} stars!`, { duration: 1500 });
-      setReviewedCount(prev => prev + 1);
-      setShowRatingPicker(false);
-      setPendingAction(null);
-      setSelectedRating(5);
-      if (currentIndex < totalPending - 1) {
-        setCurrentIndex(prev => prev + 1);
-      } else {
-        toast.success(`Quick Review complete! Reviewed ${reviewedCount + 1} submissions.`, { duration: 3000 });
-        onReviewComplete();
-        onClose();
+
+    const action = pendingAction;
+    const rating = selectedRating;
+    const isLast = currentIndex >= totalPending - 1;
+    const count = reviewedCount + 1;
+
+    // Optimistic: update UI immediately
+    reviewMutation.mutate(
+      { submissionId: currentSubmission.id, status: action, rating, comments: null },
+      {
+        onSuccess: () => {
+          toast.success(`${action === 'approved' ? 'Approved' : 'Rejected'} with ${rating} stars!`, { duration: 1500 });
+        },
+        onError: () => {
+          toast.error('Review failed \u2014 reverted');
+        },
       }
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to submit review');
-    } finally {
-      setReviewing(false);
+    );
+
+    // Advance UI without waiting for network
+    setReviewedCount(count);
+    setShowRatingPicker(false);
+    setPendingAction(null);
+    setSelectedRating(5);
+
+    if (!isLast) {
+      setCurrentIndex(prev => prev + 1);
+    } else {
+      toast.success(`Quick Review complete! Reviewed ${count} submissions.`, { duration: 3000 });
+      onReviewComplete();
+      onClose();
     }
   };
 
@@ -134,7 +148,7 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
 
         {showRatingPicker && (
           <RatingPickerOverlay pendingAction={pendingAction} selectedRating={selectedRating} setSelectedRating={setSelectedRating}
-            onConfirm={handleConfirmWithRating} onCancel={() => { setShowRatingPicker(false); setPendingAction(null); }} reviewing={reviewing} />
+            onConfirm={handleConfirmWithRating} onCancel={() => { setShowRatingPicker(false); setPendingAction(null); }} reviewing={reviewMutation.isPending} />
         )}
 
         {/* Submission Preview */}
@@ -175,7 +189,7 @@ const QuickReview = ({ isOpen, onClose, submissions, onReviewComplete }) => {
           </Card>
         </div>
 
-        <ReviewActionBar currentIndex={currentIndex} totalPending={totalPending} reviewing={reviewing}
+        <ReviewActionBar currentIndex={currentIndex} totalPending={totalPending} reviewing={reviewMutation.isPending}
           onPrevious={() => currentIndex > 0 && setCurrentIndex(prev => prev - 1)}
           onNext={() => currentIndex < totalPending - 1 && setCurrentIndex(prev => prev + 1)}
           onSkip={handleSkip}
