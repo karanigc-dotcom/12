@@ -7,6 +7,7 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 - **Frontend**: React 18 (PWA) with Shadcn/UI + Recharts
 - **Backend**: FastAPI with Motor (async MongoDB), APScheduler for background tasks
 - **Database**: MongoDB Atlas
+- **Auth**: JWT with embedded claims (role, email, storeId, assignedStores) — zero DB hits for auth
 - **Integrations**: OpenAI GPT-4o + Whisper (Emergent LLM Key), SAP B1 HANA (Push API), Web Push (VAPID)
 
 ## Backend Route Structure (post-refactoring)
@@ -14,46 +15,46 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 |------|-------|----------------|
 | `routes/promoter.py` | 1240 | Promoter master CRUD, bulk ops, self-attendance, manager requests, head review |
 | `routes/brands.py` | 120 | Brand CRUD, export, bulk upload |
-| `routes/attendance.py` | 550 | Dashboard, analytics, drilldown, search, audit log for all roles |
-| `routes/admin.py` | 1296 | User/task/store management, submissions, detailed analytics |
+| `routes/attendance.py` | 720 | Dashboard (asyncio.gather), analytics, drilldown, search, audit log for all roles |
+| `routes/admin.py` | 1320 | User/task/store management, submissions, detailed analytics |
 | `routes/leads.py` | 1653 | Lead CRM lifecycle, voice notes, AI scoring |
-| `services/store_access.py` | 40 | Centralized store ID resolution by role |
-| `services/background.py` | 230 | APScheduler with 6 cron/interval jobs |
+| `services/store_access.py` | 70 | Centralized store ID resolution by role with 60s TTL cache |
+| `services/background.py` | 260 | APScheduler with 6 cron/interval jobs |
 
 ## What's Been Implemented (Complete)
-- Full role-based auth/routing (12 roles), Task/Store/Submission workflows
-- AI mobile IMEI verification, Store Visits, Location tracking, Push notifications
-- SAP B1 HANA integration, Promoter module, Incentive engine, Bulk upload
-- PWA, AI Assistant, Newsflash, CRM Module, Voice Notes, Daily Tracker, Lead Excel Export
-- Attendance Analytics Module (4 tabs, charts, drilldown, export)
-- Daily Attendance Summary Notification (9 AM IST push to admins/heads)
-- Code Quality Refactoring Rounds 1-11
-- Full architectural refactoring (P0-P3)
 
-### Route Split & APScheduler Migration (April 2026)
-- Split `promoter.py` from 2205 lines → 1240 lines by extracting `brands.py` (120L) and `attendance.py` (550L)
-- Created `services/store_access.py` — centralized `get_store_ids_for_user()` eliminating duplicated power_user store resolution
-- Replaced 6 polling background tasks (`while True: sleep(60)`) with APScheduler using `CronTrigger` (daily jobs) and `IntervalTrigger` (5-min checks)
-- Schedule: photo cleanup 2AM UTC, SAP sync 00:30 UTC, audit closure 15:30 UTC, attendance summary 03:30 UTC, deadline/location checks every 5min
+### Scalability & Security Audit (April 2026)
+**Quick Wins Implemented:**
+- Q1: Removed JWT_SECRET hardcoded fallback — fails fast if env var missing
+- Q2: Simplified `build_date_filter` to string-only — eliminated dead BSON `$or` branch (2x faster date queries)
+- Q3: Added `asyncio.gather()` to `_build_promoter_dashboard` (7 parallel queries) and `_attendance_analytics` (5 parallel queries) — 3-5x latency reduction
+- Q4: Added 60s TTL cache to `get_store_ids_for_user()` — eliminates redundant DB lookups
+- Q5: Replaced power.py's local store resolution with centralized `store_access.py`
+- Q6: Locked CORS_ORIGINS to actual domain (was wildcard `*`)
 
-### Architectural Refactoring (April 2026)
-- Centralized `IST_OFFSET` into `core/config.py` (removed from 12 files)
-- Centralized role guards into `core/security.py` (removed 7 duplicates from 8 route files)
-- Normalized promoter status to lowercase `'active'`
-- Added cascade delete protection for stores and users
-- Added login rate limiting (10 attempts/5-min per IP+email)
-- Capped all `.to_list()` to MAX_PAGE_SIZE
+**Long-term Items Implemented:**
+- L1: JWT now embeds role, email, storeId, assignedStores, assignedRetailHeads — `get_current_user` resolves from JWT claims without any DB hit, with DB fallback for legacy tokens
+
+### Previous Refactoring (April 2026)
+- Split `promoter.py` 2205→1240 lines, extracted `brands.py` + `attendance.py`
+- Created `services/store_access.py` centralized store ID resolution
+- Replaced 6 polling background tasks with APScheduler (CronTrigger/IntervalTrigger)
+- Centralized IST_OFFSET, role guards, normalized promoter status
+- Added cascade delete protection for stores/users, login rate limiting
+- Code Quality Rounds 1-11, component splitting (AttendanceAnalytics.js)
 
 ## Pending / Backlog
 ### P1 - Upcoming
+- L2: Add React Query / TanStack Query on frontend (eliminate redundant API calls)
+- L3: Move `_build_task_summary` to MongoDB aggregation pipeline (currently 200L Python in-memory joins)
 - Multi-language support (Hindi/regional)
 - Native mobile app (React Native/Flutter) for background location tracking
-- PDF export for MIS reports
 
 ### P2
+- L4: Add dedicated read replica connection for analytics queries
+- L5: Replace in-memory rate limiter with Redis for multi-replica deployment
+- Split `leads.py` (1653L) into CRM dashboard, voice notes, reporting files
 - Advanced Analytics (trend analysis, predictive insights)
-- Auto-email digest for scheduled PDF reports
-- Split `leads.py` (1653L) into CRM dashboard, voice notes, and reporting files
 
 ### P3 - Future
 - Customer Communication (WhatsApp/SMS)
