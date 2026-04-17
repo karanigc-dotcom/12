@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -36,6 +37,7 @@ const UsersManagement = () => {
 
   const { data: users = [], refetch: refetchUsers } = useFetch(['admin', 'users'], '/admin/users', { staleTime: 30_000 });
   const { data: stores = [] } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const headUsers = useMemo(() => users.filter(u => u.role === 'head'), [users]);
 
@@ -86,13 +88,14 @@ const UsersManagement = () => {
   };
 
   const handleDelete = async (userId) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) return;
+    const ok = await confirm('Delete this user?', 'This action cannot be undone. All store references to this user will be cleaned up.');
+    if (!ok) return;
     try {
       await axios.delete(`${API}/admin/users/${userId}`);
       toast.success('User deleted successfully');
       refetchUsers();
     } catch (error) {
-      toast.error('Failed to delete user');
+      toast.error(error.response?.data?.detail || 'Failed to delete user');
     }
   };
 
@@ -104,6 +107,7 @@ const UsersManagement = () => {
   };
 
   return (
+  <>
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">User Management</h2>
@@ -276,6 +280,8 @@ const UsersManagement = () => {
         );
       })()}
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

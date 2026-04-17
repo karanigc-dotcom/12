@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { CheckCircle, AlertTriangle, FileDown, Eye } from 'lucide-react';
+import { useConfirm } from '@/hooks/useConfirm';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -13,6 +14,7 @@ const formatDate = (dateStr) => {
 };
 
 const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
+  const { confirm, ConfirmDialog } = useConfirm();
   const handleExport = async () => {
     try {
       const response = await axios.get(`${API}/admin/failed-audits/export`, { responseType: 'blob' });
@@ -28,7 +30,8 @@ const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
   };
 
   const handleApproveAll = async () => {
-    if (!window.confirm(`Approve ALL ${failedAudits.failedAudits.length} unresolved audits?`)) return;
+    const ok = await confirm(`Approve all ${failedAudits.failedAudits.length} audits?`, 'This will mark all unresolved audits as approved.');
+    if (!ok) return;
     try {
       const r = await axios.post(`${API}/admin/failed-audits/approve-all`);
       toast.success(`${r.data.approved} audits approved`);
@@ -37,6 +40,7 @@ const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
   };
 
   return (
+  <>
     <Card className="border-red-200">
       <CardHeader>
         <div className="flex justify-between items-start">
@@ -135,6 +139,8 @@ const FailedAuditsTable = ({ failedAudits, onReview, onRefresh }) => {
         )}
       </CardContent>
     </Card>
+    <ConfirmDialog />
+  </>
   );
 };
 

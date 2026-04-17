@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,38 +9,38 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Trash2, RefreshCw, UserPlus, UserMinus, AlertTriangle, RotateCcw } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 
 const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
   const base = `${process.env.REACT_APP_BACKEND_URL}${apiPrefix}`;
   const isAdmin = apiPrefix === '/api/admin';
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [resetting, setResetting] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
+  const { confirm, ConfirmDialog } = useConfirm();
 
-  const fetchLog = useCallback(async () => {
-    setLoading(true);
-    try {
-      const p = new URLSearchParams();
-      if (dateFrom) p.append('date_from', dateFrom);
-      if (dateTo) p.append('date_to', dateTo);
-      if (actionFilter !== 'all') p.append('action', actionFilter);
-      const r = await axios.get(`${base}/promoter-audit-log?${p}`);
-      setData(r.data);
-    } catch (err) { devLog("Fetch error:", err.message); }
-    finally { setLoading(false); }
-  }, [base, dateFrom, dateTo, actionFilter]);
+  const logParams = useMemo(() => {
+    const p = new URLSearchParams();
+    if (dateFrom) p.append('date_from', dateFrom);
+    if (dateTo) p.append('date_to', dateTo);
+    if (actionFilter !== 'all') p.append('action', actionFilter);
+    return p.toString();
+  }, [dateFrom, dateTo, actionFilter]);
 
-  useEffect(() => { fetchLog(); }, [fetchLog]);
+  const { data, isLoading: loading, refetch: fetchLog } = useQuery({
+    queryKey: ['promoter-audit-log', apiPrefix, logParams],
+    queryFn: async () => { const { data } = await axios.get(`${base}/promoter-audit-log?${logParams}`); return data; },
+    staleTime: 20_000,
+  });
 
   const handleMasterReset = async () => {
-    const confirm1 = window.confirm('WARNING: This will permanently delete ALL promoters, their login accounts, attendance records, verifications, and requests.\n\nThis CANNOT be undone.\n\nAre you sure?');
-    if (!confirm1) return;
-    const confirm2 = window.prompt('Type "DELETE ALL PROMOTERS" to confirm:');
-    if (confirm2 !== 'DELETE ALL PROMOTERS') { toast.error('Reset cancelled'); return; }
+    const ok1 = await confirm(
+      'MASTER RESET — Delete ALL Promoters',
+      'WARNING: This will permanently delete ALL promoters, their login accounts, attendance records, verifications, and requests. This CANNOT be undone.'
+    );
+    if (!ok1) return;
+    const typed = window.prompt('Type "DELETE ALL PROMOTERS" to confirm:');
+    if (typed !== 'DELETE ALL PROMOTERS') { toast.error('Reset cancelled'); return; }
 
     setResetting(true);
     try {
@@ -63,6 +65,7 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
   };
 
   return (
+  <>
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
@@ -140,6 +143,8 @@ const PromoterAuditLog = ({ apiPrefix = '/api/admin' }) => {
         </CardContent>
       </Card>
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

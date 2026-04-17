@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -29,6 +30,7 @@ const StoresManagement = () => {
   const { data: stores = [], refetch: refetchStores } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
   const { data: allUsersRaw = [] } = useFetch(['admin', 'users'], '/admin/users', { staleTime: 60_000 });
   const allHeads = useMemo(() => allUsersRaw.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts', 'manager_mobile', 'manager_accounts'].includes(u.role)), [allUsersRaw]);
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleCreate = async () => {
     try {
@@ -53,9 +55,10 @@ const StoresManagement = () => {
   const resetForm = () => { setFormData(EMPTY_FORM); setEditMode(false); setCurrentStore(null); };
 
   const handleDelete = async (storeId) => {
-    if (!window.confirm('Are you sure you want to delete this store?')) return;
+    const ok = await confirm('Delete this store?', 'This will remove the store and clean up all head/manager assignments. Active promoters must be deactivated first.');
+    if (!ok) return;
     try { await axios.delete(`${API}/admin/stores/${storeId}`); toast.success('Store deleted'); refetchStores(); }
-    catch { toast.error('Failed to delete store'); }
+    catch (err) { toast.error(err.response?.data?.detail || 'Failed to delete store'); }
   };
 
   const headsByRole = useMemo(() => ({
@@ -75,6 +78,7 @@ const StoresManagement = () => {
   const paginatedStores = filteredStores.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
   return (
+  <>
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Store Management</h2>
@@ -133,6 +137,8 @@ const StoresManagement = () => {
         editMode={editMode} formData={formData} setFormData={setFormData}
         headsByRole={headsByRole} onSubmit={handleCreate} />
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

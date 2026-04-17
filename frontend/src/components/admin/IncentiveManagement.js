@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -54,6 +55,7 @@ const IncentiveManagement = () => {
 
   const { data: rules = [], refetch: refetchRules } = useFetch(['admin', 'incentive-rules'], '/admin/incentive-rules', { staleTime: 30_000 });
   const { data: overview } = useFetch(['admin', 'incentive-overview', month], `/admin/incentive-overview?month=${month}`, { staleTime: 30_000 });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleSave = async () => {
     if (!form.name || !form.category) { toast.error('Name and Category required'); return; }
@@ -75,7 +77,8 @@ const IncentiveManagement = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this rule?')) return;
+    const ok = await confirm('Delete this incentive rule?', 'This will permanently remove the rule.');
+    if (!ok) return;
     await axios.delete(`${API}/admin/incentive-rules/${id}`); toast.success('Deleted'); refetchRules();
   };
 
@@ -96,6 +99,7 @@ const IncentiveManagement = () => {
   };
 
   return (
+  <>
     <div className="space-y-6">
       {/* Overview */}
       <div className="flex justify-between items-center">
@@ -287,6 +291,8 @@ const IncentiveManagement = () => {
         </CardContent>
       </Card>
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

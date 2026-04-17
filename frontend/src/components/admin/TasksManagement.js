@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -37,6 +38,7 @@ const TasksManagement = () => {
   });
 
   const { data: tasks = [], refetch: refetchTasks } = useFetch(['admin', 'tasks'], '/admin/tasks', { staleTime: 60_000 });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleCreate = async () => {
     try {
@@ -76,13 +78,14 @@ const TasksManagement = () => {
   };
 
   const handleDelete = async (taskId) => {
-    if (!window.confirm('Are you sure you want to delete this task?')) return;
+    const ok = await confirm('Delete this task?', 'This will permanently remove the task template. Existing submissions will not be affected.');
+    if (!ok) return;
     try {
       await axios.delete(`${API}/admin/tasks/${taskId}`);
       toast.success('Task deleted successfully');
       refetchTasks();
     } catch (error) {
-      toast.error('Failed to delete task');
+      toast.error(error.response?.data?.detail || 'Failed to delete task');
     }
   };
 
@@ -106,6 +109,7 @@ const TasksManagement = () => {
   };
 
   return (
+  <>
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Task Templates</h2>
@@ -270,6 +274,8 @@ const TasksManagement = () => {
         ))}
       </div>
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

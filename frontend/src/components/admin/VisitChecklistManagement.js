@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -34,6 +35,7 @@ const VisitChecklistManagement = () => {
     queryFn: async () => { const { data } = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`); return data; },
     staleTime: 30_000,
   });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleSave = async () => {
     if (!formData.title.trim()) { toast.error('Title is required'); return; }
@@ -60,7 +62,8 @@ const VisitChecklistManagement = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this checklist item?')) return;
+    const ok = await confirm('Delete this checklist item?', 'This will permanently remove this item from the checklist.');
+    if (!ok) return;
     try {
       await axios.delete(`${API}/admin/visit-checklist/${id}`);
       toast.success('Deleted');
@@ -77,6 +80,7 @@ const VisitChecklistManagement = () => {
   const activeLabel = HEAD_TYPES.find(h => h.key === activeTab)?.label || 'Retail Head';
 
   return (
+  <>
     <div>
       <div className="flex justify-between items-center mb-6">
         <div>
@@ -181,6 +185,8 @@ const VisitChecklistManagement = () => {
         </div>
       )}
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

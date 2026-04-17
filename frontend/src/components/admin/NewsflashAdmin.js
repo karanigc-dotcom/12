@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -40,6 +41,7 @@ const NewsflashAdmin = () => {
 
   const { data: alerts = [], refetch: refetchAlerts } = useFetch(['admin', 'newsflash'], '/admin/newsflash', { staleTime: 30_000 });
   const { data: stores = [] } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleSave = async () => {
     if (!form.title || !form.message || form.targetRoles.length === 0) { toast.error('Title, message, and at least one role required'); return; }
@@ -58,7 +60,8 @@ const NewsflashAdmin = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this alert?')) return;
+    const ok = await confirm('Delete this alert?', 'This newsflash will be permanently removed.');
+    if (!ok) return;
     await axios.delete(`${API}/admin/newsflash/${id}`); toast.success('Deleted'); refetchAlerts();
   };
 
@@ -86,6 +89,7 @@ const NewsflashAdmin = () => {
   };
 
   return (
+  <>
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div><h2 className="text-2xl font-semibold">Newsflash / Alert Center</h2>
@@ -197,6 +201,8 @@ const NewsflashAdmin = () => {
         </DialogContent>
       </Dialog>
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useFetch } from '@/hooks/useFetch';
+import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -20,6 +21,7 @@ const BrandMaster = () => {
   const [form, setForm] = useState({ name: '', category: 'Retail' });
 
   const { data: brands = [], refetch: refetchBrands } = useFetch(['admin', 'brands'], '/admin/brands', { staleTime: 60_000 });
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const handleSave = async () => {
     if (!form.name) { toast.error('Brand name required'); return; }
@@ -32,12 +34,14 @@ const BrandMaster = () => {
 
   const handleEdit = (b) => { setCurrent(b); setForm({ name: b.name, category: b.category }); setEditMode(true); setOpen(true); };
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this brand?')) return;
+    const ok = await confirm('Delete this brand?', 'Active promoters using this brand will not be affected.');
+    if (!ok) return;
     await axios.delete(`${API}/admin/brands/${id}`); toast.success('Deleted'); refetchBrands();
   };
   const resetForm = () => { setForm({ name: '', category: 'Retail' }); setEditMode(false); setCurrent(null); };
 
   return (
+  <>
     <div>
       <div className="flex justify-between items-center mb-4">
         <div><h2 className="text-2xl font-semibold">Brand Master</h2>
@@ -104,6 +108,8 @@ const BrandMaster = () => {
         </CardContent>
       </Card>
     </div>
+    <ConfirmDialog />
+  </>
   );
 };
 
