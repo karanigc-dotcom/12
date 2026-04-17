@@ -720,7 +720,7 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
     # Phase 1: Parallel fetch of stores, tasks, and aggregated data
     sub_pipeline = [
         {'$match': date_filter},
-        {'$project': {'_id': 0, 'images': 0}},
+        {'$project': {'_id': 0, 'storeId': 1, 'taskTemplateId': 1, 'date': 1, 'status': 1, 'submittedAt': 1}},
         {'$group': {
             '_id': {'storeId': '$storeId', 'taskTemplateId': '$taskTemplateId', 'date': '$date'},
             'status': {'$first': '$status'},
@@ -729,19 +729,27 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
     ]
     audit_pipeline = [
         {'$match': date_filter},
-        {'$project': {'_id': 0, 'storefrontPhoto': 0}},
+        {'$project': {'_id': 0, 'storeId': 1, 'date': 1, 'submittedImages': 1}},
         {'$group': {
             '_id': {'storeId': '$storeId', 'date': '$date'},
             'submittedImages': {'$first': '$submittedImages'},
         }},
     ]
 
-    stores, tasks, sub_agg, audit_agg = await asyncio.gather(
-        db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1, 'retailHeadEmail': 1}).to_list(MAX_PAGE_SIZE),
-        db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE),
-        db.submissions.aggregate(sub_pipeline).to_list(MAX_PAGE_SIZE),
-        db.mobile_audit_tasks.aggregate(audit_pipeline).to_list(5000),
-    )
+    try:
+        stores, tasks, sub_agg, audit_agg = await asyncio.gather(
+            db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1, 'retailHeadEmail': 1}).to_list(MAX_PAGE_SIZE),
+            db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE),
+            db.submissions.aggregate(sub_pipeline, maxTimeMS=15000).to_list(MAX_PAGE_SIZE),
+            db.mobile_audit_tasks.aggregate(audit_pipeline, maxTimeMS=15000).to_list(5000),
+        )
+    except Exception as e:
+        logger.warning(f"Task summary aggregation timeout, falling back to simple query: {e}")
+        # Fallback: simpler query without aggregation
+        stores = await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1, 'retailHeadEmail': 1}).to_list(MAX_PAGE_SIZE)
+        tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+        sub_agg = []
+        audit_agg = []
 
     # Build lookup maps from aggregated results
     # sub_map: (storeId, taskId, date) -> {status, submittedAt}

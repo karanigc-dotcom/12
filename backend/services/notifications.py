@@ -39,10 +39,12 @@ async def send_push_notification(user_id: str, title: str, body: str, url: str =
         logger.info(f"Push notification sent to user {user_id}")
         return True
     except WebPushException as e:
-        logger.error(f"Push notification failed for user {user_id}: {e}")
-        if e.response and e.response.status_code == 410:
+        status = e.response.status_code if e.response else 0
+        if status in (404, 410):
             await db.push_subscriptions.delete_one({'userId': user_id})
-            logger.info(f"Removed invalid subscription for user {user_id}")
+            logger.info(f"Removed expired/invalid push subscription for user {user_id} (HTTP {status})")
+        else:
+            logger.error(f"Push notification failed for user {user_id}: {e}")
         return False
     except Exception as e:
         logger.error(f"Unexpected error sending push notification: {e}")

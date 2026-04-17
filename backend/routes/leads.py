@@ -498,7 +498,7 @@ async def upload_voice_note(lead_id: str, request: Request, current_user: User =
             api_key=EMERGENT_LLM_KEY,
             session_id=f"voice-insight-{lead_id}",
             system_message="You are a retail CRM analyst for VALUE PLUS. Analyze call notes and return ONLY valid JSON."
-        )
+        ).with_model("openai", "gpt-4o")
         insight_prompt = f"""Analyze this call summary note for a retail CRM lead.
 
 Lead context:
@@ -519,9 +519,9 @@ Respond in JSON format only:
   "keyInsight": "one key takeaway from the conversation"
 }}"""
 
-        ai_response = await chat.chat(messages=[UserMessage(content=insight_prompt)])
+        ai_response = await chat.send_message(UserMessage(text=insight_prompt))
         import json as _json
-        raw = ai_response.content.strip()
+        raw = ai_response.strip()
         if raw.startswith('```'):
             raw = raw.split('\n', 1)[1].rsplit('```', 1)[0]
         ai_insights = _json.loads(raw)
