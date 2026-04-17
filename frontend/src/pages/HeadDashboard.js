@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -34,42 +35,27 @@ const navItems = [
 const HeadDashboard = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const [submissions, setSubmissions] = useState([]);
-  const [analytics, setAnalytics] = useState(null);
   const [period, setPeriod] = useState('daily');
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [quickReviewOpen, setQuickReviewOpen] = useState(false);
   const [storeVisitMode, setStoreVisitMode] = useState(false);
 
-  const fetchSubmissions = useCallback(async (selectedPeriod) => {
-    try {
-      const response = await axios.get(`${API}/head/submissions?period=${selectedPeriod}`);
-      setSubmissions(response.data);
-    } catch (error) {
-      toast.error('Failed to load submissions');
-    }
-  }, []);
+  const isSubmissionsPage = location.pathname === '/head' || location.pathname === '/head/submissions';
 
-  const fetchAnalytics = useCallback(async (selectedPeriod) => {
-    try {
-      const response = await axios.get(`${API}/head/analytics?period=${selectedPeriod}`);
-      setAnalytics(response.data);
-      setPeriod(selectedPeriod);
-    } catch (error) {
-      toast.error('Failed to load analytics');
-    }
-  }, []);
+  const { data: submissions = [], refetch: refetchSubmissions } = useQuery({
+    queryKey: ['head', 'submissions', period],
+    queryFn: async () => { const { data } = await axios.get(`${API}/head/submissions?period=${period}`); return data; },
+    enabled: isSubmissionsPage,
+    staleTime: 20_000,
+  });
+  const { data: analytics } = useQuery({
+    queryKey: ['head', 'analytics', period],
+    queryFn: async () => { const { data } = await axios.get(`${API}/head/analytics?period=${period}`); return data; },
+    enabled: isSubmissionsPage,
+    staleTime: 30_000,
+  });
 
-  const fetchData = useCallback(async (selectedPeriod) => {
-    const p = selectedPeriod || 'daily';
-    await Promise.all([fetchSubmissions(p), fetchAnalytics(p)]);
-  }, [fetchSubmissions, fetchAnalytics]);
-
-  useEffect(() => {
-    if (location.pathname === '/head' || location.pathname === '/head/submissions') {
-      fetchData('daily');
-    }
-  }, [location.pathname, fetchData]);
+  const fetchData = (selectedPeriod) => { setPeriod(selectedPeriod || 'daily'); };
 
   const handleSubmissionClick = async (submission) => {
     try {

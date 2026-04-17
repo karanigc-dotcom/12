@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
@@ -106,10 +106,11 @@ const navGroups = [
 ];
 
 const AdminVoiceNotes = () => {
-  const [filterOptions, setFilterOptions] = useState(null);
-  useEffect(() => {
-    axios.get(`${API}/leads/filter-options`).then(res => setFilterOptions(res.data)).catch(() => {});
-  }, []);
+  const { data: filterOptions } = useQuery({
+    queryKey: ['leads', 'filter-options'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/filter-options`); return data; },
+    staleTime: 60_000,
+  });
   return <VoiceNotesDashboard filterOptions={filterOptions} />;
 };
 

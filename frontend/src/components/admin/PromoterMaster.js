@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import axios from 'axios';
+import { useQueryClient } from '@tanstack/react-query';
+import { useFetch, useFetchParams } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,11 +18,8 @@ const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const PromoterMaster = () => {
-  const [promoters, setPromoters] = useState([]);
-  const [totalPromoters, setTotalPromoters] = useState(0);
+  const qc = useQueryClient();
   const [currentPage, setCurrentPage] = useState(1);
-  const [stores, setStores] = useState([]);
-  const [brands, setBrands] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [current, setCurrent] = useState(null);
@@ -37,30 +36,16 @@ const PromoterMaster = () => {
     weeklyOffDay: 'Sunday', joiningDate: '', status: 'Active',
   });
 
-  const fetchPromoters = useCallback(async () => {
-    const p = new URLSearchParams();
-    if (filterCat !== 'all') p.append('category', filterCat);
-    if (filterStore !== 'all') p.append('store_id', filterStore);
-    if (search) p.append('search', search);
-    p.append('page', currentPage);
-    p.append('page_size', '50');
-    try {
-      const r = await axios.get(`${API}/admin/promoters?${p}`);
-      const data = r.data;
-      if (Array.isArray(data)) { setPromoters(data); setTotalPromoters(data.length); }
-      else { setPromoters(data.promoters || []); setTotalPromoters(data.total || 0); }
-    } catch (err) { devLog('Failed to load promoters:', err.message); }
-  }, [filterCat, filterStore, search, currentPage]);
+  const { data: promotersData, refetch: refetchPromoters } = useFetchParams(
+    ['admin', 'promoters', currentPage, filterCat, filterStore, search],
+    '/admin/promoters',
+    { category: filterCat, store_id: filterStore, search, page: currentPage, page_size: 50 },
+  );
+  const promoters = Array.isArray(promotersData) ? promotersData : (promotersData?.promoters || []);
+  const totalPromoters = Array.isArray(promotersData) ? promotersData.length : (promotersData?.total || 0);
 
-  const fetchStores = async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
-  };
-
-  const fetchBrands = async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { devLog('Failed to load brands:', err.message); }
-  };
-
-  useEffect(() => { fetchPromoters(); fetchStores(); fetchBrands(); }, [fetchPromoters]);
+  const { data: stores = [] } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
+  const { data: brands = [] } = useFetch(['admin', 'brands'], '/admin/brands', { staleTime: 60_000 });
 
   const handleSave = async () => {
     if (!form.name || !form.storeId || !form.brand) { toast.error('Name, Brand, and Store are required'); return; }
@@ -71,7 +56,7 @@ const PromoterMaster = () => {
         const res = await axios.post(`${API}/admin/promoters`, form);
         setCreatedCreds({ loginId: form.email, password: form.password, name: res.data.name });
       }
-      setOpen(false); resetForm(); fetchPromoters();
+      setOpen(false); resetForm(); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -84,7 +69,7 @@ const PromoterMaster = () => {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this promoter?')) return;
-    try { await axios.delete(`${API}/admin/promoters/${id}`); toast.success('Deleted'); fetchPromoters(); }
+    try { await axios.delete(`${API}/admin/promoters/${id}`); toast.success('Deleted'); refetchPromoters(); }
     catch (err) { toast.error('Failed'); }
   };
 
@@ -102,7 +87,7 @@ const PromoterMaster = () => {
     try {
       await axios.post(`${API}/admin/promoters/${credTarget.id}/set-credentials`, credForm);
       toast.success(`Credentials set for ${credTarget.name}`);
-      setCredTarget(null); setCredForm({ email: '', password: '' }); fetchPromoters();
+      setCredTarget(null); setCredForm({ email: '', password: '' }); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -152,7 +137,7 @@ const PromoterMaster = () => {
               const fd = new FormData(); fd.append('file', file);
               try { const r = await axios.post(`${API}/admin/bulk-update-promoters`, fd, {headers:{'Content-Type':'multipart/form-data'}});
                 const msg = `${r.data.updated} updated, ${r.data.notFound} not found, ${r.data.credentialsCreated || 0} logins created`;
-                toast.success(msg); fetchPromoters();
+                toast.success(msg); refetchPromoters();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
             <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Update Existing</span></Button>
@@ -169,7 +154,7 @@ const PromoterMaster = () => {
                   const errList = r.data.errors.slice(0, 10).map(e => `Row ${e.row}: ${e.name || ''} — ${e.error}`).join('\n');
                   alert(`Errors:\n${errList}`);
                 }
-                toast.success(msg); fetchPromoters();
+                toast.success(msg); refetchPromoters();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
             <Button variant="outline" size="sm" className="border-red-300 text-red-700" asChild><span><Upload className="w-3 h-3 mr-1" />Overwrite All</span></Button>

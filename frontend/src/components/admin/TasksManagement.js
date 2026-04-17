@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -17,7 +18,6 @@ const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const TasksManagement = () => {
-  const [tasks, setTasks] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentTask, setCurrentTask] = useState(null);
@@ -36,18 +36,7 @@ const TasksManagement = () => {
     startTime: '',
   });
 
-  useEffect(() => {
-    fetchTasks();
-  }, []);
-
-  const fetchTasks = async () => {
-    try {
-      const response = await axios.get(`${API}/admin/tasks`);
-      setTasks(response.data);
-    } catch (error) {
-      devLog('Failed to load tasks:', error.message);
-    }
-  };
+  const { data: tasks = [], refetch: refetchTasks } = useFetch(['admin', 'tasks'], '/admin/tasks', { staleTime: 60_000 });
 
   const handleCreate = async () => {
     try {
@@ -60,7 +49,7 @@ const TasksManagement = () => {
       }
       setOpen(false);
       resetForm();
-      fetchTasks();
+      refetchTasks();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to save task');
     }
@@ -91,7 +80,7 @@ const TasksManagement = () => {
     try {
       await axios.delete(`${API}/admin/tasks/${taskId}`);
       toast.success('Task deleted successfully');
-      fetchTasks();
+      refetchTasks();
     } catch (error) {
       toast.error('Failed to delete task');
     }

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Edit, Trash2, Megaphone, Eye, Download, AlertTriangle, Info, AlertCircle } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ROLES = [
@@ -28,8 +28,6 @@ const SEVERITY_STYLES = {
 };
 
 const NewsflashAdmin = () => {
-  const [alerts, setAlerts] = useState([]);
-  const [stores, setStores] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [current, setCurrent] = useState(null);
@@ -40,21 +38,15 @@ const NewsflashAdmin = () => {
     requiresAcknowledgement: false, expiryDate: '', active: true,
   });
 
-  const fetchAlerts = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/newsflash`); setAlerts(r.data); } catch (err) { devLog('Failed to load alerts:', err.message); }
-  }, []);
-  const fetchStores = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/stores`); setStores(r.data); } catch (err) { devLog('Failed to load stores:', err.message); }
-  }, []);
-
-  useEffect(() => { fetchAlerts(); fetchStores(); }, [fetchAlerts, fetchStores]);
+  const { data: alerts = [], refetch: refetchAlerts } = useFetch(['admin', 'newsflash'], '/admin/newsflash', { staleTime: 30_000 });
+  const { data: stores = [] } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
 
   const handleSave = async () => {
     if (!form.title || !form.message || form.targetRoles.length === 0) { toast.error('Title, message, and at least one role required'); return; }
     try {
       if (editMode) { await axios.put(`${API}/admin/newsflash/${current.id}`, form); toast.success('Updated'); }
       else { await axios.post(`${API}/admin/newsflash`, form); toast.success('Alert created' + (form.severity === 'urgent' ? ' — Push notifications sent!' : '')); }
-      setOpen(false); resetForm(); fetchAlerts();
+      setOpen(false); resetForm(); refetchAlerts();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -67,7 +59,7 @@ const NewsflashAdmin = () => {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this alert?')) return;
-    await axios.delete(`${API}/admin/newsflash/${id}`); toast.success('Deleted'); fetchAlerts();
+    await axios.delete(`${API}/admin/newsflash/${id}`); toast.success('Deleted'); refetchAlerts();
   };
 
   const handleViewStatus = async (a) => {

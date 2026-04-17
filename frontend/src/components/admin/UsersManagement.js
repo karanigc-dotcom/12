@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -18,8 +19,6 @@ const API = `${BACKEND_URL}/api`;
 const ITEMS_PER_PAGE = 10;
 
 const UsersManagement = () => {
-  const [users, setUsers] = useState([]);
-  const [stores, setStores] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
@@ -35,30 +34,10 @@ const UsersManagement = () => {
     assignedRetailHeads: [],
   });
 
+  const { data: users = [], refetch: refetchUsers } = useFetch(['admin', 'users'], '/admin/users', { staleTime: 30_000 });
+  const { data: stores = [] } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
+
   const headUsers = useMemo(() => users.filter(u => u.role === 'head'), [users]);
-
-  useEffect(() => {
-    fetchUsers();
-    fetchStores();
-  }, []);
-
-  const fetchUsers = async () => {
-    try {
-      const response = await axios.get(`${API}/admin/users`);
-      setUsers(response.data);
-    } catch (error) {
-      devLog('Failed to load users:', error.message);
-    }
-  };
-
-  const fetchStores = async () => {
-    try {
-      const response = await axios.get(`${API}/admin/stores`);
-      setStores(response.data);
-    } catch (error) {
-      devLog('Failed to load stores:', error.message);
-    }
-  };
 
   const handleCreate = async () => {
     try {
@@ -71,7 +50,7 @@ const UsersManagement = () => {
       }
       setOpen(false);
       resetForm();
-      fetchUsers();
+      refetchUsers();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to save user');
     }
@@ -111,7 +90,7 @@ const UsersManagement = () => {
     try {
       await axios.delete(`${API}/admin/users/${userId}`);
       toast.success('User deleted successfully');
-      fetchUsers();
+      refetchUsers();
     } catch (error) {
       toast.error('Failed to delete user');
     }
@@ -129,7 +108,7 @@ const UsersManagement = () => {
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">User Management</h2>
         <div className="flex space-x-2">
-          <BulkUploadUsers onUploadComplete={fetchUsers} />
+          <BulkUploadUsers onUploadComplete={refetchUsers} />
           <Dialog open={open} onOpenChange={(isOpen) => {
             setOpen(isOpen);
             if (!isOpen) resetForm();

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -8,37 +9,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Trash2, Edit, Tag, Download, Upload } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const CATEGORIES = ['Retail', 'Mobile', 'Finance'];
 
 const BrandMaster = () => {
-  const [brands, setBrands] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [current, setCurrent] = useState(null);
   const [form, setForm] = useState({ name: '', category: 'Retail' });
 
-  const fetchBrands = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/brands`); setBrands(r.data); } catch (err) { devLog('Fetch error:', err.message); }
-  }, []);
-
-  useEffect(() => { fetchBrands(); }, [fetchBrands]);
+  const { data: brands = [], refetch: refetchBrands } = useFetch(['admin', 'brands'], '/admin/brands', { staleTime: 60_000 });
 
   const handleSave = async () => {
     if (!form.name) { toast.error('Brand name required'); return; }
     try {
       if (editMode) { await axios.put(`${API}/admin/brands/${current.id}`, form); toast.success('Updated'); }
       else { await axios.post(`${API}/admin/brands`, form); toast.success('Brand created'); }
-      setOpen(false); resetForm(); fetchBrands();
+      setOpen(false); resetForm(); refetchBrands();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
   const handleEdit = (b) => { setCurrent(b); setForm({ name: b.name, category: b.category }); setEditMode(true); setOpen(true); };
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this brand?')) return;
-    await axios.delete(`${API}/admin/brands/${id}`); toast.success('Deleted'); fetchBrands();
+    await axios.delete(`${API}/admin/brands/${id}`); toast.success('Deleted'); refetchBrands();
   };
   const resetForm = () => { setForm({ name: '', category: 'Retail' }); setEditMode(false); setCurrent(null); };
 
@@ -63,7 +58,7 @@ const BrandMaster = () => {
               const file = e.target.files?.[0]; if (!file) return;
               const fd = new FormData(); fd.append('file', file);
               try { const r = await axios.post(`${API}/admin/bulk-upload-brands`, fd, {headers:{'Content-Type':'multipart/form-data'}});
-                toast.success(`${r.data.created} created, ${r.data.updated} updated, ${r.data.errors?.length || 0} errors`); fetchBrands();
+                toast.success(`${r.data.created} created, ${r.data.updated} updated, ${r.data.errors?.length || 0} errors`); refetchBrands();
               } catch (err) { toast.error(err.response?.data?.detail || 'Upload failed'); }
             }} />
             <Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button>

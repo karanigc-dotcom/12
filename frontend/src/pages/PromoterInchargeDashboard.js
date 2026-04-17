@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
+import { useFetch, useFetchParams } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -26,34 +27,26 @@ const getCategoryBadge = (category) => {
 
 // ─── Promoter Master (paginated, read + set credentials) ───
 const InchargePromoterMaster = () => {
-  const [data, setData] = useState({ promoters: [], total: 0 });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [storeFilter, setStoreFilter] = useState('all');
-  const [stores, setStores] = useState([]);
   const [credTarget, setCredTarget] = useState(null);
   const [credEmail, setCredEmail] = useState('');
   const [credPwd, setCredPwd] = useState('123');
 
-  const fetchStores = useCallback(async () => {
-    try { const r = await axios.get(`${API}/incharge/stores`); setStores(r.data); } catch (err) { toast.error('Failed to load stores'); }
-  }, []);
-
-  const fetchPromoters = useCallback(async () => {
-    const p = new URLSearchParams({ page, page_size: 50 });
-    if (search) p.append('search', search);
-    if (storeFilter !== 'all') p.append('store_id', storeFilter);
-    try { const r = await axios.get(`${API}/incharge/promoters?${p}`); setData(r.data); } catch (err) { toast.error('Failed to load promoters'); }
-  }, [page, search, storeFilter]);
-
-  useEffect(() => { fetchPromoters(); }, [fetchPromoters]);
-  useEffect(() => { fetchStores(); }, [fetchStores]);
+  const { data: stores = [] } = useFetch(['incharge', 'stores'], '/incharge/stores', { staleTime: 60_000 });
+  const { data: promotersData = { promoters: [], total: 0 }, refetch: refetchPromoters } = useFetchParams(
+    ['incharge', 'promoters', page, search, storeFilter],
+    '/incharge/promoters',
+    { page, page_size: 50, search, store_id: storeFilter },
+  );
+  const data = promotersData;
 
   const handleSetCred = async () => {
     if (!credEmail) { toast.error('Login ID required'); return; }
     try {
       await axios.post(`${API}/incharge/set-credentials/${credTarget.id}?email=${encodeURIComponent(credEmail)}&password=${encodeURIComponent(credPwd)}`);
-      toast.success(`Login set: ${credEmail}`); setCredTarget(null); setCredEmail(''); fetchPromoters();
+      toast.success(`Login set: ${credEmail}`); setCredTarget(null); setCredEmail(''); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 

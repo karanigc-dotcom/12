@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -18,8 +19,6 @@ const ITEMS_PER_PAGE = 10;
 const EMPTY_FORM = { storeId: '', name: '', retailHeadId: '', retailHeadMobileId: '', marketingHeadId: '', accountsHeadId: '', storeManagerMobileId: '', storeAccountsId: '', latitude: '', longitude: '' };
 
 const StoresManagement = () => {
-  const [stores, setStores] = useState([]);
-  const [allHeads, setAllHeads] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentStore, setCurrentStore] = useState(null);
@@ -27,26 +26,16 @@ const StoresManagement = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState(EMPTY_FORM);
 
-  useEffect(() => { fetchStores(); fetchHeads(); }, []);
-
-  const fetchStores = async () => {
-    try { const res = await axios.get(`${API}/admin/stores`); setStores(res.data); }
-    catch (err) { devLog('Failed to load stores:', err.message); }
-  };
-
-  const fetchHeads = async () => {
-    try {
-      const res = await axios.get(`${API}/admin/users`);
-      setAllHeads(res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts', 'manager_mobile', 'manager_accounts'].includes(u.role)));
-    } catch (err) { devLog('Failed to load heads:', err.message); }
-  };
+  const { data: stores = [], refetch: refetchStores } = useFetch(['admin', 'stores'], '/admin/stores', { staleTime: 60_000 });
+  const { data: allUsersRaw = [] } = useFetch(['admin', 'users'], '/admin/users', { staleTime: 60_000 });
+  const allHeads = useMemo(() => allUsersRaw.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts', 'manager_mobile', 'manager_accounts'].includes(u.role)), [allUsersRaw]);
 
   const handleCreate = async () => {
     try {
       const payload = { ...formData, latitude: formData.latitude ? parseFloat(formData.latitude) : null, longitude: formData.longitude ? parseFloat(formData.longitude) : null };
       if (editMode) { await axios.put(`${API}/admin/stores/${currentStore.id}`, payload); toast.success('Store updated'); }
       else { await axios.post(`${API}/admin/stores`, payload); toast.success('Store created'); }
-      setOpen(false); resetForm(); fetchStores();
+      setOpen(false); resetForm(); refetchStores();
     } catch (err) { toast.error(err.response?.data?.detail || 'Failed to save store'); }
   };
 
@@ -65,7 +54,7 @@ const StoresManagement = () => {
 
   const handleDelete = async (storeId) => {
     if (!window.confirm('Are you sure you want to delete this store?')) return;
-    try { await axios.delete(`${API}/admin/stores/${storeId}`); toast.success('Store deleted'); fetchStores(); }
+    try { await axios.delete(`${API}/admin/stores/${storeId}`); toast.success('Store deleted'); refetchStores(); }
     catch { toast.error('Failed to delete store'); }
   };
 
@@ -90,8 +79,8 @@ const StoresManagement = () => {
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Store Management</h2>
         <div className="flex space-x-2">
-          <BulkUpdateCoordinates onUploadComplete={fetchStores} />
-          <BulkUploadStores onUploadComplete={fetchStores} />
+          <BulkUpdateCoordinates onUploadComplete={refetchStores} />
+          <BulkUploadStores onUploadComplete={refetchStores} />
           <Button className="btn-primary" onClick={() => setOpen(true)} data-testid="create-store-button">
             <StoreIcon className="w-4 h-4 mr-2" />Create Store
           </Button>

@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Download } from 'lucide-react';
@@ -12,7 +13,6 @@ import MobileAuditAnalyticsCard from './MobileAuditAnalyticsCard';
 import AnalyticsCharts from './AnalyticsCharts';
 import StorePerformanceTable from './StorePerformanceTable';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
-import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -20,44 +20,29 @@ const API = `${BACKEND_URL}/api`;
 const AdminDetailedAnalytics = ({ apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
   const [period, setPeriod] = useState('monthly');
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [filters, setFilters] = useState({ startDate: '', endDate: '', storeId: 'all' });
-  const [stores, setStores] = useState([]);
 
-  useEffect(() => {
-    fetchStores();
-    fetchDetailedAnalytics();
-  }, [period]);
+  const { data: stores = [] } = useQuery({
+    queryKey: ['stores', base],
+    queryFn: async () => { const { data } = await axios.get(`${base}/stores`); return data; },
+    staleTime: 60_000,
+  });
 
-  const fetchStores = async () => {
-    try {
-      const response = await axios.get(`${base}/stores`);
-      setStores(response.data);
-    } catch (error) {
-      devLog('Failed to load stores:', error.message);
-    }
-  };
+  const analyticsParams = useMemo(() => {
+    const p = new URLSearchParams({ period });
+    if (filters.startDate) p.append('start_date', filters.startDate);
+    if (filters.endDate) p.append('end_date', filters.endDate);
+    if (filters.storeId && filters.storeId !== 'all') p.append('store_id', filters.storeId);
+    return p.toString();
+  }, [period, filters]);
 
-  const fetchDetailedAnalytics = async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const params = new URLSearchParams({ period });
-      if (filters.startDate) params.append('start_date', filters.startDate);
-      if (filters.endDate) params.append('end_date', filters.endDate);
-      if (filters.storeId && filters.storeId !== 'all') params.append('store_id', filters.storeId);
-      const response = await axios.get(`${base}/detailed-analytics?${params.toString()}`);
-      setAnalytics(response.data);
-    } catch (error) {
-      setLoadError(error.response?.data?.detail || error.message || 'Failed to load analytics — server may be busy');
-      toast.error('Failed to load analytics — retrying may help');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: analytics, isLoading: loading, error: loadErrorObj, refetch: refetchAnalytics } = useQuery({
+    queryKey: ['detailed-analytics', base, analyticsParams],
+    queryFn: async () => { const { data } = await axios.get(`${base}/detailed-analytics?${analyticsParams}`); return data; },
+    staleTime: 30_000,
+  });
+  const loadError = loadErrorObj?.response?.data?.detail || loadErrorObj?.message || null;
 
   const handleExport = async () => {
     setExporting(true);
@@ -79,13 +64,13 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
   };
 
   const applyFilters = () => {
-    fetchDetailedAnalytics();
+    refetchAnalytics();
     toast.success('Filters applied');
   };
 
   const resetFilters = () => {
     setFilters({ startDate: '', endDate: '', storeId: 'all' });
-    fetchDetailedAnalytics();
+    refetchAnalytics();
     toast.success('Filters reset');
   };
 
@@ -98,7 +83,7 @@ const AdminDetailedAnalytics = ({ apiPrefix }) => {
       <div className="text-center py-12 space-y-4">
         <p className="text-red-600 font-medium">Failed to load analytics</p>
         <p className="text-sm text-muted-foreground">{loadError}</p>
-        <Button onClick={fetchDetailedAnalytics} variant="outline">Retry</Button>
+        <Button onClick={() => refetchAnalytics()} variant="outline">Retry</Button>
       </div>
     );
   }

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -25,9 +26,6 @@ const API = `${BACKEND_URL}/api`;
 
 const ManagerDashboard = () => {
   const { user, logout } = useAuth();
-  const [tasks, setTasks] = useState([]);
-  const [todayStatus, setTodayStatus] = useState(null);
-  const [submissions, setSubmissions] = useState([]);
   const [selectedTask, setSelectedTask] = useState(null);
   const [uploadedImages, setUploadedImages] = useState([]);
   const [uploading, setUploading] = useState(false);
@@ -35,44 +33,26 @@ const ManagerDashboard = () => {
   const [textResponse, setTextResponse] = useState('');
   const [currentMinute, setCurrentMinute] = useState(Date.now());
 
-  // Re-render every 60s so start-time checks stay fresh
   useEffect(() => {
     const timer = setInterval(() => setCurrentMinute(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
 
-  const fetchTasks = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API}/manager/tasks`);
-      setTasks(response.data);
-    } catch (err) {
-      toast.error('Failed to load tasks');
-    }
-  }, []);
-
-  const fetchTodayStatus = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API}/manager/today-status`);
-      setTodayStatus(response.data);
-    } catch (err) {
-      toast.error('Failed to load status');
-    }
-  }, []);
-
-  const fetchSubmissions = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API}/manager/submissions`);
-      setSubmissions(response.data);
-    } catch (err) {
-      toast.error('Failed to load submissions');
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchTasks();
-    fetchTodayStatus();
-    fetchSubmissions();
-  }, [fetchTasks, fetchTodayStatus, fetchSubmissions]);
+  const { data: tasks = [], refetch: refetchTasks } = useQuery({
+    queryKey: ['manager', 'tasks'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/manager/tasks`); return data; },
+    staleTime: 20_000,
+  });
+  const { data: todayStatus = null, refetch: refetchTodayStatus } = useQuery({
+    queryKey: ['manager', 'today-status'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/manager/today-status`); return data; },
+    staleTime: 20_000,
+  });
+  const { data: submissions = [], refetch: refetchSubmissions } = useQuery({
+    queryKey: ['manager', 'submissions'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/manager/submissions`); return data; },
+    staleTime: 20_000,
+  });
 
   const handleImageUpload = async (e) => {
     const files = Array.from(e.target.files);
@@ -169,8 +149,8 @@ const ManagerDashboard = () => {
       setSelectedTask(null);
       setUploadedImages([]);
       setTextResponse('');
-      fetchTodayStatus();
-      fetchSubmissions();
+      refetchTodayStatus();
+      refetchSubmissions();
     } catch (error) {
       toast.error(error.response?.data?.detail || error.message || 'Failed to submit task');
     } finally {

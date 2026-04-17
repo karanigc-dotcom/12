@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -9,7 +10,6 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 
 const PRICE_LABELS = {
   at_mop1: 'Incentive only if unit price >= MOP1',
@@ -40,8 +40,6 @@ const getPriceConditionLabel = (rule) => {
 };
 
 const IncentiveManagement = () => {
-  const [rules, setRules] = useState([]);
-  const [overview, setOverview] = useState(null);
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -54,14 +52,8 @@ const IncentiveManagement = () => {
   });
   const [newSlab, setNewSlab] = useState({ minQty: '', amount: '' });
 
-  const fetchRules = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-rules`); setRules(r.data); } catch (err) { devLog('Fetch error:', err.message); }
-  }, []);
-  const fetchOverview = useCallback(async () => {
-    try { const r = await axios.get(`${API}/admin/incentive-overview?month=${month}`); setOverview(r.data); } catch (err) { devLog('Fetch error:', err.message); }
-  }, [month]);
-
-  useEffect(() => { fetchRules(); fetchOverview(); }, [fetchRules, fetchOverview]);
+  const { data: rules = [], refetch: refetchRules } = useFetch(['admin', 'incentive-rules'], '/admin/incentive-rules', { staleTime: 30_000 });
+  const { data: overview } = useFetch(['admin', 'incentive-overview', month], `/admin/incentive-overview?month=${month}`, { staleTime: 30_000 });
 
   const handleSave = async () => {
     if (!form.name || !form.category) { toast.error('Name and Category required'); return; }
@@ -70,7 +62,7 @@ const IncentiveManagement = () => {
     try {
       if (editMode) { await axios.put(`${API}/admin/incentive-rules/${current.id}`, payload); }
       else { await axios.post(`${API}/admin/incentive-rules`, payload); }
-      toast.success(editMode ? 'Updated' : 'Created'); setOpen(false); resetForm(); fetchRules();
+      toast.success(editMode ? 'Updated' : 'Created'); setOpen(false); resetForm(); refetchRules();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
@@ -84,7 +76,7 @@ const IncentiveManagement = () => {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this rule?')) return;
-    await axios.delete(`${API}/admin/incentive-rules/${id}`); toast.success('Deleted'); fetchRules();
+    await axios.delete(`${API}/admin/incentive-rules/${id}`); toast.success('Deleted'); refetchRules();
   };
 
   const resetForm = () => {
@@ -99,7 +91,7 @@ const IncentiveManagement = () => {
   };
 
   const handleRecalc = async () => {
-    try { await axios.post(`${API}/admin/recalculate-incentives?month=${month}`); toast.success('Recalculated'); fetchOverview(); }
+    try { await axios.post(`${API}/admin/recalculate-incentives?month=${month}`); toast.success('Recalculated'); }
     catch (e) { toast.error('Failed'); }
   };
 
@@ -142,7 +134,7 @@ const IncentiveManagement = () => {
             const file = e.target.files?.[0]; if (!file) return;
             const fd = new FormData(); fd.append('file', file);
             try { const r = await axios.post(`${API}/admin/upload-sales`, fd, {headers:{'Content-Type':'multipart/form-data'}});
-              toast.success(`${r.data.success} sales uploaded`); fetchOverview();
+              toast.success(`${r.data.success} sales uploaded`);
             } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
           }} /><Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Upload Sales</span></Button></label>
           <span className="text-xs text-muted-foreground self-center">{overview?.activeSales || 0} active transactions this month</span>
@@ -169,7 +161,7 @@ const IncentiveManagement = () => {
                 const file = e.target.files?.[0]; if (!file) return;
                 const fd = new FormData(); fd.append('file', file);
                 try { const r = await axios.post(`${API}/admin/bulk-upload-incentive-rules`, fd, {headers:{'Content-Type':'multipart/form-data'}});
-                  toast.success(`${r.data.success} rules created, ${r.data.errors.length} errors`); fetchRules();
+                  toast.success(`${r.data.success} rules created, ${r.data.errors.length} errors`); refetchRules();
                 } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
               }} /><Button variant="outline" size="sm" asChild><span><Upload className="w-3 h-3 mr-1" />Bulk Upload</span></Button></label>
               <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>

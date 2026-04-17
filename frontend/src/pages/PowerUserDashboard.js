@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -19,34 +20,28 @@ import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import DailyTracker from '@/components/admin/DailyTracker';
-import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const PowerVoiceNotes = () => {
-  const [filterOptions, setFilterOptions] = useState(null);
-  useEffect(() => {
-    axios.get(`${API}/leads/filter-options`).then(res => setFilterOptions(res.data)).catch(() => {});
-  }, []);
+  const { data: filterOptions } = useQuery({
+    queryKey: ['leads', 'filter-options'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/filter-options`); return data; },
+    staleTime: 60_000,
+  });
   return <VoiceNotesDashboard filterOptions={filterOptions} />;
 };
 
 const PowerUserDashboard = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const [stats, setStats] = useState(null);
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API}/power/analytics`);
-      setStats(response.data);
-    } catch (error) {
-      devLog('Failed to load stats:', error.message);
-    }
-  }, []);
-
-  useEffect(() => { fetchStats(); }, [fetchStats]);
+  const { data: stats } = useQuery({
+    queryKey: ['power', 'analytics'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/power/analytics`); return data; },
+    staleTime: 30_000,
+  });
 
   const navItems = [
     { path: '/power', label: 'Overview', icon: BarChart3 },
