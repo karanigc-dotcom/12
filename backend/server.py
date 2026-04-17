@@ -48,10 +48,27 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS middleware
+# CORS middleware — allow same-origin (relative URLs) + configured origins
+_cors_raw = CORS_ORIGINS.split(',') if CORS_ORIGINS and CORS_ORIGINS != '*' else []
+_cors_origins = [o.strip() for o in _cors_raw if o.strip() and '*' not in o]
+_cors_patterns = [o.strip().replace('*.', '') for o in _cors_raw if '*' in o]
+
+
+def _origin_allowed(origin: str) -> bool:
+    if not origin:
+        return True  # same-origin requests have no Origin header
+    if origin in _cors_origins:
+        return True
+    for pat in _cors_patterns:
+        if origin.endswith(pat):
+            return True
+    return False
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS.split(',') if CORS_ORIGINS != '*' else ['*'],
+    allow_origins=_cors_origins or ['*'],
+    allow_origin_regex=r'https://.*\.valueplusretail\.com' if _cors_patterns else None,
     allow_credentials=True,
     allow_methods=['*'],
     allow_headers=['*'],
