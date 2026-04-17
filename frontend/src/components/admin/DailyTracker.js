@@ -34,8 +34,8 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
   const [selectedDate, setSelectedDate] = useState('');
   const [expandedHead, setExpandedHead] = useState(null);
 
-  const base = `${process.env.REACT_APP_BACKEND_URL}${apiPrefix}`;
-  const { data, isLoading: loading, refetch: fetchData } = useQuery({
+  const base = apiPrefix;
+  const { data, isLoading: loading, error, refetch: fetchData } = useQuery({
     queryKey: ['daily-tracker', apiPrefix, selectedDate],
     queryFn: async () => {
       const params = selectedDate ? `?date=${selectedDate}` : '';
@@ -43,10 +43,17 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
       return data;
     },
     staleTime: 20_000,
+    retry: 2,
   });
 
   if (loading && !data) return <div className="text-center py-12 text-muted-foreground">Loading tracker...</div>;
-  if (!data) return <div className="text-center py-12 text-red-500">Failed to load</div>;
+  if (error || !data) return (
+    <div className="text-center py-12">
+      <p className="text-red-500 mb-2">Failed to load daily tracker</p>
+      <p className="text-xs text-muted-foreground mb-3">{error?.response?.data?.detail || error?.message || 'Server may be busy'}</p>
+      <Button variant="outline" size="sm" onClick={() => fetchData()}>Retry</Button>
+    </div>
+  );
 
   const heads = data.heads || [];
   const totalStores = heads.reduce((s, h) => s + h.totalStores, 0);

@@ -1178,7 +1178,9 @@ HEAD_FIELD_MAP = {
 
 
 async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dict:
-    """Fetch all data needed for the daily tracker."""
+    """Fetch all data needed for the daily tracker — parallelized for production."""
+    import asyncio
+
     sf = store_filter or {}
     store_fields = {'_id': 0, 'storeId': 1, 'name': 1}
     for field in HEAD_FIELD_MAP.values():
@@ -1196,34 +1198,29 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
                 head_type_map.setdefault(hid, label)
 
     head_ids = list(head_store_map.keys())
-    head_users = await db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'id': 1, 'email': 1}).to_list(200)
-
     all_store_ids = [s['storeId'] for s in stores]
-    managers = await db.users.find(
-        {'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}, 'storeId': {'$in': all_store_ids}},
-        {'_id': 0, 'id': 1, 'email': 1, 'role': 1, 'storeId': 1}
-    ).to_list(2000)
-
-    task_templates = await db.task_templates.find(
-        {'$or': [{'isActive': True}, {'isActive': {'$exists': False}}]}, {'_id': 0, 'id': 1}
-    ).to_list(100)
-
     sub_filter = {'date': query_date}
-    if all_store_ids:
-        sub_filter['storeId'] = {'$in': all_store_ids}
-    submissions = await db.submissions.find(
-        sub_filter, {'_id': 0, 'storeId': 1, 'storeManagerId': 1, 'taskTemplateId': 1}
-    ).to_list(MAX_PAGE_SIZE)
-
     audit_filter = {'date': query_date}
-    if all_store_ids:
-        audit_filter['storeId'] = {'$in': all_store_ids}
-    audits = await db.mobile_audit_tasks.find(audit_filter, {'_id': 0, 'storeId': 1, 'status': 1}).to_list(500)
-
     conf_filter = {'date': query_date}
     if all_store_ids:
+        sub_filter['storeId'] = {'$in': all_store_ids}
+        audit_filter['storeId'] = {'$in': all_store_ids}
         conf_filter['storeId'] = {'$in': all_store_ids}
-    confirmations = await db.attendance_confirmations.find(conf_filter, {'_id': 0, 'storeId': 1}).to_list(500)
+
+    # Fire all independent queries in parallel
+    head_users, managers, task_templates, submissions, audits, confirmations = await asyncio.gather(
+        db.users.find({'id': {'$in': head_ids}}, {'_id': 0, 'id': 1, 'email': 1}).to_list(200),
+        db.users.find(
+            {'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}, 'storeId': {'$in': all_store_ids}},
+            {'_id': 0, 'id': 1, 'email': 1, 'role': 1, 'storeId': 1}
+        ).to_list(2000),
+        db.task_templates.find(
+            {'$or': [{'isActive': True}, {'isActive': {'$exists': False}}]}, {'_id': 0, 'id': 1}
+        ).to_list(100),
+        db.submissions.find(sub_filter, {'_id': 0, 'storeId': 1, 'storeManagerId': 1, 'taskTemplateId': 1}).to_list(MAX_PAGE_SIZE),
+        db.mobile_audit_tasks.find(audit_filter, {'_id': 0, 'storeId': 1, 'status': 1}).to_list(500),
+        db.attendance_confirmations.find(conf_filter, {'_id': 0, 'storeId': 1}).to_list(500),
+    )
 
     return {
         'head_store_map': head_store_map,
