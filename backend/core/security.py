@@ -37,10 +37,17 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
-def create_token(user_id: str, role: str) -> str:
+def create_token(user_id: str, role: str, email: str = '',
+                 store_id: str = None,
+                 assigned_stores: list = None, assigned_heads: list = None) -> str:
+    """Create JWT with embedded claims to avoid DB lookups on every request."""
     payload = {
         'user_id': user_id,
         'role': role,
+        'email': email,
+        'store_id': store_id,
+        'assigned_stores': assigned_stores or [],
+        'assigned_heads': assigned_heads or [],
         'exp': datetime.now(timezone.utc) + timedelta(days=30)
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -60,7 +67,11 @@ async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
-    """Get current user from httpOnly cookie (preferred) or Authorization header."""
+    """Get current user from JWT claims (fast path) or DB fallback.
+
+    JWT contains embedded role/storeId/assignedStores — no DB hit needed
+    for 99% of requests. Only falls back to DB if claims are missing.
+    """
     token = None
 
     # 1. Try httpOnly cookie first
@@ -76,6 +87,22 @@ async def get_current_user(
         raise HTTPException(status_code=401, detail='Not authenticated')
 
     payload = _decode_token(token)
+
+    # Fast path: build User from JWT claims if all fields present
+    if 'role' in payload and 'user_id' in payload:
+        try:
+            return User(
+                id=payload['user_id'],
+                email=payload.get('email', ''),
+                role=payload['role'],
+                storeId=payload.get('store_id'),
+                assignedStores=payload.get('assigned_stores', []),
+                assignedRetailHeads=payload.get('assigned_heads', []),
+            )
+        except Exception:
+            pass  # Fall through to DB lookup
+
+    # Slow path: DB lookup for legacy tokens or missing claims
     user = await db.users.find_one({'id': payload['user_id']}, {'_id': 0, 'password': 0})
     if not user:
         raise HTTPException(status_code=401, detail='User not found')

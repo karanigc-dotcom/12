@@ -39,7 +39,13 @@ async def login(request: LoginRequest, response: Response, req: Request):
     # Clear attempts on success
     _login_attempts.pop(rate_key, None)
 
-    token = create_token(user['id'], user['role'])
+    token = create_token(
+        user['id'], user['role'],
+        email=user.get('email', ''),
+        store_id=user.get('storeId'),
+        assigned_stores=user.get('assignedStores', []),
+        assigned_heads=user.get('assignedRetailHeads', []),
+    )
     user_obj = User(**{k: v for k, v in user.items() if k != 'password'})
 
     # Set httpOnly cookie for secure token storage

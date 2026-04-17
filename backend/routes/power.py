@@ -11,6 +11,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from core.security import User, get_current_user
 from core.database import db
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, IST_OFFSET
+from services.store_access import get_store_ids_for_user, get_visible_stores_for_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/power", tags=["Power User"])
@@ -21,35 +22,12 @@ def require_power_user(current_user: User):
         raise HTTPException(status_code=403, detail='Power user access required')
 
 
-async def get_visible_store_ids(current_user: User) -> List[str]:
-    """Get all store IDs visible to a power user based on their assigned retail heads."""
-    head_ids = current_user.assignedRetailHeads or []
-    if not head_ids:
-        return []
-    stores = await db.stores.find(
-        {'retailHeadId': {'$in': head_ids}},
-        {'_id': 0, 'storeId': 1}
-    ).to_list(MAX_PAGE_SIZE)
-    return [s['storeId'] for s in stores]
-
-
-async def get_visible_stores(current_user: User) -> list:
-    """Get full store docs visible to a power user."""
-    head_ids = current_user.assignedRetailHeads or []
-    if not head_ids:
-        return []
-    return await db.stores.find(
-        {'retailHeadId': {'$in': head_ids}},
-        {'_id': 0}
-    ).to_list(MAX_PAGE_SIZE)
-
-
 # ==================== ANALYTICS ====================
 
 @router.get('/analytics')
 async def power_analytics(current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
 
     total_stores = len(store_ids)
     total_submissions = await db.submissions.count_documents({'storeId': {'$in': store_ids}})
@@ -91,7 +69,7 @@ async def power_get_users(current_user: User = Depends(get_current_user)):
 async def power_get_stores(current_user: User = Depends(get_current_user)):
     """Return stores visible to this power user."""
     require_power_user(current_user)
-    stores = await get_visible_stores(current_user)
+    stores = await get_visible_stores_for_user(current_user)
     return stores
 
 
@@ -118,7 +96,7 @@ async def power_yesterday_summary(
     total_days = (end_dt - start_dt).days + 1
     date_list = [(start_dt + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(total_days)]
 
-    stores = await get_visible_stores(current_user)
+    stores = await get_visible_stores_for_user(current_user)
     store_ids = [s['storeId'] for s in stores]
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
@@ -253,8 +231,8 @@ async def power_yesterday_summary(
 @router.get('/detailed-analytics')
 async def power_detailed_analytics(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
-    stores = await get_visible_stores(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
+    stores = await get_visible_stores_for_user(current_user)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
 
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
@@ -336,7 +314,7 @@ async def power_all_submissions(
     current_user: User = Depends(get_current_user),
 ):
     require_power_user(current_user)
-    visible_ids = await get_visible_store_ids(current_user)
+    visible_ids = await get_store_ids_for_user(current_user)
     page_size = min(page_size, MAX_PAGE_SIZE)
     skip = (page - 1) * page_size
 
@@ -374,7 +352,7 @@ async def power_all_submissions(
 @router.get('/export-report')
 async def power_export_report(period: str = 'monthly', current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
 
     end_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     start_date = (datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d') if period != 'daily' else end_date
@@ -415,7 +393,7 @@ async def power_export_report(period: str = 'monthly', current_user: User = Depe
 @router.get('/failed-audits')
 async def power_failed_audits(current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
 
     audits = await db.failed_audit_resolutions.find(
         {'storeId': {'$in': store_ids}, 'status': {'$in': ['pending', 'resolution_submitted']}},
@@ -450,7 +428,7 @@ async def power_review_failed_audit(
     current_user: User = Depends(get_current_user),
 ):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
 
     res = await db.failed_audit_resolutions.find_one({'id': resolution_id}, {'_id': 0})
     if not res:
@@ -491,7 +469,7 @@ async def power_review_failed_audit(
 @router.get('/mobile-inventory-stats')
 async def power_mobile_inventory_stats(current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
     total_inv = await db.mobile_inventory.count_documents({'uploadDate': today, 'storeId': {'$in': store_ids}})
@@ -513,7 +491,7 @@ async def power_mobile_inventory_stats(current_user: User = Depends(get_current_
 @router.get('/mobile-audit-results')
 async def power_mobile_audit_results(date: str = None, current_user: User = Depends(get_current_user)):
     require_power_user(current_user)
-    store_ids = await get_visible_store_ids(current_user)
+    store_ids = await get_store_ids_for_user(current_user)
     query = {'storeId': {'$in': store_ids}, 'date': date or datetime.now(timezone.utc).strftime('%Y-%m-%d')}
     audits = await db.mobile_audit_tasks.find(query, {'_id': 0}).to_list(500)
 

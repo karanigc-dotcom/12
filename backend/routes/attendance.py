@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+import asyncio
 import io
 import logging
 from openpyxl import Workbook
@@ -53,15 +54,13 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
     if brand and brand != 'all':
         p_query['brand'] = brand
 
-    total = await db.promoters.count_documents(p_query)
-    all_brands = await db.promoters.distinct('brand', {'status': ACTIVE_STATUS} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
-
     att_query = {'date': today}
     if store_ids:
         att_query['storeId'] = {'$in': store_ids}
     if brand and brand != 'all':
         att_query['brand'] = brand
 
+    # Phase 1: Fire all independent queries in parallel
     att_pipeline = [
         {'$match': att_query},
         {'$group': {'_id': None,
@@ -70,28 +69,11 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
                     'presentIds': {'$addToSet': {'$cond': [{'$eq': ['$present', True]}, '$promoterId', None]}},
         }}
     ]
-    att_agg = await db.promoter_attendance.aggregate(att_pipeline).to_list(1)
-    att_data = att_agg[0] if att_agg else {'present': 0, 'weekOff': 0, 'presentIds': []}
-    present_today = att_data['present']
-    week_off_today = att_data['weekOff']
-    absent_today = max(total - present_today - week_off_today, 0)
-
     brand_pipeline = [{'$match': p_query}, {'$group': {'_id': '$brand', 'total': {'$sum': 1}}}]
-    brand_agg = await db.promoters.aggregate(brand_pipeline).to_list(100)
-    brand_totals = {b['_id']: b['total'] for b in brand_agg}
-
     brand_present_pipeline = [
         {'$match': {**att_query, 'present': True, 'weekOff': {'$ne': True}}},
         {'$group': {'_id': '$brand', 'present': {'$sum': 1}}}
     ]
-    brand_present = await db.promoter_attendance.aggregate(brand_present_pipeline).to_list(100)
-    brand_present_map = {b['_id']: b['present'] for b in brand_present}
-
-    brand_stats = [{'brand': b, 'total': brand_totals.get(b, 0),
-                    'present': brand_present_map.get(b, 0),
-                    'percentage': round(brand_present_map.get(b, 0) / brand_totals[b] * 100) if brand_totals.get(b) else 0}
-                   for b in brand_totals]
-
     freq_pipeline = [
         {'$match': {'date': {'$gte': thirty_days_ago, '$lte': today}, 'present': False, 'weekOff': {'$ne': True}} | ({'storeId': {'$in': store_ids}} if store_ids else {})},
         {'$group': {'_id': '$promoterId', 'promoterName': {'$first': '$promoterName'}, 'brand': {'$first': '$brand'},
@@ -99,11 +81,32 @@ async def _build_promoter_dashboard(store_ids: list = None, brand: str = None):
         {'$match': {'count': {'$gte': 3}}},
         {'$sort': {'count': -1}}, {'$limit': 50}
     ]
-    frequent_absent = await db.promoter_attendance.aggregate(freq_pipeline).to_list(50)
 
-    ver_count = await db.promoter_verifications.count_documents({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {}))
+    (total, all_brands, att_agg, brand_agg, brand_present, frequent_absent, ver_count) = await asyncio.gather(
+        db.promoters.count_documents(p_query),
+        db.promoters.distinct('brand', {'status': ACTIVE_STATUS} | ({'storeId': {'$in': store_ids}} if store_ids else {})),
+        db.promoter_attendance.aggregate(att_pipeline).to_list(1),
+        db.promoters.aggregate(brand_pipeline).to_list(100),
+        db.promoter_attendance.aggregate(brand_present_pipeline).to_list(100),
+        db.promoter_attendance.aggregate(freq_pipeline).to_list(50),
+        db.promoter_verifications.count_documents({'date': today} | ({'storeId': {'$in': store_ids}} if store_ids else {})),
+    )
+
+    att_data = att_agg[0] if att_agg else {'present': 0, 'weekOff': 0, 'presentIds': []}
+    present_today = att_data['present']
+    week_off_today = att_data['weekOff']
+    absent_today = max(total - present_today - week_off_today, 0)
+
+    brand_totals = {b['_id']: b['total'] for b in brand_agg}
+    brand_present_map = {b['_id']: b['present'] for b in brand_present}
+    brand_stats = [{'brand': b, 'total': brand_totals.get(b, 0),
+                    'present': brand_present_map.get(b, 0),
+                    'percentage': round(brand_present_map.get(b, 0) / brand_totals[b] * 100) if brand_totals.get(b) else 0}
+                   for b in brand_totals]
+
     pending_ver = max(present_today - ver_count, 0)
 
+    # Phase 2: Store gaps (separate because it's expensive and optional)
     store_gaps = []
     try:
         gap_pipeline = [
@@ -262,8 +265,6 @@ async def _attendance_analytics(
         att_query['promoterId'] = promoter_id
 
     total_promoters = await db.promoters.count_documents(p_query)
-    all_brands = await db.promoters.distinct('brand', p_query)
-    all_stores = await db.promoters.distinct('storeId', p_query)
 
     trend_pipeline = [
         {'$match': att_query},
@@ -273,8 +274,6 @@ async def _attendance_analytics(
                     'total': {'$sum': 1}}},
         {'$sort': {'_id': 1}},
     ]
-    trend_data = await db.promoter_attendance.aggregate(trend_pipeline).to_list(366)
-
     brand_pipeline = [
         {'$match': att_query},
         {'$group': {'_id': '$brand',
@@ -282,8 +281,6 @@ async def _attendance_analytics(
                     'total': {'$sum': 1}}},
         {'$sort': {'_id': 1}},
     ]
-    brand_data = await db.promoter_attendance.aggregate(brand_pipeline).to_list(100)
-
     store_pipeline = [
         {'$match': att_query},
         {'$group': {'_id': '$storeId', 'storeName': {'$first': '$storeName'},
@@ -291,7 +288,15 @@ async def _attendance_analytics(
                     'total': {'$sum': 1}}},
         {'$sort': {'storeName': 1}},
     ]
-    store_data = await db.promoter_attendance.aggregate(store_pipeline).to_list(500)
+
+    # Fire all independent queries in parallel
+    all_brands, all_stores, trend_data, brand_data, store_data = await asyncio.gather(
+        db.promoters.distinct('brand', p_query),
+        db.promoters.distinct('storeId', p_query),
+        db.promoter_attendance.aggregate(trend_pipeline).to_list(366),
+        db.promoter_attendance.aggregate(brand_pipeline).to_list(100),
+        db.promoter_attendance.aggregate(store_pipeline).to_list(500),
+    )
 
     num_days = len(trend_data) or 1
     total_present = sum(d['present'] for d in trend_data)

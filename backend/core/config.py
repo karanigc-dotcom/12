@@ -12,7 +12,7 @@ MONGO_URL = os.environ['MONGO_URL']
 DB_NAME = os.environ['DB_NAME']
 
 # JWT Configuration
-JWT_SECRET = os.environ.get('JWT_SECRET', 'valueplus-retail-jwt-secret-key-2026-secure')
+JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALGORITHM: str = 'HS256'
 
 # VAPID keys for push notifications
