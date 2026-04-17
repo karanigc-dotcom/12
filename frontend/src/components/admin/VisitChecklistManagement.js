@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -23,20 +24,16 @@ const HEAD_TYPES = [
 
 const VisitChecklistManagement = () => {
   const [activeTab, setActiveTab] = useState('head');
-  const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [currentItem, setCurrentItem] = useState(null);
   const [formData, setFormData] = useState({ title: '', description: '', order: 0, photoRequired: false });
 
-  useEffect(() => { fetchItems(); }, [activeTab]);
-
-  const fetchItems = async () => {
-    try {
-      const res = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`);
-      setItems(res.data);
-    } catch (err) { devLog("Fetch error:", err.message); }
-  };
+  const { data: items = [], refetch: fetchItems } = useQuery({
+    queryKey: ['admin', 'visit-checklist', activeTab],
+    queryFn: async () => { const { data } = await axios.get(`${API}/admin/visit-checklist?head_type=${activeTab}`); return data; },
+    staleTime: 30_000,
+  });
 
   const handleSave = async () => {
     if (!formData.title.trim()) { toast.error('Title is required'); return; }

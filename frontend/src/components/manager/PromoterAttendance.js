@@ -1,5 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
+import { useFetch } from '@/hooks/useFetch';
+import { useOptimisticAttendance } from '@/hooks/useOptimistic';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,9 +34,9 @@ const getPresenceStyle = (present) => {
   return 'bg-gray-50';
 };
 
+const ATTENDANCE_KEY = ['manager', 'store-promoters'];
+
 const PromoterAttendance = () => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState(null);
   const [removeReason, setRemoveReason] = useState('');
@@ -42,20 +45,16 @@ const PromoterAttendance = () => {
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', mobile: '', brand: '', category: 'Retail' });
-  const [brands, setBrands] = useState([]);
 
-  const fetchPromoters = useCallback(async () => {
-    setLoading(true);
-    try { const r = await axios.get(`${API}/manager/store-promoters`); setData(r.data); }
-    catch (err) { toast.error('Failed to load promoters'); }
-    finally { setLoading(false); }
-  }, []);
+  const { data, isLoading: loading, refetch: refetchPromoters } = useQuery({
+    queryKey: ATTENDANCE_KEY,
+    queryFn: async () => { const { data } = await axios.get(`${API}/manager/store-promoters`); return data; },
+    staleTime: 20_000,
+  });
+  const { data: brands = [] } = useFetch(['brands'], '/brands', { staleTime: 60_000 });
 
-  const fetchBrands = useCallback(async () => {
-    try { const r = await axios.get(`${API}/brands`); setBrands(r.data); } catch (err) { toast.error('Failed to load brands'); }
-  }, []);
-
-  useEffect(() => { fetchPromoters(); fetchBrands(); }, [fetchPromoters, fetchBrands]);
+  // Optimistic attendance mutation
+  const attendanceMutation = useOptimisticAttendance(ATTENDANCE_KEY);
 
   const handleAddRequest = async () => {
     if (!addForm.name || !addForm.brand) { toast.error('Name and Brand required'); return; }
@@ -63,7 +62,7 @@ const PromoterAttendance = () => {
     try {
       await axios.post(`${API}/manager/promoter-request`, { ...addForm, action: 'add' });
       toast.success('Add request submitted for approval');
-      setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); fetchPromoters();
+      setAddOpen(false); setAddForm({ name: '', mobile: '', brand: '', category: 'Retail' }); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -73,7 +72,7 @@ const PromoterAttendance = () => {
     setSubmitting(true);
     try {
       await axios.post(`${API}/manager/promoter-request`, { promoterId: removeTarget.id, action: 'remove', reason: removeReason, category: removeTarget.category });
-      toast.success('Remove request submitted'); setRemoveTarget(null); setRemoveReason(''); fetchPromoters();
+      toast.success('Remove request submitted'); setRemoveTarget(null); setRemoveReason(''); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -91,7 +90,7 @@ const PromoterAttendance = () => {
       if (editForm.brand && editForm.brand !== editTarget.brand) {
         toast.info('Brand change sent for review');
       }
-      setEditTarget(null); fetchPromoters();
+      setEditTarget(null); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setSubmitting(false); }
   };
@@ -100,7 +99,7 @@ const PromoterAttendance = () => {
     setConfirming(true);
     try {
       await axios.post(`${API}/manager/confirm-attendance`);
-      toast.success('Attendance confirmed!'); fetchPromoters();
+      toast.success('Attendance confirmed!'); refetchPromoters();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setConfirming(false); }
   };

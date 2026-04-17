@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { Upload, RefreshCw, AlertTriangle, CloudDownload, Plug } from 'lucide-react';
@@ -9,38 +10,33 @@ import TodayAuditTable from './TodayAuditTable';
 import FailedAuditsTable from './FailedAuditsTable';
 import AdminAuditReviewDialog from './AdminAuditReviewDialog';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
-import { devLog } from '@/utils/logger';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const MobileInventoryManagement = () => {
-  const [stats, setStats] = useState(null);
-  const [auditResults, setAuditResults] = useState([]);
-  const [failedAudits, setFailedAudits] = useState({ failedAudits: [], stats: {} });
-  const [loading, setLoading] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('today');
   const [selectedAudit, setSelectedAudit] = useState(null);
   const [sapSyncing, setSapSyncing] = useState(false);
   const [sapTesting, setSapTesting] = useState(false);
 
-  useEffect(() => { fetchData(); }, []);
+  const { data: stats, isLoading: loading, refetch: refetchAll } = useQuery({
+    queryKey: ['admin', 'mobile-inventory-stats'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/admin/mobile-inventory-stats`); return data; },
+    staleTime: 20_000,
+  });
+  const { data: auditResults = [] } = useQuery({
+    queryKey: ['admin', 'mobile-audit-results'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/admin/mobile-audit-results`); return data; },
+    staleTime: 20_000,
+  });
+  const { data: failedAudits = { failedAudits: [], stats: {} } } = useQuery({
+    queryKey: ['admin', 'failed-audits'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/admin/failed-audits`); return data; },
+    staleTime: 20_000,
+  });
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const [statsRes, auditRes, failedRes] = await Promise.all([
-        axios.get(`${API}/admin/mobile-inventory-stats`),
-        axios.get(`${API}/admin/mobile-audit-results`),
-        axios.get(`${API}/admin/failed-audits`)
-      ]);
-      setStats(statsRes.data);
-      setAuditResults(auditRes.data);
-      setFailedAudits(failedRes.data);
-    } catch (error) {
-      devLog('Failed to load mobile inventory data:', error.message);
-    } finally { setLoading(false); }
-  };
+  const fetchData = () => refetchAll();
 
   const handleSapTest = async () => {
     setSapTesting(true);

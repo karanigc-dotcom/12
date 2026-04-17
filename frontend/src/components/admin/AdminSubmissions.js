@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -11,7 +12,6 @@ import { format } from 'date-fns';
 import { Image as ImageIcon, Filter } from 'lucide-react';
 import Pagination from '@/components/ui/pagination-custom';
 import SubmissionDetailDialog from './SubmissionDetailDialog';
-import { devLog } from '@/utils/logger';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -19,51 +19,40 @@ const PAGE_SIZE = 12;
 
 const AdminSubmissions = ({ apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
-  const [submissions, setSubmissions] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
-  const [stores, setStores] = useState([]);
-  const [retailHeads, setRetailHeads] = useState([]);
   const [filters, setFilters] = useState({ status: 'all', storeId: 'all', retailHeadId: 'all', dateFrom: '', dateTo: '' });
 
-  const fetchStores = useCallback(async () => {
-    try { const res = await axios.get(`${base}/stores`); setStores(res.data); }
-    catch (err) { devLog('Failed to load stores:', err.message); }
-  }, [base]);
+  const { data: stores = [] } = useQuery({
+    queryKey: ['submissions-stores', base],
+    queryFn: async () => { const { data } = await axios.get(`${base}/stores`); return data; },
+    staleTime: 60_000,
+  });
+  const { data: retailHeadsRaw = [] } = useQuery({
+    queryKey: ['submissions-heads', base],
+    queryFn: async () => { const { data } = await axios.get(`${base}/users`); return data; },
+    staleTime: 60_000,
+  });
+  const retailHeads = useMemo(() => Array.isArray(retailHeadsRaw) ? retailHeadsRaw.filter(u => u.role === 'head') : retailHeadsRaw, [retailHeadsRaw]);
 
-  const fetchRetailHeads = useCallback(async () => {
-    try {
-      const res = await axios.get(`${base}/users`);
-      setRetailHeads(Array.isArray(res.data) ? res.data.filter(u => u.role === 'head') : res.data);
-    } catch (err) { devLog('Failed to load heads:', err.message); }
-  }, [base]);
+  const subParams = useMemo(() => {
+    const p = new URLSearchParams({ page: currentPage, page_size: PAGE_SIZE });
+    if (filters.dateFrom) p.append('date_from', filters.dateFrom);
+    if (filters.dateTo) p.append('date_to', filters.dateTo);
+    if (filters.status !== 'all') p.append('status', filters.status);
+    if (filters.storeId !== 'all') p.append('store_id', filters.storeId);
+    if (filters.retailHeadId !== 'all') p.append('retail_head_id', filters.retailHeadId);
+    return p.toString();
+  }, [currentPage, filters]);
 
-  useEffect(() => { fetchStores(); fetchRetailHeads(); }, [fetchStores, fetchRetailHeads]);
-  useEffect(() => { setCurrentPage(1); }, [filters.status, filters.storeId, filters.retailHeadId, filters.dateFrom, filters.dateTo]);
-
-  const fetchSubmissions = useCallback(async () => {
-    try {
-      const params = new URLSearchParams();
-      params.append('page', currentPage);
-      params.append('page_size', PAGE_SIZE);
-      if (filters.dateFrom) params.append('date_from', filters.dateFrom);
-      if (filters.dateTo) params.append('date_to', filters.dateTo);
-      if (filters.status !== 'all') params.append('status', filters.status);
-      if (filters.storeId !== 'all') params.append('store_id', filters.storeId);
-      if (filters.retailHeadId !== 'all') params.append('retail_head_id', filters.retailHeadId);
-
-      const res = await axios.get(`${base}/all-submissions?${params.toString()}`);
-      const data = res.data;
-      if (Array.isArray(data)) { setSubmissions(data); setTotalCount(data.length); }
-      else { setSubmissions(data.submissions || []); setTotalCount(data.total || 0); }
-    } catch (e) {
-      toast.error('Failed to load submissions');
-    }
-  }, [base, currentPage, filters]);
-
-  useEffect(() => { fetchSubmissions(); }, [fetchSubmissions]);
+  const { data: subData, refetch: refetchSubmissions } = useQuery({
+    queryKey: ['submissions', base, subParams],
+    queryFn: async () => { const { data } = await axios.get(`${base}/submissions?${subParams}`); return data; },
+    staleTime: 20_000,
+  });
+  const submissions = subData?.submissions || [];
+  const totalCount = subData?.total || 0;
 
   const filteredStoreOptions = filters.retailHeadId !== 'all'
     ? stores.filter(s => s.retailHeadId === filters.retailHeadId) : stores;

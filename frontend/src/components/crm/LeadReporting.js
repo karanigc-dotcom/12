@@ -1,52 +1,43 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { BarChart3, TrendingUp, Target, XCircle, Filter, RotateCcw, Users, Phone, Download } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const LeadReporting = () => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [options, setOptions] = useState({ retailHeads: [], stores: [], promoters: [] });
   const [selectedHead, setSelectedHead] = useState('all');
   const [selectedStore, setSelectedStore] = useState('all');
   const [selectedPromoter, setSelectedPromoter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const fetchOptions = useCallback(async () => {
-    try {
-      const res = await axios.get(`${API}/leads/filter-options`);
-      setOptions(res.data);
-    } catch (err) { devLog('Failed to load filter options:', err.message); }
-  }, []);
+  const { data: options = { retailHeads: [], stores: [], promoters: [] } } = useQuery({
+    queryKey: ['leads', 'filter-options'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/filter-options`); return data; },
+    staleTime: 60_000,
+  });
 
-  const fetchReport = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (selectedHead && selectedHead !== 'all') params.append('retail_head_id', selectedHead);
-      if (selectedStore && selectedStore !== 'all') params.append('store_id', selectedStore);
-      if (selectedPromoter && selectedPromoter !== 'all') params.append('promoter_id', selectedPromoter);
-      if (dateFrom) params.append('date_from', dateFrom);
-      if (dateTo) params.append('date_to', dateTo);
-      const res = await axios.get(`${API}/leads/report/summary?${params}`);
-      setData(res.data);
-    } catch (err) {
-      devLog('Failed to load lead report:', err.message);
-    } finally {
-      setLoading(false);
-    }
+  const reportParams = useMemo(() => {
+    const p = new URLSearchParams();
+    if (selectedHead && selectedHead !== 'all') p.append('retail_head_id', selectedHead);
+    if (selectedStore && selectedStore !== 'all') p.append('store_id', selectedStore);
+    if (selectedPromoter && selectedPromoter !== 'all') p.append('promoter_id', selectedPromoter);
+    if (dateFrom) p.append('date_from', dateFrom);
+    if (dateTo) p.append('date_to', dateTo);
+    return p.toString();
   }, [selectedHead, selectedStore, selectedPromoter, dateFrom, dateTo]);
 
-  useEffect(() => { fetchOptions(); }, [fetchOptions]);
-  useEffect(() => { fetchReport(); }, [fetchReport]);
+  const { data, isLoading: loading, refetch: fetchReport } = useQuery({
+    queryKey: ['lead-report-summary', reportParams],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/report/summary?${reportParams}`); return data; },
+    staleTime: 20_000,
+  });
 
   const clearFilters = () => {
     setSelectedHead('all'); setSelectedStore('all'); setSelectedPromoter('all');

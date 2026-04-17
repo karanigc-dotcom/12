@@ -1,48 +1,40 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Flame, Clock, AlertTriangle, TrendingUp, CalendarCheck, Target, Filter, RotateCcw, Download } from 'lucide-react';
-import { devLog } from '@/utils/logger';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const CrmDashboardView = () => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [retailHeads, setRetailHeads] = useState([]);
   const [selectedHead, setSelectedHead] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const fetchOptions = useCallback(async () => {
-    try {
-      const res = await axios.get(`${API}/leads/filter-options`);
-      setRetailHeads(res.data.retailHeads || []);
-    } catch (err) { devLog('Failed to load filter options:', err.message); }
-  }, []);
+  const { data: filterOpts } = useQuery({
+    queryKey: ['leads', 'filter-options'],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/filter-options`); return data; },
+    staleTime: 60_000,
+  });
+  const retailHeads = filterOpts?.retailHeads || [];
 
-  const fetchDashboard = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (selectedHead && selectedHead !== 'all') params.append('retail_head_id', selectedHead);
-      if (dateFrom) params.append('date_from', dateFrom);
-      if (dateTo) params.append('date_to', dateTo);
-      const res = await axios.get(`${API}/leads/dashboard/crm?${params}`);
-      setData(res.data);
-    } catch (err) {
-      devLog('Failed to load CRM dashboard:', err.message);
-    } finally {
-      setLoading(false);
-    }
+  const dashParams = useMemo(() => {
+    const p = new URLSearchParams();
+    if (selectedHead && selectedHead !== 'all') p.append('retail_head_id', selectedHead);
+    if (dateFrom) p.append('date_from', dateFrom);
+    if (dateTo) p.append('date_to', dateTo);
+    return p.toString();
   }, [selectedHead, dateFrom, dateTo]);
 
-  useEffect(() => { fetchOptions(); }, [fetchOptions]);
-  useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+  const { data, isLoading: loading, refetch: fetchDashboard } = useQuery({
+    queryKey: ['crm-dashboard', dashParams],
+    queryFn: async () => { const { data } = await axios.get(`${API}/leads/dashboard/crm?${dashParams}`); return data; },
+    staleTime: 20_000,
+  });
 
   const clearFilters = () => { setSelectedHead('all'); setDateFrom(''); setDateTo(''); };
 

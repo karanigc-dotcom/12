@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, Fragment } from 'react';
+import { useState, Fragment } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,25 +31,19 @@ const CompletionBar = ({ done, total }) => {
 };
 
 const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState('');
   const [expandedHead, setExpandedHead] = useState(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
+  const base = `${process.env.REACT_APP_BACKEND_URL}${apiPrefix}`;
+  const { data, isLoading: loading, refetch: fetchData } = useQuery({
+    queryKey: ['daily-tracker', apiPrefix, selectedDate],
+    queryFn: async () => {
       const params = selectedDate ? `?date=${selectedDate}` : '';
-      const res = await axios.get(`${apiPrefix}/daily-tracker${params}`);
-      setData(res.data);
-    } catch (err) {
-      toast.error('Failed to load daily tracker');
-    } finally {
-      setLoading(false);
-    }
-  }, [apiPrefix, selectedDate]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+      const { data } = await axios.get(`${base}/daily-tracker${params}`);
+      return data;
+    },
+    staleTime: 20_000,
+  });
 
   if (loading && !data) return <div className="text-center py-12 text-muted-foreground">Loading tracker...</div>;
   if (!data) return <div className="text-center py-12 text-red-500">Failed to load</div>;

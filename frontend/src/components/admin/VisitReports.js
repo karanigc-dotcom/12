@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { format, subDays, startOfDay } from 'date-fns';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,39 +19,34 @@ const ratingColor = (r) => r >= 7 ? 'text-green-600' : r >= 4 ? 'text-yellow-600
 
 const VisitReports = ({ apiPrefix = '/api/admin' }) => {
   const base = `${BACKEND_URL}${apiPrefix}`;
-  const [report, setReport] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [dateFrom, setDateFrom] = useState(subDays(new Date(), 30));
   const [dateTo, setDateTo] = useState(new Date());
   const [headFilter, setHeadFilter] = useState('all');
   const [headTypeFilter, setHeadTypeFilter] = useState('all');
-  const [heads, setHeads] = useState([]);
   const [selectedVisit, setSelectedVisit] = useState(null);
   const [visitDetail, setVisitDetail] = useState(null);
 
-  const fetchHeads = useCallback(async () => {
-    try {
-      const res = await axios.get(`${base}/users`);
-      setHeads(Array.isArray(res.data) ? res.data.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : res.data);
-    } catch (err) { devLog('Failed to load heads:', err.message); }
-  }, [base]);
+  const { data: headsRaw = [] } = useQuery({
+    queryKey: ['visit-heads', base],
+    queryFn: async () => { const { data } = await axios.get(`${base}/users`); return data; },
+    staleTime: 60_000,
+  });
+  const heads = useMemo(() => Array.isArray(headsRaw) ? headsRaw.filter(u => ['head', 'head_mobile', 'head_marketing', 'head_accounts'].includes(u.role)) : headsRaw, [headsRaw]);
 
-  useEffect(() => { fetchHeads(); }, [fetchHeads]);
-  useEffect(() => { fetchReport(); }, [fetchReport]);
+  const reportParams = useMemo(() => {
+    const p = new URLSearchParams();
+    p.append('date_from', format(dateFrom, 'yyyy-MM-dd'));
+    p.append('date_to', format(dateTo, 'yyyy-MM-dd'));
+    if (headFilter !== 'all') p.append('retail_head_id', headFilter);
+    if (headTypeFilter !== 'all') p.append('head_type', headTypeFilter);
+    return p.toString();
+  }, [dateFrom, dateTo, headFilter, headTypeFilter]);
 
-  const fetchReport = useCallback(async () => {
-    setLoading(true);
-    try {
-      const p = new URLSearchParams();
-      p.append('date_from', format(dateFrom, 'yyyy-MM-dd'));
-      p.append('date_to', format(dateTo, 'yyyy-MM-dd'));
-      if (headFilter !== 'all') p.append('retail_head_id', headFilter);
-      if (headTypeFilter !== 'all') p.append('head_type', headTypeFilter);
-      const res = await axios.get(`${base}/visit-reports?${p}`);
-      setReport(res.data);
-    } catch (err) { devLog('Failed to load report:', err.message); }
-    finally { setLoading(false); }
-  }, [base, dateFrom, dateTo, headFilter, headTypeFilter]);
+  const { data: report, isLoading: loading, refetch: fetchReport } = useQuery({
+    queryKey: ['visit-reports', base, reportParams],
+    queryFn: async () => { const { data } = await axios.get(`${base}/visit-reports?${reportParams}`); return data; },
+    staleTime: 20_000,
+  });
 
   const openDetail = async (visit) => {
     setSelectedVisit(visit);
