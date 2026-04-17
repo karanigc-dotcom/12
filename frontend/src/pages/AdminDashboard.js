@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -32,6 +33,7 @@ import CrmDashboardView from '@/components/crm/CrmDashboardView';
 import LeadReporting from '@/components/crm/LeadReporting';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import DailyTracker from '@/components/admin/DailyTracker';
+import PermissionAudit from '@/components/admin/PermissionAudit';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -52,6 +54,7 @@ const navGroups = [
       { path: '/admin/users', label: 'Users', icon: Users },
       { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
       { path: '/admin/stores', label: 'Stores', icon: Store },
+      { path: '/admin/permissions', label: 'Permissions', icon: Users },
     ],
   },
   {
@@ -113,19 +116,17 @@ const AdminVoiceNotes = () => {
 const AdminDashboard = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const [stats, setStats] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API}/admin/analytics`);
-      setStats(response.data);
-    } catch (err) {
-      toast.error('Failed to load analytics');
-    }
-  }, []);
-
-  useEffect(() => { fetchStats(); }, [fetchStats]);
+  // TanStack Query: admin overview stats (cached 30s)
+  const { data: stats } = useQuery({
+    queryKey: ['admin', 'analytics'],
+    queryFn: async () => {
+      const { data } = await axios.get(`${API}/admin/analytics`);
+      return data;
+    },
+    staleTime: 30_000,
+  });
 
   return (
     <div className="min-h-screen bg-surface flex">
@@ -202,6 +203,7 @@ const AdminDashboard = () => {
             <Route path="/users" element={<UsersManagement />} />
             <Route path="/tasks" element={<TasksManagement />} />
             <Route path="/stores" element={<StoresManagement />} />
+            <Route path="/permissions" element={<PermissionAudit />} />
             <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
             <Route path="/attendance" element={<AttendanceReport />} />
             <Route path="/visit-checklist" element={<VisitChecklistManagement />} />

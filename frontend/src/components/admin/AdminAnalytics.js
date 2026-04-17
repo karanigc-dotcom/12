@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import axios from 'axios';
 import { format, subDays, startOfDay } from 'date-fns';
+import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   CheckCircle, XCircle,
@@ -16,49 +17,41 @@ const API = `${BACKEND_URL}/api`;
 
 const AdminAnalytics = ({ stats, apiPrefix }) => {
   const base = apiPrefix ? `${BACKEND_URL}${apiPrefix}` : `${API}/admin`;
-  const [yesterdaySummary, setYesterdaySummary] = useState(null);
-  const [loadingSummary, setLoadingSummary] = useState(true);
-  const [summaryError, setSummaryError] = useState(null);
-  const [retailHeads, setRetailHeads] = useState([]);
   const [selectedRetailHead, setSelectedRetailHead] = useState('all');
 
-  // Date mode: 'single' or 'range'
   const [dateMode, setDateMode] = useState('single');
   const [selectedDate, setSelectedDate] = useState(subDays(new Date(), 1));
   const [rangeFrom, setRangeFrom] = useState(subDays(new Date(), 7));
   const [rangeTo, setRangeTo] = useState(subDays(new Date(), 1));
 
-  const fetchSummary = useCallback(async () => {
-    try {
-      setLoadingSummary(true);
-      setSummaryError(null);
-      let url = `${base}/yesterday-summary`;
-      if (dateMode === 'range') {
-        url += `?start_date=${format(rangeFrom, 'yyyy-MM-dd')}&end_date=${format(rangeTo, 'yyyy-MM-dd')}`;
-      } else {
-        url += `?date=${format(selectedDate, 'yyyy-MM-dd')}`;
-      }
-      const response = await axios.get(url);
-      setYesterdaySummary(response.data);
-    } catch (error) {
-      setSummaryError(error.response?.data?.detail || error.message || 'Failed to load — server may be busy');
-    } finally {
-      setLoadingSummary(false);
+  // Build query params for the summary
+  const summaryParams = useMemo(() => {
+    if (dateMode === 'range') {
+      return `?start_date=${format(rangeFrom, 'yyyy-MM-dd')}&end_date=${format(rangeTo, 'yyyy-MM-dd')}`;
     }
-  }, [base, dateMode, selectedDate, rangeFrom, rangeTo]);
+    return `?date=${format(selectedDate, 'yyyy-MM-dd')}`;
+  }, [dateMode, selectedDate, rangeFrom, rangeTo]);
 
-  const fetchRetailHeads = useCallback(async () => {
-    try {
-      const response = await axios.get(`${base}/users`);
-      const heads = response.data.filter(user => user.role === 'head');
-      setRetailHeads(heads);
-    } catch (error) {
-      devLog('Failed to load heads:', error.message);
-    }
-  }, [base]);
+  // TanStack Query: yesterday-summary (cached 30s)
+  const { data: yesterdaySummary, isLoading: loadingSummary, error: summaryErrorObj, refetch: refetchSummary } = useQuery({
+    queryKey: ['yesterday-summary', base, summaryParams],
+    queryFn: async () => {
+      const { data } = await axios.get(`${base}/yesterday-summary${summaryParams}`);
+      return data;
+    },
+    staleTime: 30_000,
+  });
+  const summaryError = summaryErrorObj?.response?.data?.detail || summaryErrorObj?.message || null;
 
-  useEffect(() => { fetchRetailHeads(); }, [fetchRetailHeads]);
-  useEffect(() => { fetchSummary(); }, [fetchSummary]);
+  // TanStack Query: retail heads (cached 60s)
+  const { data: retailHeads = [] } = useQuery({
+    queryKey: ['retail-heads', base],
+    queryFn: async () => {
+      const { data } = await axios.get(`${base}/users`);
+      return data.filter(user => user.role === 'head');
+    },
+    staleTime: 60_000,
+  });
 
   // Filter stores by retail head
   const filteredStores = useMemo(() => {
@@ -185,7 +178,7 @@ const AdminAnalytics = ({ stats, apiPrefix }) => {
             loadingSummary={loadingSummary}
             summaryError={summaryError}
             dateMode={dateMode}
-            onRetry={fetchSummary}
+            onRetry={refetchSummary}
           />
         </CardContent>
       </Card>

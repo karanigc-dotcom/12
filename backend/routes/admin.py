@@ -701,6 +701,9 @@ def _audit_verified_count(audit: dict) -> int:
 
 
 async def _build_task_summary(date: str = None, start_date: str = None, end_date: str = None) -> dict:
+    """Build task completion summary using MongoDB aggregation instead of Python in-memory joins."""
+    import asyncio
+
     is_range = bool(start_date and end_date)
     if is_range:
         query_start, query_end = start_date, end_date
@@ -711,144 +714,160 @@ async def _build_task_summary(date: str = None, start_date: str = None, end_date
     start_dt = datetime.strptime(query_start, '%Y-%m-%d')
     end_dt = datetime.strptime(query_end, '%Y-%m-%d')
     total_days = (end_dt - start_dt).days + 1
-    date_list = [(start_dt + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(total_days)]
 
-    stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    tasks = await db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-    date_query = build_date_filter(query_start, query_start) if not is_range else build_date_filter(query_start, query_end)
-    submissions = await db.submissions.find(date_query, {'_id': 0, 'images': 0}).to_list(MAX_PAGE_SIZE)
-    mobile_audits = await db.mobile_audit_tasks.find(date_query, {'_id': 0, 'storefrontPhoto': 0}).to_list(2000)
+    date_filter = build_date_filter(query_start, query_end)
 
-    # Normalize date values for in-memory comparison
-    from routes.utils import normalize_date_value
-    for s in submissions:
-        s['date'] = normalize_date_value(s.get('date'))
-    for a in mobile_audits:
-        a['date'] = normalize_date_value(a.get('date'))
+    # Phase 1: Parallel fetch of stores, tasks, and aggregated data
+    sub_pipeline = [
+        {'$match': date_filter},
+        {'$project': {'_id': 0, 'images': 0}},
+        {'$group': {
+            '_id': {'storeId': '$storeId', 'taskTemplateId': '$taskTemplateId', 'date': '$date'},
+            'status': {'$first': '$status'},
+            'submittedAt': {'$first': '$submittedAt'},
+        }},
+    ]
+    audit_pipeline = [
+        {'$match': date_filter},
+        {'$project': {'_id': 0, 'storefrontPhoto': 0}},
+        {'$group': {
+            '_id': {'storeId': '$storeId', 'date': '$date'},
+            'submittedImages': {'$first': '$submittedImages'},
+        }},
+    ]
+
+    stores, tasks, sub_agg, audit_agg = await asyncio.gather(
+        db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1, 'retailHeadEmail': 1}).to_list(MAX_PAGE_SIZE),
+        db.task_templates.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE),
+        db.submissions.aggregate(sub_pipeline).to_list(MAX_PAGE_SIZE),
+        db.mobile_audit_tasks.aggregate(audit_pipeline).to_list(5000),
+    )
+
+    # Build lookup maps from aggregated results
+    # sub_map: (storeId, taskId, date) -> {status, submittedAt}
+    sub_map = {}
+    for s in sub_agg:
+        key = (s['_id']['storeId'], s['_id']['taskTemplateId'], str(s['_id'].get('date', ''))[:10])
+        sub_map[key] = s
+
+    # audit_map: (storeId, date) -> submittedImages
+    audit_map = {}
+    for a in audit_agg:
+        key = (a['_id']['storeId'], str(a['_id'].get('date', ''))[:10])
+        audit_map[key] = a.get('submittedImages', [])
+
+    task_list = [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False),
+                  'deadlineTime': t.get('deadlineTime')} for t in tasks]
 
     if not is_range:
-        return _build_single_day_summary(query_start, stores, tasks, submissions, mobile_audits)
-    return _build_range_summary(query_start, query_end, total_days, date_list, stores, tasks, submissions, mobile_audits)
+        return _build_single_day_agg(query_start, stores, task_list, sub_map, audit_map)
+
+    date_list = [(start_dt + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(total_days)]
+    return _build_range_agg(query_start, query_end, total_days, date_list, stores, task_list, sub_map, audit_map)
 
 
-def _build_store_task_status(store_subs: list, task: dict) -> dict:
-    """Build status for a single store-task cell."""
-    sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id')), None)
-    on_time = _check_on_time(sub, task) if sub else False
+def _sub_status(sub_entry: dict, task: dict) -> dict:
+    """Build task status from a single aggregated submission entry."""
+    if not sub_entry:
+        return {
+            'taskId': task['id'], 'taskTitle': task['title'],
+            'hasDeadline': task.get('hasDeadline', False), 'deadlineTime': task.get('deadlineTime'),
+            'submitted': False, 'approved': False, 'onTime': False, 'isGreen': False,
+            'submittedAt': '', 'status': '',
+        }
+    status = sub_entry.get('status', 'pending')
+    on_time = _check_on_time(sub_entry, task)
+    approved = status == 'approved'
+    is_green = (approved and on_time) if task.get('hasDeadline') else approved
     return {
-        'taskId': task.get('id'), 'taskTitle': task.get('title', ''),
+        'taskId': task['id'], 'taskTitle': task['title'],
         'hasDeadline': task.get('hasDeadline', False), 'deadlineTime': task.get('deadlineTime'),
-        'submitted': sub is not None,
-        'approved': sub.get('status') == 'approved' if sub else False,
-        'onTime': on_time, 'isGreen': _is_green(sub, task),
-        'submittedAt': sub.get('submittedAt', '') if sub else '',
-        'status': sub.get('status', 'pending') if sub else '',
+        'submitted': True, 'approved': approved, 'onTime': on_time, 'isGreen': is_green,
+        'submittedAt': sub_entry.get('submittedAt', ''), 'status': status,
     }
 
 
-def _build_audit_status(store_audit: dict) -> dict:
-    """Build mobile audit status for a store."""
-    vc = _audit_verified_count(store_audit)
-    return {
-        'hasAudit': store_audit is not None, 'totalRequired': 3, 'verified': vc,
-        'totalSubmitted': len(store_audit.get('submittedImages', [])) if store_audit else 0,
-        'manuallyApproved': 0, 'isGreen': vc >= 3,
-    }
+def _audit_status_from_images(images: list) -> dict:
+    """Build audit status from aggregated submitted images."""
+    if images is None:
+        return {'hasAudit': False, 'totalRequired': 3, 'verified': 0, 'totalSubmitted': 0, 'manuallyApproved': 0, 'isGreen': False}
+    vc = sum(1 for img in images if img.get('verification', {}).get('status') == 'verified' or img.get('verification', {}).get('manuallyApproved'))
+    return {'hasAudit': True, 'totalRequired': 3, 'verified': vc, 'totalSubmitted': len(images), 'manuallyApproved': 0, 'isGreen': vc >= 3}
 
 
-def _format_stats(stores: list, tasks: list, store_summaries: list) -> dict:
-    """Calculate completion stats."""
-    total_green = sum(sum(1 for t in s['tasks'] if t['isGreen']) for s in store_summaries)
-    total_possible = len(stores) * len(tasks)
-    audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
-    return {
-        'totalStores': len(stores), 'totalTasks': len(tasks),
-        'completedTasks': total_green, 'totalPossible': total_possible,
-        'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
-        'mobileAuditCompleted': audit_green,
-        'mobileAuditRate': round((audit_green / len(stores) * 100) if stores else 0, 1),
-    }
-
-
-def _build_single_day_summary(query_date: str, stores: list, tasks: list, submissions: list, mobile_audits: list) -> dict:
+def _build_single_day_agg(query_date: str, stores: list, tasks: list, sub_map: dict, audit_map: dict) -> dict:
     store_summaries = []
     for store in stores:
-        sid = store.get('storeId')
-        store_subs = [s for s in submissions if s.get('storeId') == sid]
-        store_audit = next((a for a in mobile_audits if a.get('storeId') == sid), None)
+        sid = store['storeId']
+        task_statuses = [_sub_status(sub_map.get((sid, t['id'], query_date)), t) for t in tasks]
+        audit_images = audit_map.get((sid, query_date))
         store_summaries.append({
             'storeId': sid, 'storeName': store.get('name', 'Unknown'),
             'retailHeadId': store.get('retailHeadId', ''),
             'retailHeadName': store.get('retailHeadName', 'Unknown'),
             'retailHeadEmail': store.get('retailHeadEmail', ''),
-            'tasks': [_build_store_task_status(store_subs, task) for task in tasks],
-            'mobileAudit': _build_audit_status(store_audit),
+            'tasks': task_statuses,
+            'mobileAudit': _audit_status_from_images(audit_images),
         })
+
+    total_green = sum(sum(1 for t in s['tasks'] if t['isGreen']) for s in store_summaries)
+    total_possible = len(stores) * len(tasks)
+    audit_green = sum(1 for s in store_summaries if s['mobileAudit']['isGreen'])
     return {
         'date': query_date, 'dateRange': False,
         'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
         'stores': store_summaries,
-        'stats': _format_stats(stores, tasks, store_summaries),
+        'stats': {
+            'totalStores': len(stores), 'totalTasks': len(tasks),
+            'completedTasks': total_green, 'totalPossible': total_possible,
+            'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
+            'mobileAuditCompleted': audit_green,
+            'mobileAuditRate': round((audit_green / len(stores) * 100) if stores else 0, 1),
+        },
     }
 
 
-def _compute_store_task_range(store_subs: list, task: dict, date_list: list[str]) -> dict:
-    """Compute task completion stats for a store over a date range."""
-    green_days = 0
-    submitted_days = 0
-    for d in date_list:
-        sub = next((s for s in store_subs if s.get('taskTemplateId') == task.get('id') and s.get('date') == d), None)
-        if sub:
-            submitted_days += 1
-        if _is_green(sub, task):
-            green_days += 1
-    return {
-        'taskId': task.get('id'),
-        'taskTitle': task.get('title', ''),
-        'hasDeadline': task.get('hasDeadline', False),
-        'greenDays': green_days,
-        'submittedDays': submitted_days,
-        'totalDays': len(date_list),
-        'isGreen': green_days == len(date_list) and len(date_list) > 0,
-    }
-
-
-def _compute_store_audit_range(store_audits: list, date_list: list[str]) -> dict:
-    """Compute audit stats for a store over a date range."""
-    audit_green_days = 0
-    audit_has_days = 0
-    for d in date_list:
-        day_audit = next((a for a in store_audits if a.get('date') == d), None)
-        if day_audit:
-            audit_has_days += 1
-            if _audit_verified_count(day_audit) >= 3:
-                audit_green_days += 1
-    return {
-        'greenDays': audit_green_days,
-        'totalDays': len(date_list),
-        'auditDays': audit_has_days,
-        'isGreen': audit_green_days == len(date_list) and len(date_list) > 0,
-    }
-
-
-def _build_range_summary(query_start: str, query_end: str, total_days: int, date_list: list[str], stores: list, tasks: list, submissions: list, mobile_audits: list) -> dict:
+def _build_range_agg(query_start: str, query_end: str, total_days: int, date_list: list, stores: list, tasks: list, sub_map: dict, audit_map: dict) -> dict:
     store_summaries = []
     for store in stores:
-        sid = store.get('storeId')
-        store_subs = [s for s in submissions if s.get('storeId') == sid]
-        store_audits = [a for a in mobile_audits if a.get('storeId') == sid]
+        sid = store['storeId']
+        task_statuses = []
+        for task in tasks:
+            green_days = 0
+            submitted_days = 0
+            for d in date_list:
+                entry = sub_map.get((sid, task['id'], d))
+                if entry:
+                    submitted_days += 1
+                    status = entry.get('status', '')
+                    on_time = _check_on_time(entry, task)
+                    is_green = (status == 'approved' and on_time) if task.get('hasDeadline') else status == 'approved'
+                    if is_green:
+                        green_days += 1
+            task_statuses.append({
+                'taskId': task['id'], 'taskTitle': task['title'],
+                'hasDeadline': task.get('hasDeadline', False),
+                'greenDays': green_days, 'submittedDays': submitted_days,
+                'totalDays': total_days, 'isGreen': green_days == total_days and total_days > 0,
+            })
 
-        task_statuses = [_compute_store_task_range(store_subs, task, date_list) for task in tasks]
-        audit_status = _compute_store_audit_range(store_audits, date_list)
+        audit_green_days = 0
+        audit_has_days = 0
+        for d in date_list:
+            images = audit_map.get((sid, d))
+            if images is not None:
+                audit_has_days += 1
+                vc = sum(1 for img in images if img.get('verification', {}).get('status') == 'verified' or img.get('verification', {}).get('manuallyApproved'))
+                if vc >= 3:
+                    audit_green_days += 1
 
         store_summaries.append({
-            'storeId': sid,
-            'storeName': store.get('name', 'Unknown'),
-            'retailHeadId': store.get('retailHeadId', ''),
-            'retailHeadName': store.get('retailHeadName', 'Unknown'),
+            'storeId': sid, 'storeName': store.get('name', 'Unknown'),
+            'retailHeadId': store.get('retailHeadId', ''), 'retailHeadName': store.get('retailHeadName', 'Unknown'),
             'retailHeadEmail': store.get('retailHeadEmail', ''),
             'tasks': task_statuses,
-            'mobileAudit': audit_status,
+            'mobileAudit': {'greenDays': audit_green_days, 'totalDays': total_days, 'auditDays': audit_has_days,
+                            'isGreen': audit_green_days == total_days and total_days > 0},
         })
 
     total_green = sum(sum(t['greenDays'] for t in s['tasks']) for s in store_summaries)
@@ -857,21 +876,14 @@ def _build_range_summary(query_start: str, query_end: str, total_days: int, date
     audit_possible = len(stores) * total_days
 
     return {
-        'startDate': query_start,
-        'endDate': query_end,
-        'totalDays': total_days,
-        'dateRange': True,
+        'startDate': query_start, 'endDate': query_end, 'totalDays': total_days, 'dateRange': True,
         'tasks': [{'id': t['id'], 'title': t['title'], 'hasDeadline': t.get('hasDeadline', False)} for t in tasks],
         'stores': store_summaries,
         'stats': {
-            'totalStores': len(stores),
-            'totalTasks': len(tasks),
-            'totalDays': total_days,
-            'completedTasks': total_green,
-            'totalPossible': total_possible,
+            'totalStores': len(stores), 'totalTasks': len(tasks), 'totalDays': total_days,
+            'completedTasks': total_green, 'totalPossible': total_possible,
             'completionRate': round((total_green / total_possible * 100) if total_possible > 0 else 0, 1),
-            'mobileAuditCompleted': audit_green,
-            'mobileAuditTotal': audit_possible,
+            'mobileAuditCompleted': audit_green, 'mobileAuditTotal': audit_possible,
             'mobileAuditRate': round((audit_green / audit_possible * 100) if audit_possible > 0 else 0, 1),
         },
     }
@@ -1317,3 +1329,111 @@ async def daily_tracker(date: str = None, current_user: User = Depends(get_curre
 
     data = await _fetch_tracker_data(query_date)
     return {'date': query_date, 'expectedTasks': data['expected_tasks'], 'heads': _build_tracker_result(data)}
+
+
+
+@router.get('/permission-audit')
+async def permission_audit(current_user: User = Depends(get_current_user)):
+    """Lightweight permission audit — shows which users have access to which stores.
+
+    Fetches all users and stores, builds a role→store mapping entirely server-side.
+    Used for compliance reviews and quick access checks.
+    """
+    require_admin(current_user)
+    import asyncio
+
+    users_task = db.users.find({}, {'_id': 0, 'password': 0}).to_list(MAX_PAGE_SIZE)
+    stores_task = db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1, 'retailHeadId': 1,
+                                       'storeManagerMobileId': 1, 'storeAccountsId': 1}).to_list(MAX_PAGE_SIZE)
+    users, stores = await asyncio.gather(users_task, stores_task)
+
+    store_map = {s['storeId']: s.get('name', s['storeId']) for s in stores}
+    head_to_stores = {}
+    for s in stores:
+        hid = s.get('retailHeadId')
+        if hid:
+            head_to_stores.setdefault(hid, []).append(s['storeId'])
+
+    role_groups = {
+        'admins': [], 'power_users': [], 'heads': [],
+        'managers': [], 'promoter_incharges': [], 'crm': [],
+    }
+
+    for u in users:
+        entry = {
+            'id': u.get('id', ''),
+            'email': u.get('email', ''),
+            'role': u.get('role', ''),
+        }
+
+        if u['role'] == 'admin':
+            entry['access'] = 'All stores (unrestricted)'
+            entry['storeCount'] = len(stores)
+            role_groups['admins'].append(entry)
+
+        elif u['role'] == 'power_user':
+            head_ids = u.get('assignedRetailHeads', [])
+            accessible = []
+            for hid in head_ids:
+                accessible.extend(head_to_stores.get(hid, []))
+            accessible = list(set(accessible))
+            entry['assignedRetailHeads'] = head_ids
+            entry['stores'] = [{'storeId': sid, 'storeName': store_map.get(sid, sid)} for sid in accessible]
+            entry['storeCount'] = len(accessible)
+            role_groups['power_users'].append(entry)
+
+        elif u['role'] in ('head', 'head_mobile', 'head_marketing', 'head_accounts'):
+            assigned = u.get('assignedStores', [])
+            entry['stores'] = [{'storeId': sid, 'storeName': store_map.get(sid, sid)} for sid in assigned]
+            entry['storeCount'] = len(assigned)
+            role_groups['heads'].append(entry)
+
+        elif u['role'] in ('manager', 'manager_mobile', 'manager_accounts'):
+            sid = u.get('storeId', '')
+            entry['stores'] = [{'storeId': sid, 'storeName': store_map.get(sid, sid)}] if sid else []
+            entry['storeCount'] = 1 if sid else 0
+            role_groups['managers'].append(entry)
+
+        elif u['role'] == 'promoter_incharge':
+            entry['access'] = 'All stores (unrestricted)'
+            entry['storeCount'] = len(stores)
+            role_groups['promoter_incharges'].append(entry)
+
+        elif u['role'] == 'crm':
+            entry['access'] = 'Lead management (no store restriction)'
+            entry['storeCount'] = 0
+            role_groups['crm'].append(entry)
+
+    # Detect anomalies
+    anomalies = []
+    for h in role_groups['heads']:
+        if h['storeCount'] == 0:
+            anomalies.append({'type': 'head_no_stores', 'email': h['email'], 'message': f"Head {h['email']} has 0 assigned stores"})
+    for m in role_groups['managers']:
+        if m['storeCount'] == 0:
+            anomalies.append({'type': 'manager_no_store', 'email': m['email'], 'message': f"Manager {m['email']} has no store assigned"})
+
+    # Orphaned stores (no head assigned)
+    stores_with_heads = set()
+    for sids in head_to_stores.values():
+        stores_with_heads.update(sids)
+    orphaned = [{'storeId': s['storeId'], 'storeName': store_map.get(s['storeId'], '')}
+                for s in stores if s['storeId'] not in stores_with_heads]
+    if orphaned:
+        anomalies.append({'type': 'orphaned_stores', 'count': len(orphaned), 'stores': orphaned[:20],
+                          'message': f"{len(orphaned)} stores have no retail head assigned"})
+
+    return {
+        'totalUsers': len(users),
+        'totalStores': len(stores),
+        'roleGroups': role_groups,
+        'anomalies': anomalies,
+        'summary': {
+            'admins': len(role_groups['admins']),
+            'powerUsers': len(role_groups['power_users']),
+            'heads': len(role_groups['heads']),
+            'managers': len(role_groups['managers']),
+            'promoterIncharges': len(role_groups['promoter_incharges']),
+            'crm': len(role_groups['crm']),
+        }
+    }

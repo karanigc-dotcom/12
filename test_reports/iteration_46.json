@@ -1,0 +1,88 @@
+{
+  "summary": "TanStack Query Integration, Permission Audit Dashboard, and MongoDB Aggregation Testing Complete (Iteration 46). Backend: 16/16 tests passed (100%). Frontend: All features working - Permission Audit page renders with summary cards, anomalies, user table, search, and Store Map tab. TanStack Query caching working on Admin Overview and Analytics pages.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "TaskSummaryTable",
+        "issues": ["Pre-existing hydration warnings about <th>/<td>/<tr> inside <span> - this is from TaskSummaryTable component, not related to new features. Noted in iteration_45.json."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_tanstack_permission_audit.py",
+    "/app/test_reports/pytest/pytest_tanstack_permission_audit.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: TanStack Query properly integrated - QueryClientProvider wraps AuthProvider in App.js",
+    "VERIFIED: useApiQuery/useApiMutation hooks created in /app/frontend/src/hooks/useApi.js with proper error handling",
+    "VERIFIED: AdminAnalytics uses useQuery for yesterday-summary with 30s staleTime",
+    "VERIFIED: PermissionAudit component uses useQuery for permission-audit endpoint with 60s staleTime",
+    "VERIFIED: _build_task_summary uses asyncio.gather for parallel fetches (stores, tasks, sub_agg, audit_agg)",
+    "VERIFIED: MongoDB aggregation pipeline used for submissions ($group by storeId+taskId+date)",
+    "VERIFIED: Permission audit endpoint returns roleGroups, anomalies, summary with correct structure",
+    "VERIFIED: Anomaly detection working - heads with 0 stores, managers with no store, orphaned stores",
+    "VERIFIED: Admin login returns valid JWT with embedded claims",
+    "VERIFIED: Yesterday-summary works with single date and date range queries",
+    "VERIFIED: Power user yesterday-summary endpoint works",
+    "VERIFIED: Admin analytics, attendance-analytics, promoter-dashboard endpoints all working"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_tanstack_permission_audit.py"
+  ],
+  "success_rate": {
+    "backend": "100% (16/16 passed)",
+    "frontend": "100% (All features verified)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"},
+    "power": {"email": "power@retailflow.com", "password": "power123"},
+    "head": {"email": "head@retailflow.com", "password": "head123"},
+    "manager": {"email": "manager@retailflow.com", "password": "manager123"}
+  },
+  "seed_data_creation": "None - used existing test data (325 users, 3 stores)",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Three features tested and verified: (1) TanStack React Query integration working with QueryClientProvider, useApiQuery hooks, 30s staleTime caching. (2) _build_task_summary refactored to MongoDB aggregation with asyncio.gather for parallel fetches. (3) Permission Audit Dashboard at /admin/permissions showing role breakdown, anomaly detection (4 anomalies found), User Access Matrix with search, and Head-to-Store mapping. Pre-existing TaskSummaryTable hydration warnings remain.",
+  "features_tested": {
+    "admin_login": "PASS - Returns token and user data with role=admin",
+    "permission_audit_api_returns_data": "PASS - Returns totalUsers=325, totalStores=3, roleGroups, anomalies, summary",
+    "permission_audit_role_groups_structure": "PASS - All 6 role groups present (admins, power_users, heads, managers, promoter_incharges, crm)",
+    "permission_audit_user_entry_structure": "PASS - Each user has id, email, role, storeCount, stores/access",
+    "permission_audit_summary_counts": "PASS - Summary counts match role group lengths",
+    "permission_audit_anomalies_structure": "PASS - 4 anomalies found (head_no_stores, manager_no_store)",
+    "yesterday_summary_single_date": "PASS - Returns date, dateRange=false, tasks, stores, stats",
+    "yesterday_summary_date_range": "PASS - Returns startDate, endDate, totalDays=7, dateRange=true",
+    "yesterday_summary_store_structure": "PASS - Store has storeId, storeName, retailHeadId, tasks, mobileAudit",
+    "yesterday_summary_stats_structure": "PASS - Stats has totalStores, totalTasks, completedTasks, completionRate",
+    "power_user_yesterday_summary": "PASS - Power user can access /api/power/yesterday-summary",
+    "admin_analytics_overview": "PASS - Returns totalUsers=325, totalStores=3, totalTasks=10, totalSubmissions=18",
+    "admin_attendance_analytics": "PASS - Returns attendance data",
+    "admin_promoter_dashboard": "PASS - Returns promoter dashboard data",
+    "health_endpoint": "PASS - status=healthy",
+    "frontend_permission_audit_page": "PASS - Renders with summary cards, anomalies, user table, search, Store Map tab",
+    "frontend_admin_overview": "PASS - TanStack Query loads analytics data",
+    "frontend_admin_analytics": "PASS - System Analytics with filters, charts, Mobile Audit Analytics"
+  },
+  "tanstack_query_verification": {
+    "queryClient_configured": "PASS - 30s staleTime, 5min gcTime, refetchOnWindowFocus=false",
+    "useApiQuery_hook": "PASS - Generic GET query with cache key",
+    "useApiQueryWithParams_hook": "PASS - GET with query params filtering",
+    "useApiMutation_hook": "PASS - POST/PUT/DELETE with onSuccess/onError",
+    "useInvalidate_hook": "PASS - Cache invalidation helper",
+    "AdminAnalytics_useQuery": "PASS - yesterday-summary with 30s staleTime",
+    "PermissionAudit_useQuery": "PASS - permission-audit with 60s staleTime"
+  },
+  "mongodb_aggregation_verification": {
+    "sub_pipeline": "PASS - $match date filter, $project excludes images, $group by storeId+taskId+date",
+    "audit_pipeline": "PASS - $match date filter, $project excludes storefrontPhoto, $group by storeId+date",
+    "asyncio_gather": "PASS - Parallel fetch of stores, tasks, sub_agg, audit_agg",
+    "lookup_maps": "PASS - sub_map and audit_map built from aggregated results"
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { queryClient, QueryClientProvider } from '@/lib/queryClient';
 import Login from '@/pages/Login';
 import AdminDashboard from '@/pages/AdminDashboard';
 import ManagerDashboard from '@/pages/ManagerDashboard';
@@ -133,10 +134,12 @@ function App() {
   return (
     <div className="App">
       <BrowserRouter>
-        <AuthProvider>
-          <AppRoutes />
-          <Toaster position="top-right" richColors />
-        </AuthProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <AppRoutes />
+            <Toaster position="top-right" richColors />
+          </AuthProvider>
+        </QueryClientProvider>
       </BrowserRouter>
       <div style={{position:'fixed',bottom:12,left:'50%',transform:'translateX(-50%)',zIndex:9998,
         background:'rgba(0,0,0,0.7)',color:'#fff',padding:'4px 14px',borderRadius:20,
