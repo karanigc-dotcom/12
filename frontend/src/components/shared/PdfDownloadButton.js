@@ -13,17 +13,36 @@ const PdfDownloadButton = ({ endpoint, filename, label = "PDF", size = "sm", var
     setLoading(true);
     try {
       const response = await axios.get(`${API}${endpoint}`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+
+      // Verify we got a real PDF, not an error HTML page
+      const blob = response.data;
+      if (blob.size < 100 || blob.type === 'text/html') {
+        toast.error('PDF generation failed — server returned invalid data');
+        return;
+      }
+
+      const url = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', filename || 'report.pdf');
+      link.download = filename || 'report.pdf';
+      link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('PDF downloaded successfully');
+
+      // Delay cleanup so the browser has time to start the download
+      setTimeout(() => {
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      }, 1000);
+
+      toast.success('PDF downloaded');
     } catch (err) {
-      toast.error('Failed to download PDF');
+      const status = err.response?.status;
+      if (status === 401) {
+        toast.error('Session expired — please login again');
+      } else {
+        toast.error('Failed to download PDF');
+      }
     } finally {
       setLoading(false);
     }
