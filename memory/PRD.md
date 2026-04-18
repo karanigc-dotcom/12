@@ -18,6 +18,15 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticAttendance` | Instant attendance mark with rollback (wired into PromoterAttendance) |
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
+## Recent Changes (Feb 2026)
+- **Daily Task Tracker: De-duplicated totals + head-scoped filtering** (Feb 18, 2026)
+  - Added top-level `totals` object to `/api/admin/daily-tracker` and `/api/power/daily-tracker` responses with unique store/manager counts across all heads (no double counting)
+  - `totals` includes `totalStores`, `totalManagers`, `retailManagers`, `mobileManagers`, `accountsManagers`, `submittedStores`, `pendingStores`, `auditDone`, `attendanceDone`
+  - Per-head nodes now filter `expectedTasks` by `reviewerHeadType` (Retail Head → null/''/head; Head Mobile → head_mobile; Accounts Head → head_accounts; Marketing Head → head_marketing)
+  - Per-head nodes filter `managers` count by matching role (manager / manager_mobile / manager_accounts)
+  - Frontend `DailyTracker.js` now reads `data.totals` directly instead of summing across heads
+  - Fixes reported bug: inflated store counts (150 vs 52) and Accounts Head seeing unrelated retail tasks
+
 ## Pending / Backlog
 ### P1
 - Multi-language support (Hindi/regional)
