@@ -1,0 +1,79 @@
+{
+  "summary": "Daily Tracker Totals De-duplication Fix Testing Complete (Iteration 50). Verified that /api/admin/daily-tracker and /api/power/daily-tracker endpoints return de-duplicated totals. Frontend correctly displays totals from data.totals without summing across heads.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "TaskSummaryTable",
+        "issues": ["Pre-existing hydration warnings about <th>/<td>/<tr> inside <span> - this is from TaskSummaryTable component, not related to daily tracker changes. Noted in previous iterations."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_daily_tracker_totals.py",
+    "/app/test_reports/pytest/pytest_daily_tracker_totals.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: /api/admin/daily-tracker returns top-level 'totals' object with de-duplicated counts",
+    "VERIFIED: totals.totalStores (3) matches actual db.stores count (3) - NOT summed across heads",
+    "VERIFIED: totals.totalManagers (4) = retailManagers (3) + mobileManagers (1) + accountsManagers (0)",
+    "VERIFIED: Each head node's expectedTasks is filtered by reviewerHeadType (Retail Head=9, excludes head_mobile task)",
+    "VERIFIED: HEAD_REVIEWER_TYPES mapping correctly filters tasks: Retail Head gets null/''/head, Head Mobile gets head_mobile, etc.",
+    "VERIFIED: HEAD_MANAGER_ROLE mapping correctly counts managers: Retail Head counts 'manager' role, Head Mobile counts 'manager_mobile'",
+    "VERIFIED: _build_global_totals() uses unique store IDs and unique manager IDs (no double counting)",
+    "VERIFIED: Frontend DailyTracker.js uses data.totals for top cards, not summing across heads",
+    "VERIFIED: Manager breakdown displays correctly with data-testid='mgr-breakdown' showing '3 retail · 1 mobile'",
+    "VERIFIED: Power user endpoint /api/power/daily-tracker returns same totals structure"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_daily_tracker_totals.py"
+  ],
+  "success_rate": {
+    "backend": "100% (10/10 tests passed)",
+    "frontend": "100% (UI displays correct de-duplicated totals)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"},
+    "power_user": {"email": "power@retailflow.com", "password": "power123"}
+  },
+  "seed_data_creation": "None - used existing test data (3 stores, 10 tasks, 4 managers)",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Daily tracker totals de-duplication fix is complete and verified. The endpoint now returns: (1) totals.totalStores = unique store count, (2) totals.totalManagers = sum of unique managers by role, (3) each head node's expectedTasks filtered by reviewerHeadType. Test data has 3 stores, 10 tasks (9 retail + 1 head_mobile), 4 managers (3 retail + 1 mobile). Pre-existing TaskSummaryTable hydration warnings remain (unrelated to this change).",
+  "features_tested": {
+    "admin_daily_tracker_totals_object": "PASS - Returns top-level 'totals' object",
+    "totals_required_fields": "PASS - Has totalStores, totalManagers, retailManagers, mobileManagers, accountsManagers, submittedStores, pendingStores, auditDone, attendanceDone",
+    "total_stores_deduplication": "PASS - totalStores (3) equals actual store count (3)",
+    "total_managers_calculation": "PASS - totalManagers (4) = retail (3) + mobile (1) + accounts (0)",
+    "head_expected_tasks_filtering": "PASS - Retail Head has 9 tasks (excludes head_mobile task)",
+    "head_stores_no_duplicates": "PASS - Each head has unique stores",
+    "submitted_pending_sum": "PASS - submittedStores + pendingStores = totalStores",
+    "power_user_daily_tracker": "PASS - Returns same totals structure",
+    "frontend_totals_display": "PASS - UI shows '3 Total Stores', '4 Total Managers', '3 retail · 1 mobile'"
+  },
+  "api_response_verification": {
+    "endpoint": "/api/admin/daily-tracker",
+    "response_structure": {
+      "date": "2026-04-18",
+      "expectedTasks": 10,
+      "totals": {
+        "totalStores": 3,
+        "totalManagers": 4,
+        "retailManagers": 3,
+        "mobileManagers": 1,
+        "accountsManagers": 0,
+        "submittedStores": 0,
+        "pendingStores": 3,
+        "auditDone": 0,
+        "attendanceDone": 0
+      },
+      "heads": "[1 head node with headType='Retail Head', expectedTasks=9]"
+    }
+  }
+}

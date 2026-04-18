@@ -56,11 +56,17 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
   );
 
   const heads = data.heads || [];
-  const totalStores = heads.reduce((s, h) => s + h.totalStores, 0);
-  const totalManagers = heads.reduce((s, h) => s + h.totalManagers, 0);
-  const totalSubmitted = heads.reduce((s, h) => s + h.submittedStores, 0);
-  const totalAuditDone = heads.reduce((s, h) => s + h.auditDone, 0);
-  const totalAttDone = heads.reduce((s, h) => s + h.attendanceDone, 0);
+  const totals = data.totals || {};
+  const totalStores = totals.totalStores ?? 0;
+  const totalManagers = totals.totalManagers ?? 0;
+  const totalSubmitted = totals.submittedStores ?? 0;
+  const totalAuditDone = totals.auditDone ?? 0;
+  const totalAttDone = totals.attendanceDone ?? 0;
+  const mgrBreakdown = [
+    totals.retailManagers ? `${totals.retailManagers} retail` : null,
+    totals.mobileManagers ? `${totals.mobileManagers} mobile` : null,
+    totals.accountsManagers ? `${totals.accountsManagers} accounts` : null,
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-4">
@@ -91,6 +97,7 @@ const DailyTracker = ({ apiPrefix = '/api/admin' }) => {
           <CardContent className="p-3 text-center">
             <div className="text-2xl font-bold text-indigo-600">{totalManagers}</div>
             <div className="text-[9px] uppercase text-muted-foreground">Total Managers</div>
+            {mgrBreakdown && <div className="text-[9px] text-muted-foreground mt-0.5" data-testid="mgr-breakdown">{mgrBreakdown}</div>}
           </CardContent>
         </Card>
         <Card className={`border-none ${totalSubmitted === totalStores ? 'bg-green-50' : 'bg-yellow-50'}`}>

@@ -509,17 +509,22 @@ async def power_mobile_audit_results(date: str = None, current_user: User = Depe
 async def power_daily_tracker(date: str = None, current_user: User = Depends(get_current_user)):
     """Retail-head-wise daily task tracker for power user (scoped to assigned heads)."""
     require_power_user(current_user)
-    from routes.admin import _fetch_tracker_data, _build_tracker_result
+    from routes.admin import _fetch_tracker_data, _build_tracker_result, _build_global_totals
 
     ist = datetime.now(timezone.utc) + IST_OFFSET
     query_date = date or ist.strftime('%Y-%m-%d')
 
     head_ids = current_user.assignedRetailHeads or []
     if not head_ids:
-        return {'date': query_date, 'expectedTasks': 0, 'heads': []}
+        return {'date': query_date, 'expectedTasks': 0, 'totals': {}, 'heads': []}
 
     # Match stores where ANY head field matches the assigned retail heads
     from routes.admin import HEAD_FIELD_MAP
     head_filter = {'$or': [{field: {'$in': head_ids}} for field in HEAD_FIELD_MAP.values()]}
     data = await _fetch_tracker_data(query_date, store_filter=head_filter)
-    return {'date': query_date, 'expectedTasks': data['expected_tasks'], 'heads': _build_tracker_result(data)}
+    return {
+        'date': query_date,
+        'expectedTasks': data['total_tasks'],
+        'totals': _build_global_totals(data),
+        'heads': _build_tracker_result(data),
+    }

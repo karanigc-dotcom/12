@@ -1184,6 +1184,23 @@ HEAD_FIELD_MAP = {
     'Marketing Head': 'marketingHeadId',
 }
 
+# Map head label -> set of reviewerHeadType values that belong to that head purview.
+# Empty string / None defaults to Retail Head.
+HEAD_REVIEWER_TYPES = {
+    'Retail Head': {'', 'head', None},
+    'Head Mobile': {'head_mobile'},
+    'Accounts Head': {'head_accounts'},
+    'Marketing Head': {'head_marketing'},
+}
+
+# Map head label -> manager role that reports to that head.
+HEAD_MANAGER_ROLE = {
+    'Retail Head': 'manager',
+    'Head Mobile': 'manager_mobile',
+    'Accounts Head': 'manager_accounts',
+    'Marketing Head': None,  # marketing has no store-level managers
+}
+
 
 async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dict:
     """Fetch all data needed for the daily tracker — parallelized for production."""
@@ -1195,17 +1212,16 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
         store_fields[field] = 1
     stores = await db.stores.find(sf, store_fields).to_list(500)
 
-    # Build head -> stores mapping for ALL head types
-    head_store_map: dict[str, list] = {}
-    head_type_map: dict[str, str] = {}  # headId -> head type label
+    # Build head -> stores mapping for ALL head types (head can span multiple labels,
+    # so each head node is keyed by (headId, label) to disambiguate).
+    head_store_map: dict[tuple[str, str], list] = {}
     for s in stores:
         for label, field in HEAD_FIELD_MAP.items():
-            hid = s.get(field, '')
+            hid = s.get(field) or ''
             if hid:
-                head_store_map.setdefault(hid, []).append(s)
-                head_type_map.setdefault(hid, label)
+                head_store_map.setdefault((hid, label), []).append(s)
 
-    head_ids = list(head_store_map.keys())
+    head_ids = list({hid for (hid, _) in head_store_map.keys()})
     all_store_ids = [s['storeId'] for s in stores]
     sub_filter = {'date': query_date}
     audit_filter = {'date': query_date}
@@ -1223,34 +1239,44 @@ async def _fetch_tracker_data(query_date: str, store_filter: dict = None) -> dic
             {'_id': 0, 'id': 1, 'email': 1, 'role': 1, 'storeId': 1}
         ).to_list(2000),
         db.task_templates.find(
-            {'$or': [{'isActive': True}, {'isActive': {'$exists': False}}]}, {'_id': 0, 'id': 1}
-        ).to_list(100),
+            {'$or': [{'isActive': True}, {'isActive': {'$exists': False}}]},
+            {'_id': 0, 'id': 1, 'reviewerHeadType': 1}
+        ).to_list(500),
         db.submissions.find(sub_filter, {'_id': 0, 'storeId': 1, 'storeManagerId': 1, 'taskTemplateId': 1}).to_list(MAX_PAGE_SIZE),
         db.mobile_audit_tasks.find(audit_filter, {'_id': 0, 'storeId': 1, 'status': 1}).to_list(500),
         db.attendance_confirmations.find(conf_filter, {'_id': 0, 'storeId': 1}).to_list(500),
     )
 
+    # Group task template IDs per head label based on reviewerHeadType
+    tasks_per_head: dict[str, set] = {label: set() for label in HEAD_FIELD_MAP}
+    for t in task_templates:
+        rtype = t.get('reviewerHeadType')
+        for label, allowed in HEAD_REVIEWER_TYPES.items():
+            if rtype in allowed:
+                tasks_per_head[label].add(t['id'])
+
+    # Group managers by storeId AND role
+    store_managers_by_role: dict[tuple[str, str], list] = {}
+    for m in managers:
+        key = (m.get('storeId', ''), m.get('role', ''))
+        store_managers_by_role.setdefault(key, []).append(m)
+
     return {
+        'stores': stores,
         'head_store_map': head_store_map,
-        'head_type_map': head_type_map,
         'head_email_map': {h['id']: h['email'] for h in head_users},
-        'store_manager_map': _group_by(managers, 'storeId'),
-        'expected_tasks': len(task_templates),
-        'store_user_tasks': _build_submission_index(submissions),
+        'store_managers_by_role': store_managers_by_role,
+        'managers': managers,
+        'tasks_per_head': tasks_per_head,
+        'total_tasks': len(task_templates),
+        'store_sub_tasks': _build_submission_index(submissions),
         'audit_status_map': {a['storeId']: a.get('status', '') for a in audits},
         'att_confirmed_stores': {c['storeId'] for c in confirmations},
     }
 
 
-def _group_by(items: list, key: str) -> dict[str, list]:
-    result: dict[str, list] = {}
-    for item in items:
-        result.setdefault(item.get(key, ''), []).append(item)
-    return result
-
-
 def _build_submission_index(submissions: list) -> dict[str, set]:
-    """Index submissions by storeId for quick lookup. Tracks unique task IDs per store."""
+    """Index submissions by storeId -> set of taskTemplateIds submitted."""
     index: dict[str, set] = {}
     for sub in submissions:
         sid = sub.get('storeId', '')
@@ -1260,18 +1286,19 @@ def _build_submission_index(submissions: list) -> dict[str, set]:
     return index
 
 
-def _build_store_detail(store: dict, store_mgrs: list, expected_tasks: int,
-                        store_sub_tasks: dict, audit_status_map: dict, att_confirmed_stores: set) -> dict:
-    """Build detail dict for a single store."""
+def _build_store_detail(store: dict, store_mgrs: list, expected_task_ids: set,
+                        store_sub_tasks: dict, audit_status_map: dict,
+                        att_confirmed_stores: set) -> dict:
+    """Build detail dict for a single store under a specific head's purview."""
     sid = store['storeId']
-    tasks_submitted = len(store_sub_tasks.get(sid, set()))
-    # A store counts as "submitted" if at least one task was submitted
+    submitted_ids = store_sub_tasks.get(sid, set()) & expected_task_ids
+    tasks_submitted = len(submitted_ids)
     has_submissions = tasks_submitted > 0
     return {
         'storeId': sid, 'storeName': store.get('name', sid),
         'managers': len(store_mgrs),
         'tasksSubmitted': tasks_submitted,
-        'expectedTasks': expected_tasks,
+        'expectedTasks': len(expected_task_ids),
         'hasSubmissions': has_submissions,
         'managerEmails': [m['email'] for m in store_mgrs],
         'auditComplete': audit_status_map.get(sid, '') == 'completed',
@@ -1280,14 +1307,15 @@ def _build_store_detail(store: dict, store_mgrs: list, expected_tasks: int,
 
 
 def _build_tracker_result(data: dict) -> list[dict]:
-    """Build the per-head tracker result from fetched data."""
+    """Build the per-head tracker result. Each head node is filtered to tasks + managers
+    relevant to that head's purview (Retail / Mobile / Accounts / Marketing).
+    """
     result = []
-    for hid, head_stores in data['head_store_map'].items():
-        store_details = []
-        total_mgrs, sub_stores, audit_done, att_done = 0, 0, 0, 0
-        all_pending: list[str] = []
+    for (hid, label), head_stores in data['head_store_map'].items():
+        expected_task_ids = data['tasks_per_head'].get(label, set())
+        manager_role = HEAD_MANAGER_ROLE.get(label)
 
-        # Deduplicate stores (a store may appear under multiple head types)
+        # Deduplicate stores under this head+label
         seen_stores = set()
         unique_stores = []
         for store in head_stores:
@@ -1295,10 +1323,15 @@ def _build_tracker_result(data: dict) -> list[dict]:
                 seen_stores.add(store['storeId'])
                 unique_stores.append(store)
 
+        store_details = []
+        total_mgrs, sub_stores, audit_done, att_done = 0, 0, 0, 0
+        all_pending: list[str] = []
+
         for store in unique_stores:
-            mgrs = data['store_manager_map'].get(store['storeId'], [])
-            sd = _build_store_detail(store, mgrs, data['expected_tasks'],
-                                     data['store_user_tasks'], data['audit_status_map'], data['att_confirmed_stores'])
+            mgrs = data['store_managers_by_role'].get((store['storeId'], manager_role), []) if manager_role else []
+            sd = _build_store_detail(store, mgrs, expected_task_ids,
+                                     data['store_sub_tasks'], data['audit_status_map'],
+                                     data['att_confirmed_stores'])
             store_details.append(sd)
             total_mgrs += sd['managers']
             if sd['hasSubmissions']:
@@ -1311,21 +1344,66 @@ def _build_tracker_result(data: dict) -> list[dict]:
                 att_done += 1
 
         result.append({
-            'retailHeadId': hid, 'retailHeadEmail': data['head_email_map'].get(hid, hid),
-            'headType': data.get('head_type_map', {}).get(hid, 'Retail Head'),
+            'retailHeadId': hid,
+            'retailHeadEmail': data['head_email_map'].get(hid, hid),
+            'headType': label,
+            'expectedTasks': len(expected_task_ids),
             'totalStores': len(unique_stores), 'totalManagers': total_mgrs,
             'submittedStores': sub_stores, 'pendingStores': len(unique_stores) - sub_stores,
             'pendingNames': all_pending, 'auditDone': audit_done, 'attendanceDone': att_done,
             'stores': store_details,
         })
 
-    result.sort(key=lambda x: x['pendingStores'], reverse=True)
+    result.sort(key=lambda x: (x['headType'], -x['pendingStores']))
     return result
+
+
+def _build_global_totals(data: dict) -> dict:
+    """Compute de-duplicated global totals across ALL stores (no double counting)."""
+    stores = data['stores']
+    total_stores = len(stores)
+    all_store_ids = {s['storeId'] for s in stores}
+
+    # Managers per role (unique user ids)
+    retail_mgrs, mobile_mgrs, accounts_mgrs = set(), set(), set()
+    for m in data['managers']:
+        if m.get('storeId') not in all_store_ids:
+            continue
+        role = m.get('role', '')
+        mid = m.get('id', '')
+        if role == 'manager':
+            retail_mgrs.add(mid)
+        elif role == 'manager_mobile':
+            mobile_mgrs.add(mid)
+        elif role == 'manager_accounts':
+            accounts_mgrs.add(mid)
+
+    # A store is globally "submitted" if ANY task was submitted for it
+    submitted_stores = sum(1 for sid in all_store_ids if data['store_sub_tasks'].get(sid))
+    audit_done = sum(1 for sid in all_store_ids if data['audit_status_map'].get(sid, '') == 'completed')
+    att_done = sum(1 for sid in all_store_ids if sid in data['att_confirmed_stores'])
+
+    return {
+        'totalStores': total_stores,
+        'totalManagers': len(retail_mgrs) + len(mobile_mgrs) + len(accounts_mgrs),
+        'retailManagers': len(retail_mgrs),
+        'mobileManagers': len(mobile_mgrs),
+        'accountsManagers': len(accounts_mgrs),
+        'submittedStores': submitted_stores,
+        'pendingStores': total_stores - submitted_stores,
+        'auditDone': audit_done,
+        'attendanceDone': att_done,
+    }
 
 
 @router.get('/daily-tracker')
 async def daily_tracker(date: str = None, current_user: User = Depends(get_current_user)):
-    """Retail-head-wise daily task tracker for admin."""
+    """Retail-head-wise daily task tracker for admin.
+
+    Response structure:
+      - `totals`: de-duplicated company-wide counts (use for top cards).
+      - `heads`: per-head nodes, each filtered to tasks + managers for that head's purview.
+    """
     if current_user.role != 'admin':
         raise HTTPException(status_code=403, detail='Admin access required')
 
@@ -1333,7 +1411,12 @@ async def daily_tracker(date: str = None, current_user: User = Depends(get_curre
     query_date = date or ist.strftime('%Y-%m-%d')
 
     data = await _fetch_tracker_data(query_date)
-    return {'date': query_date, 'expectedTasks': data['expected_tasks'], 'heads': _build_tracker_result(data)}
+    return {
+        'date': query_date,
+        'expectedTasks': data['total_tasks'],
+        'totals': _build_global_totals(data),
+        'heads': _build_tracker_result(data),
+    }
 
 
 
