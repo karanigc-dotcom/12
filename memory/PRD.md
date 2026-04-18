@@ -19,6 +19,11 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Daily Tracker for Heads** (Feb 18, 2026)
+  - Added `GET /api/head/daily-tracker` — scoped to the head's own stores and purview (only their role's managers + matching reviewerHeadType tasks)
+  - Returns a single-node `heads[]` (the head's own) + purview-scoped `totals`
+  - Added "Daily Tracker" tab to HeadDashboard navigation (reuses the shared `DailyTracker` component with `apiPrefix=/api/head`)
+  - Power users already had this via `/api/power/daily-tracker`; no changes needed there
 - **Daily Task Tracker: De-duplicated totals + head-scoped filtering** (Feb 18, 2026)
   - Added top-level `totals` object to `/api/admin/daily-tracker` and `/api/power/daily-tracker` responses with unique store/manager counts across all heads (no double counting)
   - `totals` includes `totalStores`, `totalManagers`, `retailManagers`, `mobileManagers`, `accountsManagers`, `submittedStores`, `pendingStores`, `auditDone`, `attendanceDone`
