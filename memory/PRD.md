@@ -19,6 +19,10 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Custom-domain login auto-fix (permanent)** (Feb 18, 2026)
+  - Added global axios request interceptor in `AuthContext.js` that detects hostname mismatch at runtime and rewrites cross-origin API URLs to RELATIVE paths
+  - When app is opened on `k1.valueplusretail.com` (custom domain), all `/api/*` calls become same-origin — avoids CORS / cookie-credential issues entirely
+  - Works without any rebuild: every future deployment automatically handles both the preview URL and any custom domain
 - **Daily Tracker for Heads** (Feb 18, 2026)
   - Added `GET /api/head/daily-tracker` — scoped to the head's own stores and purview (only their role's managers + matching reviewerHeadType tasks)
   - Returns a single-node `heads[]` (the head's own) + purview-scoped `totals`

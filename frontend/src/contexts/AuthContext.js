@@ -10,6 +10,27 @@ const API = `${BACKEND_URL}/api`;
 // Enable sending cookies with every request
 axios.defaults.withCredentials = true;
 
+// --- Custom-domain safety net ------------------------------------------------
+// Emergent deployments route `/api/*` on the frontend origin to the backend.
+// If the app is opened on a custom domain (e.g. k1.valueplusretail.com) but
+// the built bundle still references the preview backend URL, every request
+// becomes cross-origin and fails CORS / cookie auth. This interceptor detects
+// that mismatch at runtime and rewrites such URLs to be RELATIVE so they hit
+// the same-origin `/api` proxy — no rebuild required.
+(() => {
+  if (typeof window === 'undefined' || !BACKEND_URL) return;
+  let envHost;
+  try { envHost = new URL(BACKEND_URL).hostname; } catch { return; }
+  axios.interceptors.request.use((config) => {
+    if (window.location.hostname !== envHost && typeof config.url === 'string'
+        && config.url.startsWith(BACKEND_URL)) {
+      config.url = config.url.slice(BACKEND_URL.length) || '/';
+    }
+    return config;
+  });
+})();
+// ----------------------------------------------------------------------------
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
