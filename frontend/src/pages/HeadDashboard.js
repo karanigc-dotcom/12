@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { LogOut, List, BarChart3, Smartphone, AlertTriangle, MapPin, UserCheck, Bot, Zap } from 'lucide-react';
+import { LogOut, List, BarChart3, Smartphone, AlertTriangle, MapPin, UserCheck, Bot, Zap, ClipboardCheck } from 'lucide-react';
 import DetailedAnalytics from '@/components/head/DetailedAnalytics';
 import HeadMobileAudit from '@/components/head/HeadMobileAudit';
 import QuickReview from '@/components/head/QuickReview';
@@ -17,12 +17,14 @@ import AIAssistant from '@/components/admin/AIAssistant';
 import HeadSubmissionsView from '@/components/head/HeadSubmissionsView';
 import SubmissionReviewDialog from '@/components/head/SubmissionReviewDialog';
 import HeadLeads from '@/components/head/HeadLeads';
+import DailyTracker from '@/components/admin/DailyTracker';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const navItems = [
   { path: '/head', label: 'Submissions', icon: List },
+  { path: '/head/daily-tracker', label: 'Daily Tracker', icon: ClipboardCheck },
   { path: '/head/leads', label: 'Leads', icon: Zap },
   { path: '/head/mobile-audit', label: 'Mobile Audit', icon: Smartphone },
   { path: '/head/failed-audits', label: 'Failed Audits', icon: AlertTriangle },
@@ -173,6 +175,7 @@ const HeadDashboard = () => {
               />
             } />
             <Route path="/mobile-audit" element={<HeadMobileAudit />} />
+            <Route path="/daily-tracker" element={<DailyTracker apiPrefix={`${API}/head`} />} />
             <Route path="/leads" element={<HeadLeads />} />
             <Route path="/failed-audits" element={<FailedAuditResolutions />} />
             <Route path="/promoters" element={<HeadPromoterMaster />} />

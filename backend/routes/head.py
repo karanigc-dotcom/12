@@ -454,3 +454,60 @@ async def export_head_report(period: str = 'monthly', current_user: User = Depen
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition': f'attachment; filename={filename}'}
     )
+
+
+# Map head user role -> head label used in the daily tracker
+ROLE_TO_HEAD_LABEL = {
+    'head': 'Retail Head',
+    'head_mobile': 'Head Mobile',
+    'head_accounts': 'Accounts Head',
+    'head_marketing': 'Marketing Head',
+}
+
+
+@router.get('/daily-tracker')
+async def head_daily_tracker(date: str = None, current_user: User = Depends(get_current_user)):
+    """Daily task tracker scoped to the current head's own stores & task purview.
+
+    Uses the shared _fetch_tracker_data + _build_global_totals / _build_tracker_result
+    helpers from admin.py. Filters the result to only the head's own node.
+    """
+    require_head(current_user)
+    from routes.admin import (
+        _fetch_tracker_data, _build_tracker_result, HEAD_FIELD_MAP,
+    )
+
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    query_date = date or ist.strftime('%Y-%m-%d')
+
+    label = ROLE_TO_HEAD_LABEL.get(current_user.role, 'Retail Head')
+    field = HEAD_FIELD_MAP[label]
+    store_filter = {field: current_user.id}
+
+    data = await _fetch_tracker_data(query_date, store_filter=store_filter)
+    all_heads = _build_tracker_result(data)
+    # Show only this head's own node (their role + their user id)
+    heads = [h for h in all_heads if h['retailHeadId'] == current_user.id and h['headType'] == label]
+
+    # Totals for a head are their own purview — derive from the head's own node so
+    # they don't see managers/tasks belonging to other roles.
+    if heads:
+        node = heads[0]
+        totals = {
+            'totalStores': node['totalStores'],
+            'totalManagers': node['totalManagers'],
+            'submittedStores': node['submittedStores'],
+            'pendingStores': node['pendingStores'],
+            'auditDone': node['auditDone'],
+            'attendanceDone': node['attendanceDone'],
+        }
+    else:
+        totals = {'totalStores': 0, 'totalManagers': 0, 'submittedStores': 0,
+                  'pendingStores': 0, 'auditDone': 0, 'attendanceDone': 0}
+
+    return {
+        'date': query_date,
+        'expectedTasks': heads[0]['expectedTasks'] if heads else 0,
+        'totals': totals,
+        'heads': heads,
+    }
