@@ -19,6 +19,10 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Task Summary PDF — column overlap fix** (Feb 18, 2026)
+  - Headers now use wrapping `Paragraph` objects (7pt) so long task names break to multiple lines inside the cell instead of bleeding into the next column
+  - Column widths are now dynamically computed from landscape A4 page size (uniform across all task columns, min 32pt)
+  - Empty-title tasks now show "Task N" instead of the raw UUID
 - **Custom-domain login auto-fix (permanent)** (Feb 18, 2026)
   - Added global axios request interceptor in `AuthContext.js` that detects hostname mismatch at runtime and rewrites cross-origin API URLs to RELATIVE paths
   - When app is opened on `k1.valueplusretail.com` (custom domain), all `/api/*` calls become same-origin — avoids CORS / cookie-credential issues entirely
