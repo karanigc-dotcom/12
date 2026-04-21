@@ -121,9 +121,27 @@ def generate_task_summary_pdf(submissions: list[dict], stores: list[dict], tasks
 
     # Build store x task matrix
     if stores and tasks:
-        task_names = [t.get('title', t.get('id', '?'))[:20] for t in tasks]
-        headers = ['Store'] + task_names
-        col_w = [100] + [65] * len(task_names)
+        # Available width in landscape A4 minus margins (12mm each side)
+        page_w = landscape(A4)[0]
+        avail_w = page_w - (24 * mm)
+        store_w = 90
+        # Distribute remaining width evenly across task columns; min 32pt
+        n_tasks = len(tasks)
+        task_w = max(32, (avail_w - store_w) / max(n_tasks, 1))
+
+        # Header style: small, bold, white, wraps naturally inside the cell
+        hdr_style = ParagraphStyle('TaskHdr', fontSize=7, fontName='Helvetica-Bold',
+                                   textColor=colors.white, alignment=TA_CENTER, leading=8)
+        # Truncate very long task titles but allow wrapping
+        def _task_label(t: dict, idx: int) -> str:
+            name = (t.get('title') or '').strip()
+            if not name:
+                return f'Task {idx + 1}'
+            return name[:40]  # soft cap — Paragraph will wrap to multiple lines
+        headers = [Paragraph('Store', hdr_style)] + [
+            Paragraph(_task_label(t, i), hdr_style) for i, t in enumerate(tasks)
+        ]
+        col_w = [store_w] + [task_w] * n_tasks
 
         sub_map = {}
         for s in submissions:
@@ -147,7 +165,7 @@ def generate_task_summary_pdf(submissions: list[dict], stores: list[dict], tasks
             rows.append(row)
 
         els.append(Paragraph("Store-wise Task Completion", styles['Section']))
-        els.append(_table(headers, rows, col_w if len(col_w) <= 12 else None))
+        els.append(_table(headers, rows, col_w))
 
     # Submission detail table
     els.append(Spacer(1, 12))
