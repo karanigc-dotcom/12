@@ -261,6 +261,61 @@ async def download_promoter_template(current_user: User = Depends(get_current_us
                              headers={'Content-Disposition': 'attachment; filename=promoters_template.xlsx'})
 
 
+@router.get('/admin/export-promoters')
+async def export_promoters(current_user: User = Depends(get_current_user)):
+    """Export all promoters as a 9-column Excel file (same format as bulk upload template).
+    Password column is intentionally left blank (hashed in DB; not re-exportable)."""
+    require_admin(current_user)
+
+    promoters = await db.promoters.find(
+        {}, {'_id': 0, 'password': 0, 'passwordHash': 0}
+    ).sort('name', 1).to_list(10000)
+
+    # Hydrate login IDs from users collection (promoter logs in as user)
+    user_ids = [p.get('userId') for p in promoters if p.get('userId')]
+    users = await db.users.find(
+        {'id': {'$in': user_ids}}, {'_id': 0, 'id': 1, 'email': 1}
+    ).to_list(10000)
+    user_email_map = {u['id']: u.get('email', '') for u in users}
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Promoters'
+    hf = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hfont = Font(color='FFFFFF', bold=True)
+    headers = ['Name', 'Login ID', 'Password', 'Mobile', 'Brand', 'StoreId',
+               'Category (Retail/Mobile/Finance)', 'Weekly Off Day', 'Joining Date']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=h)
+        c.fill, c.font = hf, hfont
+
+    for p in promoters:
+        login_id = user_email_map.get(p.get('userId', ''), p.get('email', ''))
+        ws.append([
+            p.get('name', ''),
+            login_id,
+            '',  # password never re-exported
+            p.get('mobile', ''),
+            p.get('brand', ''),
+            p.get('storeId', ''),
+            p.get('category', ''),
+            p.get('weeklyOffDay', ''),
+            p.get('joiningDate', ''),
+        ])
+
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 20
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename=promoters_export.xlsx'},
+    )
+
+
 
 def _parse_promoter_headers(ws):
     """Parse Excel headers into column map."""

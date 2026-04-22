@@ -19,6 +19,10 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Promoter Master Export restored** (Feb 18, 2026)
+  - Re-added missing `GET /api/admin/export-promoters` endpoint (was removed during `promoter.py` refactoring)
+  - Exports all promoters as a 9-column Excel matching the bulk-upload template format
+  - Hydrates Login IDs from the linked users collection; Password column intentionally left blank (hashed in DB)
 - **Task Summary PDF — column overlap fix** (Feb 18, 2026)
   - Headers now use wrapping `Paragraph` objects (7pt) so long task names break to multiple lines inside the cell instead of bleeding into the next column
   - Column widths are now dynamically computed from landscape A4 page size (uniform across all task columns, min 32pt)
