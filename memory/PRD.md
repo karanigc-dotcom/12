@@ -19,6 +19,10 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Promoter Master — Filtered Export** (Feb 18, 2026)
+  - `GET /api/admin/export-promoters` now accepts `store_id`, `category`, `status`, `search` query params (mirrors `/admin/promoters` list filters)
+  - Added "Export Filtered" button on Promoter Master — appears only when any filter is active; exports just the currently filtered set
+  - "Export All" button renamed from "Export" for clarity
 - **Promoter Master Export restored** (Feb 18, 2026)
   - Re-added missing `GET /api/admin/export-promoters` endpoint (was removed during `promoter.py` refactoring)
   - Exports all promoters as a 9-column Excel matching the bulk-upload template format

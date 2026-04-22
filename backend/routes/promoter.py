@@ -262,13 +262,35 @@ async def download_promoter_template(current_user: User = Depends(get_current_us
 
 
 @router.get('/admin/export-promoters')
-async def export_promoters(current_user: User = Depends(get_current_user)):
-    """Export all promoters as a 9-column Excel file (same format as bulk upload template).
+async def export_promoters(
+    store_id: str = None,
+    category: str = None,
+    status: str = None,
+    search: str = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Export promoters as a 9-column Excel file (same format as bulk upload template).
+    Accepts optional `store_id`, `category`, `status`, `search` query params — if provided,
+    only matching promoters are exported (mirrors the filters on /admin/promoters).
     Password column is intentionally left blank (hashed in DB; not re-exportable)."""
     require_admin(current_user)
 
+    query: dict = {}
+    if store_id and store_id != 'all':
+        query['storeId'] = store_id
+    if category and category != 'all':
+        query['category'] = category
+    if status and status != 'all':
+        query['status'] = status
+    if search:
+        query['$or'] = [
+            {'name': {'$regex': search, '$options': 'i'}},
+            {'brand': {'$regex': search, '$options': 'i'}},
+            {'email': {'$regex': search, '$options': 'i'}},
+        ]
+
     promoters = await db.promoters.find(
-        {}, {'_id': 0, 'password': 0, 'passwordHash': 0}
+        query, {'_id': 0, 'password': 0, 'passwordHash': 0}
     ).sort('name', 1).to_list(10000)
 
     # Hydrate login IDs from users collection (promoter logs in as user)

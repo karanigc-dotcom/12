@@ -109,10 +109,28 @@ const PromoterMaster = () => {
           <p className="text-sm text-muted-foreground">{totalPromoters} promoters (page {currentPage})</p></div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={async () => {
-            const r = await axios.get(`${API}/admin/export-promoters`, {responseType:'blob'});
-            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
-            a.download = 'promoter_master.xlsx'; a.click(); toast.success('Downloaded');
-          }}><Download className="w-3 h-3 mr-1" />Export</Button>
+            try {
+              const r = await axios.get(`${API}/admin/export-promoters`, {responseType:'blob'});
+              const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+              a.download = 'promoter_master.xlsx'; a.click(); toast.success('Downloaded');
+            } catch (err) { toast.error(err.response?.data?.detail || 'Export failed'); }
+          }} data-testid="export-all-promoters-btn"><Download className="w-3 h-3 mr-1" />Export All</Button>
+          {(filterCat !== 'all' || filterStore !== 'all' || search) && (
+            <Button variant="outline" size="sm" onClick={async () => {
+              try {
+                const params = new URLSearchParams();
+                if (filterCat !== 'all') params.set('category', filterCat);
+                if (filterStore !== 'all') params.set('store_id', filterStore);
+                if (search) params.set('search', search);
+                const r = await axios.get(`${API}/admin/export-promoters?${params.toString()}`, {responseType:'blob'});
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
+                a.download = 'promoter_filtered.xlsx'; a.click();
+                toast.success('Filtered export downloaded');
+              } catch (err) { toast.error(err.response?.data?.detail || 'Export failed'); }
+            }} className="border-blue-300 text-blue-700" data-testid="export-filtered-promoters-btn">
+              <Download className="w-3 h-3 mr-1" />Export Filtered
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={async () => {
             try { const r = await axios.get(`${API}/admin/download-template/promoters`, {responseType:'blob'});
               const url = window.URL.createObjectURL(new Blob([r.data])); const a = document.createElement('a');
