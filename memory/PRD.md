@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Mode-aware matching scorer** (Feb 18, 2026)
+  - `_match()` now picks the primary scorer based on `po_format`:
+    - **Tabular** → `partial_ratio` primary (substring match, ideal for SKU codes like `hrd-2115pwga` vs `HRD-2115PWGA-N`)
+    - **Auto / Base+Variants** → `token_set_ratio` primary (word-overlap, ideal for natural-language descriptions)
+  - Secondary scorer runs as fallback for tie-breaking and bumps edge cases
+  - Live results on HAIER tabular PO (Tabular mode): **6 AUTO / 0 SUGGEST / 0 MANUAL — every SKU auto-selects at 95–100%**
 - **PO Scanner — PO Format selector** (Feb 18, 2026)
   - New dropdown in toolbar beside Model: `Auto-detect` (default) · `Tabular (Model|Qty)` · `Base + Variants`
   - Backend: `po_format` query param on `/po/scan`, `poFormat` field on `/po/reparse`

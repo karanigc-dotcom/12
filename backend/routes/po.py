@@ -217,7 +217,7 @@ async def _build_scan_response(raw_text: str, po_format: str = 'auto') -> dict:
     learning_map = {rec['ocrKey']: rec for rec in learning}
 
     for row in parsed:
-        row['matches'] = _match(row['fullString'], items, learning_map)
+        row['matches'] = _match(row['fullString'], items, learning_map, po_format=po_format)
         top = row['matches'][0] if row['matches'] else None
         row['bestMatch'] = top
         row['autoSelect'] = bool(top and top['confidence'] >= 95)
@@ -241,8 +241,16 @@ def _normalize_for_match(text: str) -> str:
     return s
 
 
-def _match(query: str, items: list[dict], learning_map: dict) -> list[dict]:
-    """Return top 5 SAP item matches for a query string, sorted by confidence desc."""
+def _match(query: str, items: list[dict], learning_map: dict,
+           po_format: str = 'auto') -> list[dict]:
+    """Return top 5 SAP item matches for a query string, sorted by confidence desc.
+
+    Mode-aware scoring:
+      - `tabular`: primary scorer is partial_ratio (SKU substring match). Best for
+        queries like "hrd-2115pwga" vs catalog "HRD-2115PWGA-N".
+      - `base_variant` / `auto` / `mixed`: primary scorer is token_set_ratio. Best
+        for natural-language descriptions where word overlap matters.
+    """
     q = clean_line(query)
     if not q or not items:
         return []
@@ -258,22 +266,27 @@ def _match(query: str, items: list[dict], learning_map: dict) -> list[dict]:
             }]
 
     # 2. Fuzzy match via rapidfuzz over normalized itemDescription
-    # token_set_ratio handles long catalog descriptions with extra SKU tokens
-    # (e.g. "ACE 7.0 SUP SOAK GREY 30197") and is robust to minor OCR noise.
     choices = {i['itemNo']: _normalize_for_match(i['itemDescription']) for i in items}
     by_no = {i['itemNo']: i for i in items}
-    results = process.extract(q, choices, scorer=fuzz.token_set_ratio, limit=8)
 
-    # Secondary pass: bump up matches that ALSO score well on partial_ratio —
-    # handles cases where the handwritten query is a substring of the catalog entry.
+    mode = (po_format or 'auto').lower()
+    if mode == 'tabular':
+        primary = fuzz.partial_ratio
+        secondary = fuzz.token_set_ratio
+    else:
+        primary = fuzz.token_set_ratio
+        secondary = fuzz.partial_ratio
+
+    results = process.extract(q, choices, scorer=primary, limit=8)
+
+    # Secondary pass: bump up matches that score well on the other scorer too.
     final: list[dict] = []
     seen: set = set()
     for desc, score, item_no in results:
         if score < 50:
             continue
-        # Re-score with WRatio for tie-breaking between equal token_set_ratio scores
-        alt = fuzz.partial_ratio(q, choices[item_no])
-        final_score = max(score, alt - 5)  # partial_ratio gets a small penalty
+        alt = secondary(q, choices[item_no])
+        final_score = max(score, alt - 5)  # secondary gets a small penalty
         if item_no in seen:
             continue
         seen.add(item_no)
