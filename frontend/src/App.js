@@ -10,6 +10,7 @@ import PowerUserDashboard from '@/pages/PowerUserDashboard';
 import PromoterDashboardPage from '@/pages/PromoterDashboard';
 import PromoterInchargeDashboard from '@/pages/PromoterInchargeDashboard';
 import CrmDashboard from '@/pages/CrmDashboard';
+import POManagerDashboard from '@/pages/POManagerDashboard';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
@@ -21,6 +22,7 @@ const POWER_ROLES = ['power_user'];
 const PROMOTER_ROLES = ['promoter'];
 const INCHARGE_ROLES = ['promoter_incharge'];
 const CRM_ROLES = ['crm', 'admin'];
+const PO_ROLES = ['po_manager', 'admin'];
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { user, loading } = useAuth();
@@ -57,6 +59,7 @@ const ROLE_REDIRECT_MAP = {
   head_mobile: '/head',
   head_marketing: '/head',
   head_accounts: '/head',
+  po_manager: '/po',
 };
 
 const AppRoutes = () => {
@@ -122,6 +125,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute allowedRoles={CRM_ROLES}>
             <CrmDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/po/*"
+        element={
+          <ProtectedRoute allowedRoles={PO_ROLES}>
+            <POManagerDashboard />
           </ProtectedRoute>
         }
       />

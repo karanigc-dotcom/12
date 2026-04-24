@@ -170,6 +170,7 @@ const UsersManagement = () => {
                     <SelectItem value="head_mobile">Retail Head Mobile</SelectItem>
                     <SelectItem value="head_marketing">Marketing Head</SelectItem>
                     <SelectItem value="head_accounts">Accounts Head</SelectItem>
+                    <SelectItem value="po_manager">PO Manager</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

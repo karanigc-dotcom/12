@@ -144,3 +144,9 @@ def require_promoter_incharge(user: User) -> None:
     """Verify user is promoter incharge. Raises 403 if not."""
     if user.role != 'promoter_incharge':
         raise HTTPException(status_code=403, detail='Promoter Incharge access required')
+
+
+def require_po_manager(user: User) -> None:
+    """Verify user is po_manager or admin. Raises 403 if not."""
+    if user.role not in {'po_manager', 'admin'}:
+        raise HTTPException(status_code=403, detail='PO Manager access required')

@@ -5,6 +5,7 @@
 - Power User: power@retailflow.com / power123
 - Head: head@retailflow.com / head123
 - Manager: manager@retailflow.com / manager123
+- PO Manager: pomanager@retailflow.com / po123
 
 ## Production Environment
 - Admin: karan.igc@gmail.com / KKMpass123

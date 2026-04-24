@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner module** (Feb 18, 2026)
+  - New role `po_manager` with its own dashboard at `/po`
+  - Tabs: **PO Scanner** (upload image → GPT-4o Vision OCR → rule-based parser → fuzzy SAP match with confidence badges), **SAP Items** (Excel template/append/overwrite/clear + searchable master list), **History** (saved POs + per-PO PDF/Excel download)
+  - Backend: `/app/backend/routes/po.py`, `/app/backend/services/po_ocr.py`, `/app/backend/services/po_parser.py`
+  - Storage: `db.sap_items` (master), `db.po_scans` (saved POs), `db.po_learning` (ocrText → itemNo mapping; boosts future matches to 99%)
+  - Confidence bands: ≥95% auto-select · 80–94% suggest · <80% manual
+  - Parser handles spec exactly: base line ("Ace 7.0 Sup Soak") + variant line ("Grey - 10") → "Ace 7.0 Sup Soak Grey @ qty 10". Fixes OCR typos (gzey→grey, dazzel→dazzle)
+  - Admin can also access PO routes. Other roles get 403.
 - **Promoter Master — Filtered Export** (Feb 18, 2026)
   - `GET /api/admin/export-promoters` now accepts `store_id`, `category`, `status`, `search` query params (mirrors `/admin/promoters` list filters)
   - Added "Export Filtered" button on Promoter Master — appears only when any filter is active; exports just the currently filtered set
