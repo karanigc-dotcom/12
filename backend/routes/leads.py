@@ -94,6 +94,19 @@ async def _resolve_promoter_id(user: User) -> str:
     return promoter_rec['id'] if promoter_rec else user.id
 
 
+async def _mgr_can_access(user: User, lead: dict) -> bool:
+    """A manager can access a lead if it's assigned to them OR it's an orphan
+    lead (no assignedManagerId) at their store."""
+    if lead.get('assignedManagerId') == user.id:
+        return True
+    assigned_mgr = lead.get('assignedManagerId')
+    if assigned_mgr not in (None, '', 'null'):
+        return False
+    fresh = await db.users.find_one({'id': user.id}, {'_id': 0, 'storeId': 1})
+    mgr_store = (fresh or {}).get('storeId') or user.storeId
+    return bool(mgr_store) and lead.get('assignedStoreId') == mgr_store
+
+
 async def _enrich_lead(lead: dict) -> dict:
     """Add computed fields to a lead document for API response."""
     store = await db.stores.find_one({'storeId': lead.get('assignedStoreId')}, {'_id': 0, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1})
@@ -265,7 +278,19 @@ async def list_leads(
         assigned = current_user.assignedStores or []
         query['assignedStoreId'] = {'$in': assigned} if assigned else '__none__'
     elif current_user.role in MANAGER_ROLES:
-        query['assignedManagerId'] = current_user.id
+        # Manager sees: leads assigned to them + orphan leads at their store
+        fresh_mgr = await db.users.find_one({'id': current_user.id}, {'_id': 0, 'storeId': 1})
+        mgr_store_id = (fresh_mgr or {}).get('storeId') or current_user.storeId
+        mgr_ors: list = [{'assignedManagerId': current_user.id}]
+        if mgr_store_id:
+            mgr_ors.append({
+                'assignedStoreId': mgr_store_id,
+                '$or': [
+                    {'assignedManagerId': {'$exists': False}},
+                    {'assignedManagerId': {'$in': [None, '', 'null']}},
+                ],
+            })
+        query['$or'] = mgr_ors
     elif current_user.role in PROMOTER_ROLES:
         query['assignedPromoterId'] = await _resolve_promoter_id(current_user)
 
@@ -319,7 +344,7 @@ async def get_lead_detail(lead_id: str, current_user: User = Depends(get_current
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
 
-    if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
+    if current_user.role in MANAGER_ROLES and not await _mgr_can_access(current_user, lead):
         raise HTTPException(status_code=403, detail='Not your lead')
     if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != await _resolve_promoter_id(current_user):
         raise HTTPException(status_code=403, detail='Not your lead')
@@ -339,8 +364,8 @@ async def update_lead(lead_id: str, data: LeadUpdate, current_user: User = Depen
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
 
-    # Access check: managers and promoters can only update their own leads
-    if current_user.role in MANAGER_ROLES and lead.get('assignedManagerId') != current_user.id:
+    # Access check: managers and promoters can only update their own leads (incl orphans at their store)
+    if current_user.role in MANAGER_ROLES and not await _mgr_can_access(current_user, lead):
         raise HTTPException(status_code=403, detail='Not your lead')
     if current_user.role in PROMOTER_ROLES and lead.get('assignedPromoterId') != await _resolve_promoter_id(current_user):
         raise HTTPException(status_code=403, detail='Not your lead')
@@ -738,7 +763,7 @@ async def forward_to_promoter(lead_id: str, data: LeadForwardToPromoter, current
     lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
     if not lead:
         raise HTTPException(status_code=404, detail='Lead not found')
-    if lead.get('assignedManagerId') != current_user.id:
+    if not await _mgr_can_access(current_user, lead):
         raise HTTPException(status_code=403, detail='Not your lead')
 
     # Verify promoter exists and is active at this store
@@ -921,28 +946,57 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
         raise HTTPException(status_code=403, detail='Manager access required')
 
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    base_q = {'assignedManagerId': current_user.id, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
+
+    # Fetch fresh storeId from DB (JWT storeId can be stale after reassignments)
+    fresh = await db.users.find_one({'id': current_user.id}, {'_id': 0, 'storeId': 1})
+    store_id = (fresh or {}).get('storeId') or current_user.storeId
+
+    # Match leads assigned to this manager OR orphan leads at their store
+    # ("orphan" = no assignedManagerId set). This keeps manager counts in sync
+    # with the retail head view, which counts every lead at the store.
+    ORPHAN_MGR = {'$in': [None, '', 'null']}
+    mine_or_orphan = [{'assignedManagerId': current_user.id}]
+    if store_id:
+        mine_or_orphan.append({
+            'assignedStoreId': store_id,
+            '$or': [
+                {'assignedManagerId': {'$exists': False}},
+                {'assignedManagerId': ORPHAN_MGR},
+            ],
+        })
+
+    base_match = {'$or': mine_or_orphan}
+    base_q = {**base_match, 'status': {'$nin': ['Closed Won', 'Closed Lost']}}
 
     hot = await db.leads.count_documents({**base_q, 'priority': 'Hot'})
     today_followups = await db.leads.count_documents({**base_q, 'nextFollowUpDate': today})
     escalations = await db.leads.count_documents({**base_q, 'aiScore.updateQuality': 'poor'})
-    total = await db.leads.count_documents({'assignedManagerId': current_user.id})
-    contacted = await db.leads.count_documents({'assignedManagerId': current_user.id, 'status': {'$ne': 'New'}})
+    total = await db.leads.count_documents(base_match)
+    contacted = await db.leads.count_documents({**base_match, 'status': {'$ne': 'New'}})
 
     # Today Actions: New hot leads + any non-closed leads with follow-up today
     action_leads = await db.leads.find(
-        {'assignedManagerId': current_user.id, '$or': [
+        {'$and': [base_match, {'$or': [
             {'nextFollowUpDate': today, 'status': {'$nin': ['Closed Won', 'Closed Lost']}},
             {'priority': 'Hot', 'status': 'New'},
-        ]},
+        ]}]},
         {'_id': 0, 'timeline': 0}
     ).sort('aiScore.priorityScore', -1).limit(20).to_list(20)
 
     # Contacted: Leads moved past "New" but not yet closed
     contacted_leads = await db.leads.find(
-        {'assignedManagerId': current_user.id, 'status': {'$nin': ['New', 'Closed Won', 'Closed Lost']}},
+        {'$and': [base_match, {'status': {'$nin': ['New', 'Closed Won', 'Closed Lost']}}]},
         {'_id': 0, 'timeline': 0}
     ).sort('lastUpdateAt', -1).limit(50).to_list(50)
+
+    # Count leads at the store that are still assigned to OTHER managers (stale) —
+    # useful for admins to spot data-quality issues, exposed as a diagnostic field.
+    stale_count = 0
+    if store_id:
+        stale_count = await db.leads.count_documents({
+            'assignedStoreId': store_id,
+            'assignedManagerId': {'$nin': [None, '', 'null', current_user.id]},
+        })
 
     return {
         'hotLeads': hot,
@@ -950,6 +1004,7 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
         'escalations': escalations,
         'totalLeads': total,
         'contactedLeads': contacted,
+        'staleAssignedCount': stale_count,  # diagnostic
         'actionList': action_leads,
         'contactedList': contacted_leads,
     }
@@ -1391,7 +1446,19 @@ async def _build_role_query(current_user: User) -> dict:
         assigned = current_user.assignedStores or []
         query['assignedStoreId'] = {'$in': assigned} if assigned else '__none__'
     elif current_user.role in MANAGER_ROLES:
-        query['assignedManagerId'] = current_user.id
+        # Manager sees: leads assigned to them + orphan leads at their store
+        fresh_mgr = await db.users.find_one({'id': current_user.id}, {'_id': 0, 'storeId': 1})
+        mgr_store_id = (fresh_mgr or {}).get('storeId') or current_user.storeId
+        mgr_ors: list = [{'assignedManagerId': current_user.id}]
+        if mgr_store_id:
+            mgr_ors.append({
+                'assignedStoreId': mgr_store_id,
+                '$or': [
+                    {'assignedManagerId': {'$exists': False}},
+                    {'assignedManagerId': {'$in': [None, '', 'null']}},
+                ],
+            })
+        query['$or'] = mgr_ors
     elif current_user.role in PROMOTER_ROLES:
         query['assignedPromoterId'] = await _resolve_promoter_id(current_user)
     return query

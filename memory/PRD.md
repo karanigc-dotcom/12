@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Lead Management — Manager/Head count mismatch fixed** (Feb 18, 2026)
+  - Root cause: Manager dashboard + list filtered strictly by `assignedManagerId = user.id`, while Head view filters by `assignedStoreId` — so leads at the store with NO manager assigned (orphans) showed to the Head but not the Manager (e.g. "6 vs 5" mismatch on GKP Kunraghat)
+  - **Fix**: Manager queries now use `$or` — (a) explicitly assigned to me, (b) orphan leads (no `assignedManagerId`) at my store. Fetches fresh `storeId` from DB (guards against stale JWT claims).
+  - Access checks updated consistently: `_mgr_can_access()` helper — manager can open/update/forward orphan leads at their store
+  - Added `staleAssignedCount` diagnostic field in the manager dashboard response — tells admins how many leads at the manager's store are assigned to OTHER managers (stale data), so they can bulk-reassign
+  - Files: `/app/backend/routes/leads.py` (list, detail, update, forward-to-promoter, dashboard/manager, _build_role_query helper)
 - **PO Scanner — Mode-aware matching scorer** (Feb 18, 2026)
   - `_match()` now picks the primary scorer based on `po_format`:
     - **Tabular** → `partial_ratio` primary (substring match, ideal for SKU codes like `hrd-2115pwga` vs `HRD-2115PWGA-N`)
