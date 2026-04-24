@@ -94,6 +94,38 @@ def _tokens(body: str) -> list[str]:
     return [t for t in body.split() if t]
 
 
+# ─── SKU detection ───────────────────────────────────────────────────
+
+def _looks_like_sku_token(tok: str) -> bool:
+    """True if a single token looks like a product SKU code.
+
+    SKU-like tokens mix letters AND digits and have length >= 4, or contain
+    a hyphen with any digit (e.g. "hrd-2115pmga", "55s60qx", "hwm80-h688bk",
+    "hrf-3182pkga-p").
+    """
+    if len(tok) < 4:
+        return False
+    has_d = any(c.isdigit() for c in tok)
+    has_l = any(c.isalpha() for c in tok)
+    if not (has_d and has_l):
+        return False
+    if '-' in tok:
+        return True
+    # Must have both letters and digits; reject pure "7.0", "8kg", "10yr"
+    # Heuristic: letters must span at least 2 chars OR SKU has >=5 mixed chars
+    letter_run = max((len(s) for s in re.findall(r'[a-z]+', tok.lower())), default=0)
+    return letter_run >= 2 and len(tok) >= 4
+
+
+def _looks_like_sku_line(body: str) -> bool:
+    """Line that's a pure product SKU code (tabular PO rows)."""
+    toks = _tokens(body)
+    if not toks:
+        return False
+    # At least one token must look like an SKU code
+    return any(_looks_like_sku_token(t) for t in toks)
+
+
 # ─── Line classification ─────────────────────────────────────────────
 
 def _find_last_color_index(tokens: list[str]) -> int:
@@ -170,6 +202,19 @@ def parse_po_lines(raw_text: str) -> list[dict]:
         has_color = any(t in COLOR_WORDS for t in toks)
         has_product_kw = any(t in PRODUCT_KEYWORDS for t in toks)
         has_digit = any(re.search(r'\d', t) for t in toks)
+        is_sku = _looks_like_sku_line(body)
+
+        # --- Case 1.5: Tabular PO row — bare SKU code with qty ---
+        # e.g. "HRD-2115PMGA 8", "55S60QX 2", "HWM80-H688BK 1"
+        # Always standalone product regardless of preceding base.
+        if qty is not None and is_sku and not has_color:
+            out.append({
+                'base': body, 'variant': '',
+                'quantity': qty, 'fullString': body, 'source': src,
+            })
+            current_base = body
+            base_has_variant[current_base] = True
+            continue
 
         # --- Case 2: Complete one-line product (product + color + qty) ---
         if qty is not None and has_color and (has_product_kw or has_digit) and len(toks) >= 5:
@@ -188,6 +233,16 @@ def parse_po_lines(raw_text: str) -> list[dict]:
         if not has_color and (has_product_kw or has_digit) and len(toks) >= 2:
             current_base = body
             base_has_variant.setdefault(current_base, False)
+            continue
+
+        # --- Case 3.5: SKU code without qty — standalone product, qty defaults to 1 ---
+        if is_sku and not has_color:
+            out.append({
+                'base': body, 'variant': '',
+                'quantity': qty or 1, 'fullString': body, 'source': src,
+            })
+            current_base = body
+            base_has_variant[current_base] = True
             continue
 
         # --- Case 4: Variant line (color or short) ---

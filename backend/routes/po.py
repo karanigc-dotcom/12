@@ -230,8 +230,8 @@ def _normalize_for_match(text: str) -> str:
     # Normalize abbreviations commonly used in SAP descriptions
     s = re.sub(r'\bdzl\b', 'dazzle', s)
     s = re.sub(r'\bdazzel\b', 'dazzle', s)
-    # Collapse punctuation (keep digits, dots, letters)
-    s = re.sub(r'[^\w\s.]', ' ', s)
+    # Collapse punctuation but PRESERVE hyphens — they are structural in SKU codes
+    s = re.sub(r'[^\w\s.\-]', ' ', s)
     s = re.sub(r'\s+', ' ', s).strip()
     return s
 

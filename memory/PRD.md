@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Tabular PO support** (Feb 18, 2026)
+  - Parser now detects **SKU-code-only lines** (e.g. `HRD-2115PMGA`, `55S60QX`, `HWM80-H688BK`, `HRF-3182PKGA-P`) and treats them as standalone products — no more false base+variant composition on Haier/LG/Samsung-style `MODEL | QTY` tables
+  - New `_looks_like_sku_line` heuristic: any token with ≥4 chars mixing letters+digits, or containing a hyphen with digits
+  - **Hyphen preservation** in catalog normalization — critical for SKU matching (was stripping hyphens, turning `HRD-2115PWGA-N` into 3 tokens and dropping scores to 61%)
+  - Tested on real HAIER tabular PO: **5 AUTO + 1 SUGGEST (100% correct)**, previously 0/6 correct
+  - No regression on ACE base+variant PO (still 4 AUTO + 5 SUGGEST)
 - **PO History — Brand column + date/brand filters** (Feb 18, 2026)
   - Brand auto-derived on `/po/confirm` — takes the most common `manufacturerName` across items (one PO = one brand by convention)
   - Persisted as `brand` field on `db.po_scans` + `createdDate` for easy date filtering
