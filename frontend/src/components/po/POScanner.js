@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2 } from 'lucide-react';
+import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -169,8 +169,11 @@ const ScanJob = ({ job, onUpdate, onRemove }) => {
 
 // ─── Main scanner ─────────────────────────────────────────────────────
 const POScanner = () => {
+  const qc = useQueryClient();
   const [jobs, setJobs] = useState([]);  // {id, file, fileName, preview, ocrText, rows, poNumber, scanning, error, confirmedPoId}
   const [batchRunning, setBatchRunning] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [bulkConfirming, setBulkConfirming] = useState(false);
 
   const addFiles = (fileList) => {
     const added = Array.from(fileList).map((f) => ({
@@ -201,6 +204,8 @@ const POScanner = () => {
       updateJob(job.id, { ocrText: data.ocrText, rows: hydrated, scanning: false });
     } catch (e) {
       updateJob(job.id, { scanning: false, error: e.response?.data?.detail || 'Scan failed' });
+    } finally {
+      setProgress((p) => ({ ...p, done: p.done + 1 }));
     }
   };
 
@@ -208,14 +213,75 @@ const POScanner = () => {
     const pending = jobs.filter((j) => !j.confirmedPoId && j.rows.length === 0 && !j.scanning);
     if (pending.length === 0) { toast.info('Nothing to scan'); return; }
     setBatchRunning(true);
+    setProgress({ done: 0, total: pending.length });
     try {
       await Promise.all(pending.map((j) => scanJob(j)));
       toast.success(`Scanned ${pending.length} image${pending.length > 1 ? 's' : ''}`);
-    } finally { setBatchRunning(false); }
+    } finally {
+      setBatchRunning(false);
+    }
+  };
+
+  const quickApproveAll = async () => {
+    // Pre-select every row whose best match is ≥95% across ALL scanned-but-not-confirmed jobs
+    const scannable = jobs.filter((j) => !j.confirmedPoId && j.rows.length > 0);
+    if (scannable.length === 0) { toast.info('Run OCR first'); return; }
+
+    const nextJobs = jobs.map((j) => {
+      if (j.confirmedPoId || j.rows.length === 0) return j;
+      return {
+        ...j,
+        rows: j.rows.map((r) => {
+          if (r.selectedItemNo) return r;
+          const best = (r.matches && r.matches[0]) || null;
+          if (best && best.confidence >= 95) return { ...r, selectedItemNo: best.itemNo };
+          return r;
+        }),
+      };
+    });
+    setJobs(nextJobs);
+
+    // Auto-confirm each job that now has at least one selected match
+    const toConfirm = nextJobs.filter((j) => !j.confirmedPoId && j.rows.some((r) => r.selectedItemNo));
+    if (toConfirm.length === 0) { toast.warning('No ≥95% matches to approve'); return; }
+
+    setBulkConfirming(true);
+    let ok = 0, skipped = 0;
+    for (const job of toConfirm) {
+      const selected = job.rows.filter((r) => r.selectedItemNo);
+      if (selected.length === 0) { skipped++; continue; }
+      try {
+        const items = selected.map((r) => {
+          const m = (r.matches || []).find((x) => x.itemNo === r.selectedItemNo);
+          return {
+            ocrText: r.ocrText,
+            itemNo: m?.itemNo || r.selectedItemNo,
+            itemDescription: m?.itemDescription || '',
+            manufacturerName: m?.manufacturerName || '',
+            quantity: Number(r.quantity) || 0,
+          };
+        });
+        const { data } = await axios.post(`${API}/po/confirm`,
+          { poNumber: job.poNumber || undefined, items });
+        setJobs((prev) => prev.map((x) => x.id === job.id
+          ? { ...x, confirmedPoId: data.id, poNumber: data.poNumber }
+          : x));
+        ok++;
+      } catch (e) {
+        skipped++;
+      }
+    }
+    setBulkConfirming(false);
+    qc.invalidateQueries({ queryKey: ['po', 'list'] });
+    toast.success(`Auto-approved ${ok} PO${ok !== 1 ? 's' : ''}${skipped > 0 ? ` · ${skipped} skipped` : ''}`);
   };
 
   const pendingCount = jobs.filter((j) => !j.confirmedPoId && j.rows.length === 0 && !j.scanning).length;
   const totalSelected = jobs.reduce((sum, j) => sum + j.rows.filter((r) => r.selectedItemNo).length, 0);
+  const autoApprovable = jobs.reduce((sum, j) => {
+    if (j.confirmedPoId) return sum;
+    return sum + j.rows.filter((r) => !r.selectedItemNo && r.matches?.[0]?.confidence >= 95).length;
+  }, 0);
 
   return (
     <div className="space-y-4">
@@ -231,8 +297,15 @@ const POScanner = () => {
           <Button onClick={scanAll} disabled={pendingCount === 0 || batchRunning} className="btn-primary"
             data-testid="po-scan-all-btn">
             {batchRunning
-              ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Scanning {pendingCount}...</>
+              ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Scanning {progress.done}/{progress.total}...</>
               : <><ScanLine className="w-4 h-4 mr-2" />Run OCR {pendingCount > 0 ? `on ${pendingCount}` : 'All'}</>
+            }
+          </Button>
+          <Button onClick={quickApproveAll} disabled={autoApprovable === 0 || bulkConfirming}
+            className="bg-green-600 hover:bg-green-700 text-white" data-testid="po-quick-approve-btn">
+            {bulkConfirming
+              ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Confirming...</>
+              : <><Zap className="w-4 h-4 mr-2" />Quick-approve ≥95%{autoApprovable > 0 ? ` (${autoApprovable})` : ''}</>
             }
           </Button>
           <div className="flex-1" />
@@ -240,6 +313,18 @@ const POScanner = () => {
             <span className="font-medium">{jobs.length}</span> image{jobs.length !== 1 ? 's' : ''} · <span className="font-medium">{totalSelected}</span> matches selected
           </div>
         </CardContent>
+        {/* Live progress bar */}
+        {batchRunning && progress.total > 0 && (
+          <div className="px-4 pb-3" data-testid="po-progress">
+            <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div className="h-full bg-primary transition-all duration-300"
+                style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              Processed {progress.done} of {progress.total} images
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Legend */}

@@ -19,6 +19,11 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Live Progress + Quick-Approve** (Feb 18, 2026)
+  - Live progress bar during batch OCR: shows "Processed N of M images" with a fill bar that updates as each `Promise.all` job resolves
+  - "Scanning" button label becomes `Scanning 3/8...` in real time
+  - New green **Quick-approve ≥95%** button: auto-selects the top match on every row that has ≥95% confidence across all un-confirmed jobs, then mass-confirms each job sequentially — turns an 8-image batch into a 3-click workflow (Add → OCR → Quick-approve)
+  - Counter shows how many rows qualify: `Quick-approve ≥95% (12)`
 - **PO Scanner — Batch / Multi-image mode** (Feb 18, 2026)
   - `<input type="file" multiple>` accepts any number of PO images in one shot
   - All pending images are OCR'd + parsed + matched **in parallel** via `Promise.all` on "Run OCR All"
