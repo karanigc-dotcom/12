@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet } from 'lucide-react';
+import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -14,57 +14,21 @@ const confidenceColor = (c) => c >= 95 ? 'bg-green-100 text-green-700 border-gre
   : c >= 80 ? 'bg-yellow-100 text-yellow-700 border-yellow-300'
   : 'bg-red-100 text-red-700 border-red-300';
 
-const POScanner = () => {
+// ─── Single scan job card ─────────────────────────────────────────────
+const ScanJob = ({ job, onUpdate, onRemove }) => {
   const qc = useQueryClient();
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [ocrText, setOcrText] = useState('');
-  const [rows, setRows] = useState([]);   // {fullString, quantity, matches[], bestMatch, selectedItemNo, ocrText}
-  const [poNumber, setPoNumber] = useState('');
-  const [confirmedPoId, setConfirmedPoId] = useState(null);
-
-  const onFileChange = (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setFile(f);
-    setPreview(URL.createObjectURL(f));
-    setRows([]); setOcrText(''); setConfirmedPoId(null);
-  };
-
-  const handleScan = async () => {
-    if (!file) { toast.error('Choose an image first'); return; }
-    setLoading(true);
-    try {
-      const fd = new FormData(); fd.append('file', file);
-      const { data } = await axios.post(`${API}/po/scan`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      setOcrText(data.ocrText);
-      const hydrated = (data.items || []).map((r) => ({
-        ...r,
-        selectedItemNo: r.autoSelect && r.bestMatch ? r.bestMatch.itemNo : '',
-        ocrText: r.fullString,
-      }));
-      setRows(hydrated);
-      toast.success(`OCR complete — ${hydrated.length} lines parsed`);
-    } catch (e) {
-      toast.error(e.response?.data?.detail || 'Scan failed');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const updateRow = (i, patch) => {
-    setRows((prev) => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r));
+    onUpdate({ rows: job.rows.map((r, idx) => idx === i ? { ...r, ...patch } : r) });
   };
+  const removeRow = (i) => onUpdate({ rows: job.rows.filter((_, idx) => idx !== i) });
 
-  const removeRow = (i) => setRows((prev) => prev.filter((_, idx) => idx !== i));
-
-  const selectedRows = rows.filter((r) => r.selectedItemNo);
+  const selected = job.rows.filter((r) => r.selectedItemNo);
 
   const handleConfirm = async () => {
-    if (selectedRows.length === 0) { toast.error('Select at least one match'); return; }
+    if (selected.length === 0) { toast.error('Select at least one match'); return; }
     try {
-      const items = selectedRows.map((r) => {
+      const items = selected.map((r) => {
         const m = (r.matches || []).find((x) => x.itemNo === r.selectedItemNo);
         return {
           ocrText: r.ocrText,
@@ -74,9 +38,10 @@ const POScanner = () => {
           quantity: Number(r.quantity) || 0,
         };
       });
-      const { data } = await axios.post(`${API}/po/confirm`, { poNumber: poNumber || undefined, items });
+      const { data } = await axios.post(`${API}/po/confirm`,
+        { poNumber: job.poNumber || undefined, items });
       toast.success(`PO ${data.poNumber} saved — ${data.itemCount} items`);
-      setConfirmedPoId(data.id);
+      onUpdate({ confirmedPoId: data.id, poNumber: data.poNumber });
       qc.invalidateQueries({ queryKey: ['po', 'list'] });
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Save failed');
@@ -84,71 +49,64 @@ const POScanner = () => {
   };
 
   const handleExport = async (fmt) => {
-    if (!confirmedPoId) return;
     try {
-      const r = await axios.get(`${API}/po/${confirmedPoId}/${fmt}`, { responseType: 'blob' });
+      const r = await axios.get(`${API}/po/${job.confirmedPoId}/${fmt}`, { responseType: 'blob' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([r.data]));
-      a.download = `po.${fmt === 'pdf' ? 'pdf' : 'xlsx'}`;
-      a.click();
-    } catch {
-      toast.error('Download failed');
-    }
+      a.download = `${job.poNumber || 'po'}.${fmt === 'pdf' ? 'pdf' : 'xlsx'}`; a.click();
+    } catch { toast.error('Download failed'); }
+  };
+
+  const statusBadge = () => {
+    if (job.confirmedPoId) return <Badge className="bg-green-100 text-green-700 border-green-300">Saved · {job.poNumber}</Badge>;
+    if (job.scanning) return <Badge className="bg-blue-50 text-blue-700 border-blue-200"><Loader2 className="w-3 h-3 mr-1 animate-spin inline" />Scanning</Badge>;
+    if (job.error) return <Badge className="bg-red-100 text-red-700 border-red-300">Error</Badge>;
+    if (job.rows.length > 0) return <Badge className="bg-yellow-50 text-yellow-700 border-yellow-300">Ready ({job.rows.length} lines)</Badge>;
+    return <Badge variant="outline">Pending</Badge>;
   };
 
   return (
-    <div className="space-y-4">
-      {/* Toolbar */}
-      <Card>
-        <CardContent className="p-4 flex flex-wrap items-center gap-3">
-          <label className="cursor-pointer">
-            <input type="file" accept="image/*" className="hidden" onChange={onFileChange} data-testid="po-upload-input" />
-            <Button variant="outline" asChild><span><Upload className="w-4 h-4 mr-2" />Upload PO Image</span></Button>
-          </label>
-          <Button onClick={handleScan} disabled={!file || loading} className="btn-primary" data-testid="po-scan-btn">
-            {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Scanning...</> : <><ScanLine className="w-4 h-4 mr-2" />Run OCR + Parse</>}
-          </Button>
-          <div className="flex-1" />
-          <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} placeholder="PO Number (optional)" className="w-48" data-testid="po-number-input" />
-          <Button onClick={handleConfirm} disabled={selectedRows.length === 0} className="btn-primary" data-testid="po-confirm-btn">
-            <Check className="w-4 h-4 mr-2" />Confirm ({selectedRows.length})
-          </Button>
-          {confirmedPoId && (
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => handleExport('pdf')} data-testid="po-export-pdf"><FileDown className="w-4 h-4 mr-1" />PDF</Button>
-              <Button variant="outline" size="sm" onClick={() => handleExport('excel')} data-testid="po-export-excel"><FileSpreadsheet className="w-4 h-4 mr-1" />Excel</Button>
-            </div>
+    <Card data-testid={`scan-job-${job.id}`}>
+      <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+        <div>
+          <CardTitle className="text-base truncate">{job.fileName}</CardTitle>
+          <CardDescription>{statusBadge()}</CardDescription>
+        </div>
+        <div className="flex items-center gap-2">
+          <Input value={job.poNumber} onChange={(e) => onUpdate({ poNumber: e.target.value })}
+            placeholder="PO Number (optional)" className="w-44 h-8 text-xs" disabled={!!job.confirmedPoId}
+            data-testid={`po-num-${job.id}`} />
+          {!job.confirmedPoId && (
+            <Button size="sm" className="btn-primary" onClick={handleConfirm} disabled={selected.length === 0}
+              data-testid={`confirm-${job.id}`}>
+              <Check className="w-4 h-4 mr-1" />Confirm ({selected.length})
+            </Button>
           )}
-        </CardContent>
-      </Card>
-
-      {/* Split screen */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* LEFT — Image preview + parsed lines */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Parsed PO</CardTitle>
-            <CardDescription>Base + variant combinations from your handwritten image</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {preview && (
-              <img src={preview} alt="PO preview" className="w-full max-h-60 object-contain border rounded bg-gray-50" />
-            )}
-            {ocrText && (
+          {job.confirmedPoId && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => handleExport('pdf')}><FileDown className="w-4 h-4 mr-1" />PDF</Button>
+              <Button variant="outline" size="sm" onClick={() => handleExport('excel')}><FileSpreadsheet className="w-4 h-4 mr-1" />Excel</Button>
+            </>
+          )}
+          <Button variant="ghost" size="sm" onClick={onRemove} title="Remove job">
+            <Trash2 className="w-4 h-4 text-red-500" />
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {job.error && <div className="text-sm text-red-600 mb-2">{job.error}</div>}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* LEFT preview + lines */}
+          <div className="space-y-3">
+            {job.preview && <img src={job.preview} alt="PO" className="w-full max-h-56 object-contain border rounded bg-gray-50" />}
+            {job.ocrText && (
               <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">Raw OCR text ({ocrText.split('\n').length} lines)</summary>
-                <pre className="bg-muted/30 rounded p-2 whitespace-pre-wrap mt-1">{ocrText}</pre>
+                <summary className="cursor-pointer text-muted-foreground">Raw OCR ({job.ocrText.split('\n').length} lines)</summary>
+                <pre className="bg-muted/30 rounded p-2 whitespace-pre-wrap mt-1">{job.ocrText}</pre>
               </details>
             )}
-            {rows.length === 0 && !loading && (
-              <div className="text-center py-10 text-sm text-muted-foreground">
-                <ScanLine className="w-8 h-8 mx-auto opacity-40 mb-2" />
-                Upload a PO image and run OCR to get started.
-              </div>
-            )}
-            {rows.map((r, i) => (
-              <div key={i} className={`border rounded-lg p-3 space-y-2 ${r.selectedItemNo ? 'bg-green-50 border-green-200' : 'bg-white'}`}
-                data-testid={`po-row-${i}`}>
+            {job.rows.map((r, i) => (
+              <div key={i} className={`border rounded-lg p-2.5 space-y-1.5 ${r.selectedItemNo ? 'bg-green-50 border-green-200' : 'bg-white'}`}>
                 <div className="flex justify-between items-start gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="font-medium text-sm">{r.fullString}</div>
@@ -158,29 +116,21 @@ const POScanner = () => {
                     </div>
                   </div>
                   <Input type="number" value={r.quantity} onChange={(e) => updateRow(i, { quantity: e.target.value })}
-                    className="w-20 h-8 text-right" data-testid={`po-qty-${i}`} />
-                  <Button variant="ghost" size="sm" onClick={() => removeRow(i)} title="Remove">
-                    <X className="w-3.5 h-3.5 text-red-500" />
-                  </Button>
+                    className="w-20 h-8 text-right" disabled={!!job.confirmedPoId} />
+                  {!job.confirmedPoId && (
+                    <Button variant="ghost" size="sm" onClick={() => removeRow(i)} title="Remove row">
+                      <X className="w-3.5 h-3.5 text-red-500" />
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
-          </CardContent>
-        </Card>
+          </div>
 
-        {/* RIGHT — SAP matches per row */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">SAP Matches</CardTitle>
-            <CardDescription>
-              <span className="inline-block px-1.5 py-0.5 rounded border bg-green-50 text-green-700 text-[10px] mr-1">≥95 auto</span>
-              <span className="inline-block px-1.5 py-0.5 rounded border bg-yellow-50 text-yellow-700 text-[10px] mr-1">80–94 suggest</span>
-              <span className="inline-block px-1.5 py-0.5 rounded border bg-red-50 text-red-700 text-[10px]">&lt;80 manual</span>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {rows.map((r, i) => (
-              <div key={i} className="border rounded-lg p-3 space-y-1.5">
+          {/* RIGHT matches */}
+          <div className="space-y-3">
+            {job.rows.map((r, i) => (
+              <div key={i} className="border rounded-lg p-2.5 space-y-1.5">
                 <div className="text-xs text-muted-foreground mb-1 truncate">For: <span className="font-mono">{r.fullString}</span></div>
                 {(r.matches || []).length === 0 ? (
                   <div className="text-xs text-red-600">No matches — upload SAP items master</div>
@@ -188,10 +138,11 @@ const POScanner = () => {
                   const sel = r.selectedItemNo === m.itemNo;
                   return (
                     <button key={m.itemNo} type="button"
-                      onClick={() => updateRow(i, { selectedItemNo: sel ? '' : m.itemNo })}
+                      onClick={() => !job.confirmedPoId && updateRow(i, { selectedItemNo: sel ? '' : m.itemNo })}
+                      disabled={!!job.confirmedPoId}
                       className={`w-full text-left px-3 py-2 rounded border text-xs transition-all
-                        ${sel ? 'bg-primary/10 border-primary shadow-sm' : 'hover:bg-muted/40 border-gray-200'}`}
-                      data-testid={`po-match-${i}-${m.itemNo}`}>
+                        ${sel ? 'bg-primary/10 border-primary shadow-sm' : 'hover:bg-muted/40 border-gray-200'}
+                        ${job.confirmedPoId ? 'opacity-60 cursor-not-allowed' : ''}`}>
                       <div className="flex justify-between items-start gap-2">
                         <div className="flex-1 min-w-0">
                           <div className="font-medium">{m.itemDescription}</div>
@@ -209,9 +160,104 @@ const POScanner = () => {
                 })}
               </div>
             ))}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+};
+
+// ─── Main scanner ─────────────────────────────────────────────────────
+const POScanner = () => {
+  const [jobs, setJobs] = useState([]);  // {id, file, fileName, preview, ocrText, rows, poNumber, scanning, error, confirmedPoId}
+  const [batchRunning, setBatchRunning] = useState(false);
+
+  const addFiles = (fileList) => {
+    const added = Array.from(fileList).map((f) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file: f,
+      fileName: f.name,
+      preview: URL.createObjectURL(f),
+      ocrText: '', rows: [], poNumber: '',
+      scanning: false, error: '', confirmedPoId: null,
+    }));
+    setJobs((prev) => [...prev, ...added]);
+  };
+
+  const updateJob = (id, patch) => setJobs((prev) => prev.map((j) => j.id === id ? { ...j, ...patch } : j));
+  const removeJob = (id) => setJobs((prev) => prev.filter((j) => j.id !== id));
+
+  const scanJob = async (job) => {
+    updateJob(job.id, { scanning: true, error: '' });
+    try {
+      const fd = new FormData(); fd.append('file', job.file);
+      const { data } = await axios.post(`${API}/po/scan`, fd,
+        { headers: { 'Content-Type': 'multipart/form-data' } });
+      const hydrated = (data.items || []).map((r) => ({
+        ...r,
+        selectedItemNo: r.autoSelect && r.bestMatch ? r.bestMatch.itemNo : '',
+        ocrText: r.fullString,
+      }));
+      updateJob(job.id, { ocrText: data.ocrText, rows: hydrated, scanning: false });
+    } catch (e) {
+      updateJob(job.id, { scanning: false, error: e.response?.data?.detail || 'Scan failed' });
+    }
+  };
+
+  const scanAll = async () => {
+    const pending = jobs.filter((j) => !j.confirmedPoId && j.rows.length === 0 && !j.scanning);
+    if (pending.length === 0) { toast.info('Nothing to scan'); return; }
+    setBatchRunning(true);
+    try {
+      await Promise.all(pending.map((j) => scanJob(j)));
+      toast.success(`Scanned ${pending.length} image${pending.length > 1 ? 's' : ''}`);
+    } finally { setBatchRunning(false); }
+  };
+
+  const pendingCount = jobs.filter((j) => !j.confirmedPoId && j.rows.length === 0 && !j.scanning).length;
+  const totalSelected = jobs.reduce((sum, j) => sum + j.rows.filter((r) => r.selectedItemNo).length, 0);
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <Card>
+        <CardContent className="p-4 flex flex-wrap items-center gap-3">
+          <label className="cursor-pointer">
+            <input type="file" accept="image/*" multiple className="hidden"
+              onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }}
+              data-testid="po-upload-input" />
+            <Button variant="outline" asChild><span><Upload className="w-4 h-4 mr-2" />Add Image(s)</span></Button>
+          </label>
+          <Button onClick={scanAll} disabled={pendingCount === 0 || batchRunning} className="btn-primary"
+            data-testid="po-scan-all-btn">
+            {batchRunning
+              ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Scanning {pendingCount}...</>
+              : <><ScanLine className="w-4 h-4 mr-2" />Run OCR {pendingCount > 0 ? `on ${pendingCount}` : 'All'}</>
+            }
+          </Button>
+          <div className="flex-1" />
+          <div className="text-sm text-muted-foreground">
+            <span className="font-medium">{jobs.length}</span> image{jobs.length !== 1 ? 's' : ''} · <span className="font-medium">{totalSelected}</span> matches selected
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Legend */}
+      {jobs.length === 0 && (
+        <Card>
+          <CardContent className="py-10 text-center">
+            <ScanLine className="w-10 h-10 mx-auto opacity-40 mb-2" />
+            <p className="text-sm text-muted-foreground">Add one or multiple PO images to begin. Each image becomes its own PO.</p>
           </CardContent>
         </Card>
-      </div>
+      )}
+
+      {/* Stacked scan jobs */}
+      {jobs.map((job) => (
+        <ScanJob key={job.id} job={job}
+          onUpdate={(patch) => updateJob(job.id, patch)}
+          onRemove={() => removeJob(job.id)} />
+      ))}
     </div>
   );
 };

@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Batch / Multi-image mode** (Feb 18, 2026)
+  - `<input type="file" multiple>` accepts any number of PO images in one shot
+  - All pending images are OCR'd + parsed + matched **in parallel** via `Promise.all` on "Run OCR All"
+  - Each image renders as its own stacked scan card (preview + parsed lines + SAP matches) with an independent **Confirm** button → each becomes a separate PO
+  - Each saved PO gets its own PDF/Excel export buttons inline on the card
+  - Status counter in toolbar shows total images + total selected matches across all cards
 - **PO Scanner module** (Feb 18, 2026)
   - New role `po_manager` with its own dashboard at `/po`
   - Tabs: **PO Scanner** (upload image → GPT-4o Vision OCR → rule-based parser → fuzzy SAP match with confidence badges), **SAP Items** (Excel template/append/overwrite/clear + searchable master list), **History** (saved POs + per-PO PDF/Excel download)
