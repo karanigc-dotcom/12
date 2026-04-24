@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Paste from clipboard + Drag-drop + Keyboard shortcuts** (Feb 18, 2026)
+  - **Clipboard paste** (primary ask): copy image from WhatsApp/screenshot → `Ctrl+V` (or `⌘V`) anywhere on the PO Scanner tab → image immediately becomes a scan job. No download/save/upload needed.
+  - **Drag-drop zone**: drop any image(s) anywhere on the page
+  - Visible blue tip banner + dashed empty-state dropzone reinforce the new inputs
+  - **Keyboard shortcuts** during review: `↑/↓` (or `j/k`) move between rows, `1–5` picks the Nth suggested match of the active row, `N` jumps to the next unmatched row. Active row has a primary-colored ring.
+  - Row-number badges are clickable to focus via pointer. Shortcut legend shown inline next to "Next unmatched".
 - **PO Scanner — UX overhaul for faster review** (Feb 18, 2026)
   - **Synchronised rows**: parsed PO line and its SAP matches now sit on the SAME ROW (grid-2-cols) — left/right no longer desync when matches are taller than parsed items. You see each pair together at a glance.
   - **Row numbers** (`#1`, `#2`, …) on both sides so visual anchoring is trivial when skimming

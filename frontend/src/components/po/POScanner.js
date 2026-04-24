@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap, Edit, RefreshCw, ChevronDown, ChevronUp, ArrowDown } from 'lucide-react';
+import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap, Edit, RefreshCw, ChevronDown, ChevronUp, ArrowDown, Image as ImageIcon } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -22,6 +22,7 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [collapsedRows, setCollapsedRows] = useState({});  // { [i]: true } for manually collapsed rows
+  const [activeRow, setActiveRow] = useState(-1);  // currently focused row for keyboard shortcuts
 
   const updateRow = (i, patch) => {
     onUpdate({ rows: job.rows.map((r, idx) => idx === i ? { ...r, ...patch } : r) });
@@ -45,11 +46,56 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
     const idx = nextUnmatchedIndex();
     if (idx === -1) { toast.success('All rows matched!'); return; }
     setCollapsedRows((prev) => ({ ...prev, [idx]: false }));
+    setActiveRow(idx);
     // Scroll into view
     setTimeout(() => {
       document.querySelector(`[data-row-anchor="${job.id}-${idx}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
   };
+
+  // Keyboard shortcuts for the active scan job
+  useEffect(() => {
+    if (job.confirmedPoId || job.rows.length === 0) return;
+    const handler = (e) => {
+      // Skip when typing in inputs / textareas
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (['input', 'textarea', 'select'].includes(tag)) return;
+
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault(); jumpToNextUnmatched(); return;
+      }
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveRow((prev) => Math.min((prev < 0 ? -1 : prev) + 1, job.rows.length - 1));
+        return;
+      }
+      if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveRow((prev) => Math.max((prev < 0 ? 0 : prev) - 1, 0));
+        return;
+      }
+      // 1-5: pick Nth match of active row
+      if (/^[1-5]$/.test(e.key) && activeRow >= 0) {
+        e.preventDefault();
+        const row = job.rows[activeRow];
+        const n = parseInt(e.key, 10) - 1;
+        const m = row?.matches?.[n];
+        if (m) updateRow(activeRow, { selectedItemNo: m.itemNo });
+        return;
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.rows, job.confirmedPoId, activeRow]);
+
+  // Scroll active row into view
+  useEffect(() => {
+    if (activeRow < 0) return;
+    document.querySelector(`[data-row-anchor="${job.id}-${activeRow}"]`)?.scrollIntoView({
+      behavior: 'smooth', block: 'center',
+    });
+  }, [activeRow, job.id]);
 
   const handleEditStart = () => { setDraftText(job.ocrText); setEditing(true); };
   const handleReparse = async () => {
@@ -156,10 +202,14 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
             </div>
             {nextUnmatchedIndex() !== -1 && (
               <Button size="sm" variant="outline" onClick={jumpToNextUnmatched}
-                className="text-xs" data-testid={`jump-next-${job.id}`}>
+                className="text-xs" data-testid={`jump-next-${job.id}`}
+                title="Keyboard: N">
                 <ArrowDown className="w-3.5 h-3.5 mr-1" />Next unmatched
               </Button>
             )}
+            <div className="hidden md:block text-[10px] text-muted-foreground leading-tight" title="Keyboard shortcuts">
+              <kbd className="bg-muted rounded px-1">↑↓</kbd> row · <kbd className="bg-muted rounded px-1">1-5</kbd> pick · <kbd className="bg-muted rounded px-1">N</kbd> next
+            </div>
           </div>
         )}
 
@@ -207,12 +257,16 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
             return (
               <div key={i} data-row-anchor={`${job.id}-${i}`}
                 className={`grid grid-cols-1 lg:grid-cols-2 gap-3 border rounded-lg p-2
-                  ${r.selectedItemNo ? 'bg-green-50 border-green-300' : 'bg-white border-gray-200'}`}>
+                  ${r.selectedItemNo ? 'bg-green-50 border-green-300' : 'bg-white border-gray-200'}
+                  ${activeRow === i ? 'ring-2 ring-primary/60' : ''}`}>
                 {/* LEFT — parsed PO line */}
                 <div className="flex items-start gap-2">
-                  <span className="text-[10px] font-mono bg-muted rounded px-1.5 py-0.5 mt-0.5 text-muted-foreground">
+                  <button type="button" onClick={() => setActiveRow(i)}
+                    className={`text-[10px] font-mono rounded px-1.5 py-0.5 mt-0.5 transition-colors
+                      ${activeRow === i ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-primary/20'}`}
+                    title="Click or press ↑↓ to focus, then 1-5 to pick a match">
                     #{i + 1}
-                  </span>
+                  </button>
                   <div className="flex-1 min-w-0">
                     <div className="font-medium text-sm truncate">{r.fullString}</div>
                     {!collapsed && (
@@ -317,17 +371,55 @@ const POScanner = () => {
   });
   const availableModels = modelData?.models || ['gpt-4o', 'gemini-2.5-pro', 'claude-sonnet-4.5'];
 
-  const addFiles = (fileList) => {
-    const added = Array.from(fileList).map((f) => ({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  const addFiles = useCallback((fileList) => {
+    const added = Array.from(fileList).map((f, idx) => ({
+      id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
       file: f,
-      fileName: f.name,
+      fileName: f.name || `pasted-${new Date().toISOString().replace(/[:.]/g, '-')}.png`,
       preview: URL.createObjectURL(f),
       ocrText: '', rows: [], poNumber: '',
       scanning: false, error: '', confirmedPoId: null,
     }));
     setJobs((prev) => [...prev, ...added]);
-  };
+    return added.length;
+  }, []);
+
+  // ─── Global clipboard paste — copy image from WhatsApp/anywhere, paste here ───
+  useEffect(() => {
+    const handlePaste = (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles = [];
+      for (const item of items) {
+        if (item.type?.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = (blob.type.split('/')[1] || 'png').split(';')[0];
+            const file = new File([blob], `pasted-${Date.now()}.${ext}`, { type: blob.type });
+            imageFiles.push(file);
+          }
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        const count = addFiles(imageFiles);
+        toast.success(`Pasted ${count} image${count > 1 ? 's' : ''}`);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [addFiles]);
+
+  // ─── Global drag-and-drop ───
+  const onDrop = useCallback((e) => {
+    e.preventDefault();
+    const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type?.startsWith('image/'));
+    if (files.length > 0) {
+      const count = addFiles(files);
+      toast.success(`Added ${count} image${count > 1 ? 's' : ''}`);
+    }
+  }, [addFiles]);
+  const onDragOver = (e) => { e.preventDefault(); };
 
   const updateJob = (id, patch) => setJobs((prev) => prev.map((j) => j.id === id ? { ...j, ...patch } : j));
   const removeJob = (id) => setJobs((prev) => prev.filter((j) => j.id !== id));
@@ -426,7 +518,16 @@ const POScanner = () => {
   }, 0);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onDrop={onDrop} onDragOver={onDragOver}>
+      {/* Paste & keyboard hint */}
+      <div className="rounded-lg border border-dashed border-primary/40 bg-primary/5 px-3 py-2 flex items-center gap-2 text-xs text-primary" data-testid="po-paste-hint">
+        <ImageIcon className="w-4 h-4 shrink-0" />
+        <span className="flex-1">
+          <b>Tip</b>: Copy a PO image from WhatsApp and press <kbd className="bg-white border rounded px-1 mx-0.5">Ctrl</kbd>+<kbd className="bg-white border rounded px-1 mx-0.5">V</kbd> (or ⌘V on Mac) to paste it here.
+          You can also drag-drop images or use the Add Image(s) button.
+        </span>
+      </div>
+
       {/* Toolbar */}
       <Card>
         <CardContent className="p-4 flex flex-wrap items-center gap-3">
@@ -493,10 +594,11 @@ const POScanner = () => {
 
       {/* Legend */}
       {jobs.length === 0 && (
-        <Card>
-          <CardContent className="py-10 text-center">
-            <ScanLine className="w-10 h-10 mx-auto opacity-40 mb-2" />
-            <p className="text-sm text-muted-foreground">Add one or multiple PO images to begin. Each image becomes its own PO.</p>
+        <Card className="border-dashed border-2">
+          <CardContent className="py-12 text-center">
+            <ImageIcon className="w-12 h-12 mx-auto opacity-30 mb-3" />
+            <p className="text-sm font-medium mb-1">Drop images here, paste from clipboard (Ctrl+V), or click Add Image(s)</p>
+            <p className="text-xs text-muted-foreground">Each image becomes its own PO — you can add multiple at once.</p>
           </CardContent>
         </Card>
       )}
