@@ -107,6 +107,86 @@ async def _mgr_can_access(user: User, lead: dict) -> bool:
     return bool(mgr_store) and lead.get('assignedStoreId') == mgr_store
 
 
+async def _auto_heal_stale_leads(user: User) -> int:
+    """Auto-reassign stale or orphan leads at the manager's store to them.
+
+    A lead is "stale" at `user`'s store when the currently assigned manager:
+      • is missing / empty (orphan), OR
+      • no longer exists in the users collection, OR
+      • is no longer the manager with the same role at THIS store
+        (e.g., got transferred, promoted to head, or simply inactive).
+
+    Only same-role categories are reassigned — a retail manager never claims
+    mobile or accounts leads.
+    """
+    if user.role not in MANAGER_ROLES:
+        return 0
+
+    fresh = await db.users.find_one({'id': user.id}, {'_id': 0, 'storeId': 1})
+    store_id = (fresh or {}).get('storeId') or user.storeId
+    if not store_id:
+        return 0
+
+    # Candidates: leads at this store NOT already assigned to me
+    candidates = await db.leads.find(
+        {'assignedStoreId': store_id, 'assignedManagerId': {'$ne': user.id}},
+        {'_id': 0, 'id': 1, 'assignedManagerId': 1}
+    ).to_list(5000)
+    if not candidates:
+        return 0
+
+    # Lookup the old managers' current role + storeId in one query
+    old_ids = list({c['assignedManagerId'] for c in candidates if c.get('assignedManagerId')})
+    old_users: dict = {}
+    if old_ids:
+        async for u in db.users.find(
+            {'id': {'$in': old_ids}}, {'_id': 0, 'id': 1, 'role': 1, 'storeId': 1}
+        ):
+            old_users[u['id']] = u
+
+    to_reassign: list[str] = []
+    for lead in candidates:
+        old_mgr = lead.get('assignedManagerId')
+        if not old_mgr:
+            to_reassign.append(lead['id'])
+            continue
+        ou = old_users.get(old_mgr)
+        if not ou:
+            # Old manager user deleted → safe to claim
+            to_reassign.append(lead['id'])
+            continue
+        # Old manager is no longer the SAME-role manager at THIS store → stale
+        if ou.get('storeId') != store_id or ou.get('role') != user.role:
+            to_reassign.append(lead['id'])
+
+    if not to_reassign:
+        return 0
+
+    now = datetime.now(timezone.utc).isoformat()
+    event = {
+        'id': str(uuid.uuid4()),
+        'type': 'auto_reassigned',
+        'note': f'Auto-reassigned to {user.email} (store {store_id}, on login)',
+        'userId': user.id,
+        'userEmail': user.email,
+        'createdAt': now,
+    }
+    await db.leads.update_many(
+        {'id': {'$in': to_reassign}},
+        {
+            '$set': {
+                'assignedManagerId': user.id,
+                'assignedManagerEmail': user.email,
+                'lastUpdateAt': now,
+            },
+            '$push': {'timeline': event},
+        },
+    )
+    logger.info('auto-healed %d stale leads for manager %s at store %s',
+                len(to_reassign), user.email, store_id)
+    return len(to_reassign)
+
+
 async def _enrich_lead(lead: dict) -> dict:
     """Add computed fields to a lead document for API response."""
     store = await db.stores.find_one({'storeId': lead.get('assignedStoreId')}, {'_id': 0, 'name': 1, 'retailHeadId': 1, 'retailHeadName': 1})
@@ -945,6 +1025,10 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
     if current_user.role not in MANAGER_ROLES:
         raise HTTPException(status_code=403, detail='Manager access required')
 
+    # Auto-heal stale / orphan leads at the manager's store → assign them here.
+    # Idempotent: no-op when everything is already up to date.
+    auto_healed = await _auto_heal_stale_leads(current_user)
+
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
     # Fetch fresh storeId from DB (JWT storeId can be stale after reassignments)
@@ -1005,6 +1089,7 @@ async def manager_lead_dashboard(current_user: User = Depends(get_current_user))
         'totalLeads': total,
         'contactedLeads': contacted,
         'staleAssignedCount': stale_count,  # diagnostic
+        'autoHealedCount': auto_healed,  # how many leads were auto-reassigned this load
         'actionList': action_leads,
         'contactedList': contacted_leads,
     }

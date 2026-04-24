@@ -49,6 +49,10 @@ const ManagerLeads = () => {
       ]);
       setDashboard(dashRes.data);
       setLeads(leadsRes.data.leads || []);
+      const healed = dashRes.data?.autoHealedCount || 0;
+      if (healed > 0) {
+        toast.success(`${healed} lead${healed > 1 ? 's' : ''} auto-reassigned to you from previous manager.`);
+      }
     } catch (err) {
       toast.error('Failed to load leads');
     } finally {

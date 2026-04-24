@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Lead Management — Auto-heal stale leads on manager login** (Feb 18, 2026)
+  - New `_auto_heal_stale_leads()` runs on every manager dashboard load
+  - **Idempotent**: no-op when nothing is stale (second load always returns `autoHealedCount: 0`)
+  - Reassigns to the current manager: orphan leads (no managerId), leads whose old manager user was deleted, or leads whose old manager is no longer the same-role manager at this store
+  - **Role-safe**: a retail manager never claims mobile/accounts leads — only the same-role category is auto-reclaimed
+  - Appends a `type: 'auto_reassigned'` event to each lead's timeline with `note` identifying the new manager and store — full audit trail preserved
+  - Frontend shows a success toast: "N leads auto-reassigned to you from previous manager"
+  - Verified: created 2 stale/orphan test leads → single manager dashboard load healed both → timeline event persisted → second load was a clean no-op
 - **Lead Management — Manager/Head count mismatch fixed** (Feb 18, 2026)
   - Root cause: Manager dashboard + list filtered strictly by `assignedManagerId = user.id`, while Head view filters by `assignedStoreId` — so leads at the store with NO manager assigned (orphans) showed to the Head but not the Manager (e.g. "6 vs 5" mismatch on GKP Kunraghat)
   - **Fix**: Manager queries now use `$or` — (a) explicitly assigned to me, (b) orphan leads (no `assignedManagerId`) at my store. Fetches fresh `storeId` from DB (guards against stale JWT claims).
