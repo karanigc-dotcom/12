@@ -299,12 +299,20 @@ async def confirm_po(payload: dict, current_user: User = Depends(get_current_use
     if not items:
         raise HTTPException(400, 'No items to confirm')
 
+    # Derive brand: one PO = one brand. Take the most common manufacturerName.
+    from collections import Counter
+    brand_counts = Counter([(it.get('manufacturerName') or '').strip() for it in items if (it.get('manufacturerName') or '').strip()])
+    brand = brand_counts.most_common(1)[0][0] if brand_counts else ''
+
+    now = datetime.now(timezone.utc)
     doc = {
         'id': str(uuid.uuid4()),
         'poNumber': po_number,
+        'brand': brand,
         'items': items,
         'createdBy': current_user.email,
-        'createdAt': datetime.now(timezone.utc).isoformat(),
+        'createdAt': now.isoformat(),
+        'createdDate': now.strftime('%Y-%m-%d'),
     }
     await db.po_scans.insert_one(doc)
 
@@ -335,10 +343,37 @@ async def confirm_po(payload: dict, current_user: User = Depends(get_current_use
 
 
 @router.get('/list')
-async def po_list(current_user: User = Depends(get_current_user)):
+async def po_list(
+    date_from: str = None,
+    date_to: str = None,
+    brand: str = None,
+    search: str = None,
+    current_user: User = Depends(get_current_user),
+):
     require_po_manager(current_user)
-    items = await db.po_scans.find({}, {'_id': 0}).sort('createdAt', -1).limit(200).to_list(200)
-    return {'items': items}
+    q: dict = {}
+    if date_from and date_to:
+        q['createdDate'] = {'$gte': date_from, '$lte': date_to}
+    elif date_from:
+        q['createdDate'] = {'$gte': date_from}
+    elif date_to:
+        q['createdDate'] = {'$lte': date_to}
+    if brand and brand != 'all':
+        q['brand'] = brand
+    if search:
+        q['poNumber'] = {'$regex': search, '$options': 'i'}
+
+    items = await db.po_scans.find(q, {'_id': 0}).sort('createdAt', -1).limit(500).to_list(500)
+    # Backfill brand for older docs that didn't persist it
+    for p in items:
+        if not p.get('brand'):
+            brands = [(it.get('manufacturerName') or '').strip() for it in p.get('items', []) if (it.get('manufacturerName') or '').strip()]
+            p['brand'] = brands[0] if brands else ''
+
+    # Distinct brands for filter dropdown
+    brands = await db.po_scans.distinct('brand')
+    brands = sorted(b for b in brands if b)
+    return {'items': items, 'brands': brands}
 
 
 @router.get('/{po_id}')

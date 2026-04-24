@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO History — Brand column + date/brand filters** (Feb 18, 2026)
+  - Brand auto-derived on `/po/confirm` — takes the most common `manufacturerName` across items (one PO = one brand by convention)
+  - Persisted as `brand` field on `db.po_scans` + `createdDate` for easy date filtering
+  - `/api/po/list` accepts `date_from`, `date_to`, `brand`, `search` (PO number) query params; returns `brands[]` for the filter dropdown
+  - History UI: added Brand column (with badge), date range filters, brand dropdown, PO-number search, Clear button
+  - Backfill: older POs without `brand` field have it derived from items at read time
 - **PO Scanner — Match accuracy on real SAP catalog** (Feb 18, 2026)
   - Switched matcher scorer from `WRatio` to `token_set_ratio` — handles SAP descriptions with trailing SKU codes (e.g. "ACE 7.0 SUP SOAK GREY 30197") perfectly
   - Catalog normalization: strip parentheses/brackets (keep content), normalize abbreviations (DZL→dazzle)
