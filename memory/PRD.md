@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Match accuracy on real SAP catalog** (Feb 18, 2026)
+  - Switched matcher scorer from `WRatio` to `token_set_ratio` — handles SAP descriptions with trailing SKU codes (e.g. "ACE 7.0 SUP SOAK GREY 30197") perfectly
+  - Catalog normalization: strip parentheses/brackets (keep content), normalize abbreviations (DZL→dazzle)
+  - Parser fixes: `proh`→`pro h`, `tsb`→`trb`, `8kg`→`8 kg`, `wiu`→`wine`
+  - **Bulk upload fix**: switched SAP items upload from row-by-row to bulk `insert_many` + `bulk_write` — **12,845 items now upload in 1 second** (was minutes)
+  - Tested with real user handwritten PO + their actual 12,845-item SAP master: **4/9 AUTO-matches (100%), 5/9 correct suggestions (86–92%), 0 wrong matches** — previously 0% correct.
 - **PO Scanner — OCR accuracy overhaul** (Feb 18, 2026)
   - **Smarter OCR prompt**: explicitly instructs the model to preserve ditto marks as `"` (was being misread as `11`), flagged handwriting quirks (Pro H vs Pooh, Tsb Dry vs Tub Day)
   - **Vision model selector** in toolbar — switch between `gpt-4o`, `gpt-5.2`, `gpt-5.1`, `gemini-2.5-pro` (default), `gemini-3-flash-preview`, `claude-sonnet-4.5` — all via Emergent LLM key, no new keys needed

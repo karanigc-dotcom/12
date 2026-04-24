@@ -8,6 +8,7 @@ Storage:
 """
 import io
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -100,15 +101,40 @@ async def sap_items_upload(
         except Exception as e:  # pragma: no cover
             errors.append({'row': idx, 'error': str(e)})
 
-    # Upsert in batches of 500
-    for item in bulk:
-        existing = await db.sap_items.find_one({'itemNo': item['itemNo']}, {'_id': 0, 'id': 1})
-        if existing:
-            await db.sap_items.update_one({'itemNo': item['itemNo']}, {'$set': item})
-            updated += 1
-        else:
-            await db.sap_items.insert_one(item)
-            created += 1
+    # Fetch existing item numbers in one query
+    existing_nos = set()
+    if bulk and mode != 'overwrite':
+        item_nos = [it['itemNo'] for it in bulk]
+        async for existing in db.sap_items.find(
+            {'itemNo': {'$in': item_nos}}, {'_id': 0, 'itemNo': 1}
+        ):
+            existing_nos.add(existing['itemNo'])
+
+    # Separate into insert vs update
+    to_insert = [it for it in bulk if it['itemNo'] not in existing_nos]
+    to_update = [it for it in bulk if it['itemNo'] in existing_nos]
+
+    # Bulk insert
+    if to_insert:
+        await db.sap_items.insert_many(to_insert)
+        created = len(to_insert)
+
+    # Bulk update (one by one, but using async gather for speed)
+    if to_update:
+        from pymongo import UpdateOne
+        ops = [UpdateOne({'itemNo': it['itemNo']}, {'$set': it}) for it in to_update]
+        # Process in batches of 500 to avoid timeouts
+        for i in range(0, len(ops), 500):
+            batch = ops[i:i + 500]
+            await db.sap_items.bulk_write(batch, ordered=False)
+        updated = len(to_update)
+
+    # Ensure index on itemDescriptionLower for faster search
+    try:
+        await db.sap_items.create_index('itemDescriptionLower')
+        await db.sap_items.create_index('itemNo', unique=True)
+    except Exception:
+        pass
 
     return {'created': created, 'updated': updated, 'errors': errors,
             'total': await db.sap_items.count_documents({})}
@@ -194,6 +220,22 @@ async def _build_scan_response(raw_text: str) -> dict:
     return {'ocrText': raw_text, 'items': parsed}
 
 
+def _normalize_for_match(text: str) -> str:
+    """Lowercase + strip brackets/parens (keep their content) + normalize common
+    abbreviations (DZL=dazzle, etc.) + collapse punctuation.
+    """
+    s = text.lower()
+    # Keep bracket/paren CONTENT; just remove the brackets themselves
+    s = re.sub(r'[\(\)\[\]\{\}]', ' ', s)
+    # Normalize abbreviations commonly used in SAP descriptions
+    s = re.sub(r'\bdzl\b', 'dazzle', s)
+    s = re.sub(r'\bdazzel\b', 'dazzle', s)
+    # Collapse punctuation (keep digits, dots, letters)
+    s = re.sub(r'[^\w\s.]', ' ', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
+
+
 def _match(query: str, items: list[dict], learning_map: dict) -> list[dict]:
     """Return top 5 SAP item matches for a query string, sorted by confidence desc."""
     q = clean_line(query)
@@ -210,24 +252,34 @@ def _match(query: str, items: list[dict], learning_map: dict) -> list[dict]:
                 'reason': 'learned',
             }]
 
-    # 2. Fuzzy match via rapidfuzz over itemDescription (case-insensitive)
-    choices = {i['itemNo']: i['itemDescription'].lower() for i in items}
-    # WRatio combines multiple scorers and handles word-order / partial overlap well
-    results = process.extract(q, choices, scorer=fuzz.WRatio, limit=5)
+    # 2. Fuzzy match via rapidfuzz over normalized itemDescription
+    # token_set_ratio handles long catalog descriptions with extra SKU tokens
+    # (e.g. "ACE 7.0 SUP SOAK GREY 30197") and is robust to minor OCR noise.
+    choices = {i['itemNo']: _normalize_for_match(i['itemDescription']) for i in items}
     by_no = {i['itemNo']: i for i in items}
-    matches = []
+    results = process.extract(q, choices, scorer=fuzz.token_set_ratio, limit=8)
+
+    # Secondary pass: bump up matches that ALSO score well on partial_ratio —
+    # handles cases where the handwritten query is a substring of the catalog entry.
+    final: list[dict] = []
+    seen: set = set()
     for desc, score, item_no in results:
-        if score < 40:
+        if score < 50:
             continue
+        # Re-score with WRatio for tie-breaking between equal token_set_ratio scores
+        alt = fuzz.partial_ratio(q, choices[item_no])
+        final_score = max(score, alt - 5)  # partial_ratio gets a small penalty
+        if item_no in seen:
+            continue
+        seen.add(item_no)
         item = by_no.get(item_no)
         if not item:
             continue
-        matches.append({
-            **item,
-            'confidence': int(score),
-            'reason': 'fuzzy',
-        })
-    return matches
+        final.append({**item, 'confidence': int(final_score), 'reason': 'fuzzy'})
+
+    # Re-sort by final score desc, take top 5
+    final.sort(key=lambda x: x['confidence'], reverse=True)
+    return final[:5]
 
 
 # ─── Confirm / Save ────────────────────────────────────────────────
