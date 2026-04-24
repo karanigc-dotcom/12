@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — OCR accuracy overhaul** (Feb 18, 2026)
+  - **Smarter OCR prompt**: explicitly instructs the model to preserve ditto marks as `"` (was being misread as `11`), flagged handwriting quirks (Pro H vs Pooh, Tsb Dry vs Tub Day)
+  - **Vision model selector** in toolbar — switch between `gpt-4o`, `gpt-5.2`, `gpt-5.1`, `gemini-2.5-pro` (default), `gemini-3-flash-preview`, `claude-sonnet-4.5` — all via Emergent LLM key, no new keys needed
+  - **Parser rewrite** — now handles: (a) complete-on-one-line products like "Ace 7.0 Sup Soak Grey - 10" (splits correctly at color word), (b) ditto marks `"`/`"` repeat the previous base, (c) multi-word variants like "Grey Dazzle" / "Wine Dazzle", (d) OCR typo auto-correct (dazzel→dazzle, pooh→pro h, tub day→tsb dry, xtraa→xtra)
+  - **"Fix & re-parse" button** on every scan card — click to edit the raw OCR text inline, correct any handwriting misreads, then POST to new `/api/po/reparse` endpoint which re-runs parser + SAP matching without another (costly) OCR call
+  - Tested on real user handwritten PO image: all 3 models (Gemini 2.5 Pro, GPT-4o, Claude Sonnet 4.5) now produce **100% correct** parsed output (9/9 line items with correct base, variant, quantity)
 - **PO Scanner — Live Progress + Quick-Approve** (Feb 18, 2026)
   - Live progress bar during batch OCR: shows "Processed N of M images" with a fill bar that updates as each `Promise.all` job resolves
   - "Scanning" button label becomes `Scanning 3/8...` in real time

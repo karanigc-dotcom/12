@@ -1,62 +1,67 @@
 """Rule-based parser for handwritten Purchase Order text.
 
-Splits raw OCR output into `base` product lines and `variant` (color + qty) lines,
-then composes them into canonical item strings per the spec:
-
-    Ace 7.0 Sup Soak          <- base
-    Grey - 10                 <- variant
-    Wine - 6                  <- variant
-
-becomes:
-    Ace 7.0 Sup Soak Grey  -> 10
-    Ace 7.0 Sup Soak Wine  -> 6
+Handles:
+  * Standalone product + variant + qty on one line — "Ace 7.0 Sup Soak Grey - 10"
+  * Separate base & variant lines — base + indented "Grey - 10" below
+  * Ditto marks — `"` or `"` at line start means "repeat previous base"
+  * Multi-word variants — "Grey Dazzle", "Wine Dazzle"
+  * OCR spelling fixes — gzey→grey, dazzel→dazzle, pooh→pro h
 """
 import re
 from typing import Optional
 
-# --- Constants (from spec + reasonable defaults) --------------------------
+# ─── Vocabulary ──────────────────────────────────────────────────────
 PRODUCT_KEYWORDS = {
-    'ace', 'bw', 'xl', 'sup', 'soak', 'dry', 'mini', 'max', 'pro', 'plus',
-    'classic', 'premium', 'economy',
+    'ace', 'bw', 'xl', 'sup', 'soak', 'dry', 'tub', 'tsb', 'tab', 'mini',
+    'max', 'pro', 'plus', 'classic', 'premium', 'economy', 'dmix', 'xtraa',
+    'xtra', 'kg', 'ltr', 'liter', 'litre',
 }
 COLOR_WORDS = {
-    'grey', 'gray', 'wine', 'purple', 'blue', 'dazzle', 'black', 'white',
-    'red', 'green', 'yellow', 'orange', 'pink', 'brown', 'silver', 'gold',
-    'cream', 'beige', 'maroon', 'navy',
+    'grey', 'gray', 'wine', 'purple', 'blue', 'dazzle', 'dazzel', 'black',
+    'white', 'red', 'green', 'yellow', 'orange', 'pink', 'brown', 'silver',
+    'gold', 'cream', 'beige', 'maroon', 'navy', 'graphite', 'rose',
+    'burgundy', 'royal',
 }
-# Common OCR mistakes → corrected spelling. Applied after cleaning.
+FINISH_WORDS = {'dazzle', 'dazzel', 'matte', 'glossy', 'shiny'}
+
+# Common OCR mistakes → corrected
 OCR_FIXES = {
     r'\bgzey\b': 'grey',
     r'\bgzay\b': 'gray',
     r'\bdazzel\b': 'dazzle',
     r'\bdazzie\b': 'dazzle',
+    r'\bdazzlu\b': 'dazzle',
+    r'\bpooh\b': 'pro h',
+    r'\btub\s+day\b': 'tsb dry',
+    r'\btub\s+dry\b': 'tsb dry',
+    r'\bxtraa\b': 'xtra',
     r'\bblce\b': 'blue',
     r'\bpurpel\b': 'purple',
     r'\bvvhite\b': 'white',
+    r'\bd\s+mix\b': 'dmix',
 }
 
+# Anything a ditto could look like in OCR output: literal quote, smart-quote,
+# straight-quote, or "11"/"II" / "i i" misreads of a quote mark.
+_DITTO_RE = re.compile(r'^\s*(?:"|"|„|\'\'|\'\'|`|‹‹|11|ll|ii|II)\s+', re.IGNORECASE)
 
-# --- Line-level helpers ---------------------------------------------------
+_TRAILING_QTY = re.compile(r'(?:[-–—:=]\s*)?(\d{1,4})\s*$')
+
+
+# ─── Utilities ──────────────────────────────────────────────────────
 
 def clean_line(line: str) -> str:
-    """Lowercase, strip non-alpha-numeric (except hyphen), fix OCR errors."""
+    """Lowercase, strip, preserve hyphens & dots, apply OCR fixes."""
     s = line.strip().lower()
-    # Keep letters, digits, hyphen, dot, space
-    s = re.sub(r'[^a-z0-9\-.\s]', ' ', s)
+    # Preserve double-quote (for ditto), hyphen, dot, digits, letters, space
+    s = re.sub(r'[^a-z0-9\-.\s"]', ' ', s)
     s = re.sub(r'\s+', ' ', s).strip()
     for bad, good in OCR_FIXES.items():
         s = re.sub(bad, good, s)
     return s
 
 
-_TRAILING_QTY = re.compile(r'(?:[-–—:=]\s*)?(\d{1,4})\s*$')
-
-
 def extract_trailing_qty(line: str) -> Optional[int]:
-    """Return the trailing quantity on a line, or None.
-
-    Matches: `Grey - 10`, `Wine 6`, `Blue-12`, `purple: 4`
-    """
     m = _TRAILING_QTY.search(line)
     if not m:
         return None
@@ -70,39 +75,65 @@ def strip_trailing_qty(line: str) -> str:
     return _TRAILING_QTY.sub('', line).strip(' -–—:=')
 
 
-def is_variant_line(line: str) -> bool:
-    """Variant = ends with qty OR contains a color word OR short (<=4 words)."""
-    qty = extract_trailing_qty(line)
-    if qty is not None:
-        return True
-    words = line.split()
-    if any(w in COLOR_WORDS for w in words):
-        return True
-    return len(words) <= 4 and bool(words)
+def _strip_ditto(line: str) -> tuple[bool, str]:
+    """If line starts with a ditto marker, return (True, line_without_ditto).
+    Otherwise (False, line)."""
+    m = _DITTO_RE.match(line)
+    if m:
+        return True, line[m.end():].strip()
+    return False, line
 
 
-def is_base_line(line: str) -> bool:
-    """Base = 3+ words, no trailing qty, contains product keyword OR a number token."""
-    if extract_trailing_qty(line) is not None:
-        return False
-    words = line.split()
-    if len(words) < 3:
-        return False
-    if any(w in PRODUCT_KEYWORDS for w in words):
-        return True
-    if any(re.search(r'\d', w) for w in words):
-        return True
-    return False
+def _tokens(body: str) -> list[str]:
+    return [t for t in body.split() if t]
 
 
-# --- Main parser ----------------------------------------------------------
+# ─── Line classification ─────────────────────────────────────────────
+
+def _find_last_color_index(tokens: list[str]) -> int:
+    """Return index of last token that matches a color word; -1 if none."""
+    for i in range(len(tokens) - 1, -1, -1):
+        if tokens[i] in COLOR_WORDS:
+            return i
+    return -1
+
+
+def _split_base_and_variant_from_complete_line(tokens: list[str]) -> tuple[str, str]:
+    """Given tokens from a "complete" line (product + variant on one line),
+    split at the first color word. Everything before = base, from color = variant.
+
+    If the line has a finish word (e.g. "dazzle") attached to the color, include it.
+    """
+    color_idx = -1
+    for i, tok in enumerate(tokens):
+        if tok in COLOR_WORDS:
+            color_idx = i
+            break
+    if color_idx == -1:
+        # No color found — whole thing is base, no variant
+        return ' '.join(tokens), ''
+    base_part = ' '.join(tokens[:color_idx]).strip()
+    variant_part = ' '.join(tokens[color_idx:]).strip()
+    return base_part, variant_part
+
+
+# ─── Main parser ────────────────────────────────────────────────────
 
 def parse_po_lines(raw_text: str) -> list[dict]:
-    """Parse multi-line OCR text into a list of `{base, variant, qty, fullString, source}`.
+    """Parse multi-line OCR text into list of `{base, variant, qty, fullString, source}`.
 
-    A base line without any following variant becomes a single row with empty variant
-    and qty=1 (user will edit). A variant line without a preceding base becomes a
-    stand-alone row (base = variant text).
+    Strategy per line (after cleaning):
+      1. Empty → skip.
+      2. Strip trailing qty (may be None). Strip ditto prefix (if any).
+      3. If line was ditto-prefixed:
+           → Variant of previous base. body after ditto = variant text.
+      4. If line has ≥5 tokens AND contains a color word AND trailing qty:
+           → Complete line. Split at color. base = pre-color, variant = from-color.
+      5. If line has ≥3 tokens AND contains product keyword or digit:
+           → Base line. current_base = body (no variant emitted yet).
+      6. If line has a color word OR ≤4 tokens:
+           → Variant of current_base. If no current_base, treat body itself as base.
+      7. Else: fall back to treating as base.
     """
     lines = [clean_line(ln) for ln in raw_text.splitlines()]
     lines = [ln for ln in lines if ln]
@@ -111,49 +142,74 @@ def parse_po_lines(raw_text: str) -> list[dict]:
     out: list[dict] = []
     base_has_variant: dict[str, bool] = {}
 
-    for ln in lines:
-        if is_base_line(ln):
-            current_base = ln
-            base_has_variant[current_base] = False
+    for src in lines:
+        had_ditto, body_with_qty = _strip_ditto(src)
+        qty = extract_trailing_qty(body_with_qty)
+        body = strip_trailing_qty(body_with_qty).strip()
+        if not body and not had_ditto:
+            continue
+        toks = _tokens(body)
+
+        # --- Case 1: Ditto line ---
+        if had_ditto and current_base:
+            variant_text = body
+            full = f'{current_base} {variant_text}'.strip()
+            out.append({
+                'base': current_base, 'variant': variant_text,
+                'quantity': qty or 1, 'fullString': full, 'source': src,
+            })
+            base_has_variant[current_base] = True
             continue
 
-        if is_variant_line(ln):
-            qty = extract_trailing_qty(ln) or 1
-            variant_text = strip_trailing_qty(ln).strip()
-            if current_base:
-                full = f"{current_base} {variant_text}".strip()
-                out.append({
-                    'base': current_base,
-                    'variant': variant_text,
-                    'quantity': qty,
-                    'fullString': full,
-                    'source': ln,
-                })
-                base_has_variant[current_base] = True
-            else:
-                out.append({
-                    'base': variant_text,
-                    'variant': '',
-                    'quantity': qty,
-                    'fullString': variant_text,
-                    'source': ln,
-                })
+        has_color = any(t in COLOR_WORDS for t in toks)
+        has_product_kw = any(t in PRODUCT_KEYWORDS for t in toks)
+        has_digit = any(re.search(r'\d', t) for t in toks)
+
+        # --- Case 2: Complete one-line product (product + color + qty) ---
+        if qty is not None and has_color and (has_product_kw or has_digit) and len(toks) >= 5:
+            base_part, variant_part = _split_base_and_variant_from_complete_line(toks)
+            full = body
+            out.append({
+                'base': base_part, 'variant': variant_part,
+                'quantity': qty, 'fullString': full, 'source': src,
+            })
+            # Establish new context so subsequent variant lines / ditto use this base
+            current_base = base_part
+            base_has_variant[current_base] = True
             continue
 
-        # Otherwise — treat as standalone (rare fallback)
-        if current_base is None:
-            current_base = ln
-            base_has_variant[current_base] = False
+        # --- Case 3: Pure base line (has product descriptors, no color) ---
+        if not has_color and (has_product_kw or has_digit) and len(toks) >= 2:
+            current_base = body
+            base_has_variant.setdefault(current_base, False)
+            continue
 
-    # Emit orphan base lines (no variant) so the user can still confirm them
+        # --- Case 4: Variant line (color or short) ---
+        if (has_color or len(toks) <= 4) and current_base:
+            variant_text = body
+            full = f'{current_base} {variant_text}'.strip()
+            out.append({
+                'base': current_base, 'variant': variant_text,
+                'quantity': qty or 1, 'fullString': full, 'source': src,
+            })
+            base_has_variant[current_base] = True
+            continue
+
+        # --- Fallback: treat as standalone product ---
+        full = body or src
+        out.append({
+            'base': body, 'variant': '',
+            'quantity': qty or 1, 'fullString': full, 'source': src,
+        })
+        current_base = body
+        base_has_variant[current_base] = True
+
+    # Emit orphan bases (declared but never given a variant)
     for base, has_var in base_has_variant.items():
         if not has_var:
             out.append({
-                'base': base,
-                'variant': '',
-                'quantity': 1,
-                'fullString': base,
-                'source': base,
+                'base': base, 'variant': '',
+                'quantity': 1, 'fullString': base, 'source': base,
             })
 
     return out

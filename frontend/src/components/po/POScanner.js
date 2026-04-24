@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import axios from 'axios';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap } from 'lucide-react';
+import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap, Edit, RefreshCw } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -17,6 +19,8 @@ const confidenceColor = (c) => c >= 95 ? 'bg-green-100 text-green-700 border-gre
 // ─── Single scan job card ─────────────────────────────────────────────
 const ScanJob = ({ job, onUpdate, onRemove }) => {
   const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [draftText, setDraftText] = useState('');
 
   const updateRow = (i, patch) => {
     onUpdate({ rows: job.rows.map((r, idx) => idx === i ? { ...r, ...patch } : r) });
@@ -24,6 +28,25 @@ const ScanJob = ({ job, onUpdate, onRemove }) => {
   const removeRow = (i) => onUpdate({ rows: job.rows.filter((_, idx) => idx !== i) });
 
   const selected = job.rows.filter((r) => r.selectedItemNo);
+
+  const handleEditStart = () => { setDraftText(job.ocrText); setEditing(true); };
+  const handleReparse = async () => {
+    try {
+      onUpdate({ scanning: true });
+      const { data } = await axios.post(`${API}/po/reparse`, { ocrText: draftText });
+      const hydrated = (data.items || []).map((r) => ({
+        ...r,
+        selectedItemNo: r.autoSelect && r.bestMatch ? r.bestMatch.itemNo : '',
+        ocrText: r.fullString,
+      }));
+      onUpdate({ ocrText: data.ocrText, rows: hydrated, scanning: false });
+      setEditing(false);
+      toast.success(`Re-parsed — ${hydrated.length} lines`);
+    } catch (e) {
+      onUpdate({ scanning: false });
+      toast.error(e.response?.data?.detail || 'Re-parse failed');
+    }
+  };
 
   const handleConfirm = async () => {
     if (selected.length === 0) { toast.error('Select at least one match'); return; }
@@ -99,11 +122,34 @@ const ScanJob = ({ job, onUpdate, onRemove }) => {
           {/* LEFT preview + lines */}
           <div className="space-y-3">
             {job.preview && <img src={job.preview} alt="PO" className="w-full max-h-56 object-contain border rounded bg-gray-50" />}
-            {job.ocrText && (
-              <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">Raw OCR ({job.ocrText.split('\n').length} lines)</summary>
-                <pre className="bg-muted/30 rounded p-2 whitespace-pre-wrap mt-1">{job.ocrText}</pre>
-              </details>
+            {job.ocrText && !editing && (
+              <div className="text-xs border rounded bg-muted/20 p-2 space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground font-medium">Raw OCR ({job.ocrText.split('\n').length} lines)</span>
+                  {!job.confirmedPoId && (
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={handleEditStart}
+                      data-testid={`edit-ocr-${job.id}`}>
+                      <Edit className="w-3 h-3 mr-1" />Fix & re-parse
+                    </Button>
+                  )}
+                </div>
+                <pre className="whitespace-pre-wrap">{job.ocrText}</pre>
+              </div>
+            )}
+            {editing && (
+              <div className="text-xs border rounded p-2 space-y-2 bg-blue-50 border-blue-200">
+                <div className="text-blue-900 font-medium">Edit the OCR text below — fix misreads, keep <code className="bg-blue-100 px-1 rounded">"</code> for ditto marks, then re-parse.</div>
+                <Textarea value={draftText} onChange={(e) => setDraftText(e.target.value)}
+                  className="font-mono text-xs min-h-48" data-testid={`edit-ocr-textarea-${job.id}`} />
+                <div className="flex gap-2 justify-end">
+                  <Button size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
+                  <Button size="sm" className="btn-primary" onClick={handleReparse}
+                    disabled={job.scanning} data-testid={`reparse-btn-${job.id}`}>
+                    {job.scanning ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+                    Re-parse
+                  </Button>
+                </div>
+              </div>
             )}
             {job.rows.map((r, i) => (
               <div key={i} className={`border rounded-lg p-2.5 space-y-1.5 ${r.selectedItemNo ? 'bg-green-50 border-green-200' : 'bg-white'}`}>
@@ -174,6 +220,14 @@ const POScanner = () => {
   const [batchRunning, setBatchRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [bulkConfirming, setBulkConfirming] = useState(false);
+  const [model, setModel] = useState('gemini-2.5-pro');
+
+  const { data: modelData } = useQuery({
+    queryKey: ['po', 'models'],
+    queryFn: async () => (await axios.get(`${API}/po/models`)).data,
+    staleTime: 5 * 60_000,
+  });
+  const availableModels = modelData?.models || ['gpt-4o', 'gemini-2.5-pro', 'claude-sonnet-4.5'];
 
   const addFiles = (fileList) => {
     const added = Array.from(fileList).map((f) => ({
@@ -194,7 +248,7 @@ const POScanner = () => {
     updateJob(job.id, { scanning: true, error: '' });
     try {
       const fd = new FormData(); fd.append('file', job.file);
-      const { data } = await axios.post(`${API}/po/scan`, fd,
+      const { data } = await axios.post(`${API}/po/scan?model=${encodeURIComponent(model)}`, fd,
         { headers: { 'Content-Type': 'multipart/form-data' } });
       const hydrated = (data.items || []).map((r) => ({
         ...r,
@@ -294,6 +348,17 @@ const POScanner = () => {
               data-testid="po-upload-input" />
             <Button variant="outline" asChild><span><Upload className="w-4 h-4 mr-2" />Add Image(s)</span></Button>
           </label>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Model:</span>
+            <Select value={model} onValueChange={setModel}>
+              <SelectTrigger className="w-40 h-9" data-testid="po-model-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {availableModels.map((m) => (
+                  <SelectItem key={m} value={m}>{m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Button onClick={scanAll} disabled={pendingCount === 0 || batchRunning} className="btn-primary"
             data-testid="po-scan-all-btn">
             {batchRunning

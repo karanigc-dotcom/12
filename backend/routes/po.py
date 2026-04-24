@@ -20,7 +20,7 @@ from rapidfuzz import fuzz, process
 
 from core.database import db
 from core.security import User, get_current_user, require_po_manager
-from services.po_ocr import ocr_po_image, read_upload_as_b64
+from services.po_ocr import ocr_po_image, read_upload_as_b64, SUPPORTED_MODELS, DEFAULT_MODEL
 from services.po_parser import clean_line, parse_po_lines
 
 logger = logging.getLogger(__name__)
@@ -138,24 +138,47 @@ async def sap_items_clear(current_user: User = Depends(get_current_user)):
 
 # ─── OCR + Parse ───────────────────────────────────────────────────
 
+@router.get('/models')
+async def list_models(current_user: User = Depends(get_current_user)):
+    """List available OCR vision models the user can pick."""
+    require_po_manager(current_user)
+    return {
+        'default': DEFAULT_MODEL,
+        'models': list(SUPPORTED_MODELS.keys()),
+    }
+
+
 @router.post('/scan')
 async def scan_po(
+    model: str = DEFAULT_MODEL,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload PO image → GPT-4o Vision OCR → rule-based parser → enriched SAP matches."""
+    """Upload PO image → vision OCR → rule-based parser → enriched SAP matches."""
     require_po_manager(current_user)
     content = await file.read()
     b64 = read_upload_as_b64(content)
     try:
-        raw_text = await ocr_po_image(b64)
+        raw_text = await ocr_po_image(b64, model=model)
     except Exception as e:
         logger.exception('OCR failed')
         raise HTTPException(500, f'OCR failed: {e}')
 
-    parsed = parse_po_lines(raw_text)
+    return await _build_scan_response(raw_text)
 
-    # Fetch all SAP items once, match locally (fast)
+
+@router.post('/reparse')
+async def reparse_text(payload: dict, current_user: User = Depends(get_current_user)):
+    """Re-run the parser + SAP match on user-edited OCR text (no new OCR call)."""
+    require_po_manager(current_user)
+    raw_text = (payload.get('ocrText') or '').strip()
+    if not raw_text:
+        raise HTTPException(400, 'ocrText is required')
+    return await _build_scan_response(raw_text)
+
+
+async def _build_scan_response(raw_text: str) -> dict:
+    parsed = parse_po_lines(raw_text)
     items = await db.sap_items.find(
         {}, {'_id': 0, 'itemNo': 1, 'itemDescription': 1, 'manufacturerName': 1}
     ).to_list(20000)
@@ -168,10 +191,7 @@ async def scan_po(
         row['bestMatch'] = top
         row['autoSelect'] = bool(top and top['confidence'] >= 95)
 
-    return {
-        'ocrText': raw_text,
-        'items': parsed,
-    }
+    return {'ocrText': raw_text, 'items': parsed}
 
 
 def _match(query: str, items: list[dict], learning_map: dict) -> list[dict]:
