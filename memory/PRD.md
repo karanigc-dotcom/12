@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — PO Format selector** (Feb 18, 2026)
+  - New dropdown in toolbar beside Model: `Auto-detect` (default) · `Tabular (Model|Qty)` · `Base + Variants`
+  - Backend: `po_format` query param on `/po/scan`, `poFormat` field on `/po/reparse`
+  - In Tabular mode, every line is treated as a standalone SKU+qty — no base chaining, useful when Auto makes the wrong call on weirdly-formatted branch POs
+  - In Base+Variants mode, SKU-standalone fast-path is disabled so cryptic short lines become variants of the current base
+  - Same selection applies to the "Fix & re-parse" workflow on each scan card
 - **PO Scanner — Tabular PO support** (Feb 18, 2026)
   - Parser now detects **SKU-code-only lines** (e.g. `HRD-2115PMGA`, `55S60QX`, `HWM80-H688BK`, `HRF-3182PKGA-P`) and treats them as standalone products — no more false base+variant composition on Haier/LG/Samsung-style `MODEL | QTY` tables
   - New `_looks_like_sku_line` heuristic: any token with ≥4 chars mixing letters+digits, or containing a hyphen with digits

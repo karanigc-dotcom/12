@@ -17,7 +17,7 @@ const confidenceColor = (c) => c >= 95 ? 'bg-green-100 text-green-700 border-gre
   : 'bg-red-100 text-red-700 border-red-300';
 
 // ─── Single scan job card ─────────────────────────────────────────────
-const ScanJob = ({ job, onUpdate, onRemove }) => {
+const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
@@ -33,7 +33,7 @@ const ScanJob = ({ job, onUpdate, onRemove }) => {
   const handleReparse = async () => {
     try {
       onUpdate({ scanning: true });
-      const { data } = await axios.post(`${API}/po/reparse`, { ocrText: draftText });
+      const { data } = await axios.post(`${API}/po/reparse`, { ocrText: draftText, poFormat });
       const hydrated = (data.items || []).map((r) => ({
         ...r,
         selectedItemNo: r.autoSelect && r.bestMatch ? r.bestMatch.itemNo : '',
@@ -221,6 +221,7 @@ const POScanner = () => {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [bulkConfirming, setBulkConfirming] = useState(false);
   const [model, setModel] = useState('gemini-2.5-pro');
+  const [poFormat, setPoFormat] = useState('auto');
 
   const { data: modelData } = useQuery({
     queryKey: ['po', 'models'],
@@ -248,7 +249,7 @@ const POScanner = () => {
     updateJob(job.id, { scanning: true, error: '' });
     try {
       const fd = new FormData(); fd.append('file', job.file);
-      const { data } = await axios.post(`${API}/po/scan?model=${encodeURIComponent(model)}`, fd,
+      const { data } = await axios.post(`${API}/po/scan?model=${encodeURIComponent(model)}&po_format=${encodeURIComponent(poFormat)}`, fd,
         { headers: { 'Content-Type': 'multipart/form-data' } });
       const hydrated = (data.items || []).map((r) => ({
         ...r,
@@ -359,6 +360,17 @@ const POScanner = () => {
               </SelectContent>
             </Select>
           </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Format:</span>
+            <Select value={poFormat} onValueChange={setPoFormat}>
+              <SelectTrigger className="w-36 h-9" data-testid="po-format-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto-detect</SelectItem>
+                <SelectItem value="tabular">Tabular (Model|Qty)</SelectItem>
+                <SelectItem value="base_variant">Base + Variants</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <Button onClick={scanAll} disabled={pendingCount === 0 || batchRunning} className="btn-primary"
             data-testid="po-scan-all-btn">
             {batchRunning
@@ -404,7 +416,7 @@ const POScanner = () => {
 
       {/* Stacked scan jobs */}
       {jobs.map((job) => (
-        <ScanJob key={job.id} job={job}
+        <ScanJob key={job.id} job={job} poFormat={poFormat}
           onUpdate={(patch) => updateJob(job.id, patch)}
           onRemove={() => removeJob(job.id)} />
       ))}

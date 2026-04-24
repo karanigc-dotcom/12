@@ -177,10 +177,14 @@ async def list_models(current_user: User = Depends(get_current_user)):
 @router.post('/scan')
 async def scan_po(
     model: str = DEFAULT_MODEL,
+    po_format: str = 'auto',
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload PO image → vision OCR → rule-based parser → enriched SAP matches."""
+    """Upload PO image → vision OCR → rule-based parser → enriched SAP matches.
+
+    `po_format`: auto | tabular | base_variant | mixed
+    """
     require_po_manager(current_user)
     content = await file.read()
     b64 = read_upload_as_b64(content)
@@ -190,7 +194,7 @@ async def scan_po(
         logger.exception('OCR failed')
         raise HTTPException(500, f'OCR failed: {e}')
 
-    return await _build_scan_response(raw_text)
+    return await _build_scan_response(raw_text, po_format=po_format)
 
 
 @router.post('/reparse')
@@ -200,11 +204,12 @@ async def reparse_text(payload: dict, current_user: User = Depends(get_current_u
     raw_text = (payload.get('ocrText') or '').strip()
     if not raw_text:
         raise HTTPException(400, 'ocrText is required')
-    return await _build_scan_response(raw_text)
+    po_format = (payload.get('poFormat') or 'auto').strip()
+    return await _build_scan_response(raw_text, po_format=po_format)
 
 
-async def _build_scan_response(raw_text: str) -> dict:
-    parsed = parse_po_lines(raw_text)
+async def _build_scan_response(raw_text: str, po_format: str = 'auto') -> dict:
+    parsed = parse_po_lines(raw_text, po_format=po_format)
     items = await db.sap_items.find(
         {}, {'_id': 0, 'itemNo': 1, 'itemDescription': 1, 'manufacturerName': 1}
     ).to_list(20000)

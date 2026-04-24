@@ -157,24 +157,41 @@ def _split_base_and_variant_from_complete_line(tokens: list[str]) -> tuple[str, 
 
 # ─── Main parser ────────────────────────────────────────────────────
 
-def parse_po_lines(raw_text: str) -> list[dict]:
+def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
     """Parse multi-line OCR text into list of `{base, variant, qty, fullString, source}`.
 
-    Strategy per line (after cleaning):
-      1. Empty → skip.
-      2. Strip trailing qty (may be None). Strip ditto prefix (if any).
-      3. If line was ditto-prefixed:
-           → Variant of previous base. body after ditto = variant text.
-      4. If line has ≥5 tokens AND contains a color word AND trailing qty:
-           → Complete line. Split at color. base = pre-color, variant = from-color.
-      5. If line has ≥3 tokens AND contains product keyword or digit:
-           → Base line. current_base = body (no variant emitted yet).
-      6. If line has a color word OR ≤4 tokens:
-           → Variant of current_base. If no current_base, treat body itself as base.
-      7. Else: fall back to treating as base.
+    `po_format` hints the parser about the PO layout:
+      - 'auto'     (default) — heuristic detection (works for both layouts)
+      - 'tabular'  — every line is a standalone product + qty (HAIER/Samsung/LG MODEL|QTY tables)
+      - 'base_variant' — classic base line followed by color/variant lines
+      - 'mixed'    — same as auto (reserved for future weighted decisions)
+
+    Mode differences:
+      * `tabular`  skips base/variant composition entirely — every line stands alone.
+      * `base_variant` disables the SKU-standalone fast-path so short cryptic lines
+        are treated as variants of the current base.
     """
+    mode = (po_format or 'auto').lower()
+    if mode not in ('auto', 'tabular', 'base_variant', 'mixed'):
+        mode = 'auto'
+
     lines = [clean_line(ln) for ln in raw_text.splitlines()]
     lines = [ln for ln in lines if ln]
+
+    # Tabular shortcut: every line becomes its own product, no base chaining.
+    if mode == 'tabular':
+        out: list[dict] = []
+        for src in lines:
+            _, body_with_qty = _strip_ditto(src)
+            qty = extract_trailing_qty(body_with_qty)
+            body = strip_trailing_qty(body_with_qty).strip()
+            if not body:
+                continue
+            out.append({
+                'base': body, 'variant': '',
+                'quantity': qty or 1, 'fullString': body, 'source': src,
+            })
+        return out
 
     current_base: Optional[str] = None
     out: list[dict] = []
@@ -205,9 +222,8 @@ def parse_po_lines(raw_text: str) -> list[dict]:
         is_sku = _looks_like_sku_line(body)
 
         # --- Case 1.5: Tabular PO row — bare SKU code with qty ---
-        # e.g. "HRD-2115PMGA 8", "55S60QX 2", "HWM80-H688BK 1"
-        # Always standalone product regardless of preceding base.
-        if qty is not None and is_sku and not has_color:
+        # Disabled in 'base_variant' mode: cryptic tokens become variants instead.
+        if mode != 'base_variant' and qty is not None and is_sku and not has_color:
             out.append({
                 'base': body, 'variant': '',
                 'quantity': qty, 'fullString': body, 'source': src,
@@ -236,7 +252,8 @@ def parse_po_lines(raw_text: str) -> list[dict]:
             continue
 
         # --- Case 3.5: SKU code without qty — standalone product, qty defaults to 1 ---
-        if is_sku and not has_color:
+        # Disabled in 'base_variant' mode.
+        if mode != 'base_variant' and is_sku and not has_color:
             out.append({
                 'base': body, 'variant': '',
                 'quantity': qty or 1, 'fullString': body, 'source': src,
