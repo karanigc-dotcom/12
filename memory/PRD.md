@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — UX overhaul for faster review** (Feb 18, 2026)
+  - **Synchronised rows**: parsed PO line and its SAP matches now sit on the SAME ROW (grid-2-cols) — left/right no longer desync when matches are taller than parsed items. You see each pair together at a glance.
+  - **Row numbers** (`#1`, `#2`, …) on both sides so visual anchoring is trivial when skimming
+  - **Auto-collapse after selection**: once you pick a match, that row collapses to a single line (selected SKU + confidence badge) so you don't scroll past it. A chevron re-expands if you want to change.
+  - **Manual collapse**: "Hide" button on expanded matched rows for power users
+  - **Progress bar + counter** at the top of each scan card: `3/9 matched · 6 remaining` with a green fill
+  - **"Next unmatched" button**: jumps + scrolls to the next row still needing attention. Toast when all done.
+  - **Sticky progress strip**: stays visible while you scroll the long PO list
 - **Lead Management — Auto-heal stale leads on manager login** (Feb 18, 2026)
   - New `_auto_heal_stale_leads()` runs on every manager dashboard load
   - **Idempotent**: no-op when nothing is stale (second load always returns `autoHealedCount: 0`)

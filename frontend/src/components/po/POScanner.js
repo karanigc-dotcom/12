@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap, Edit, RefreshCw } from 'lucide-react';
+import { Upload, ScanLine, Loader2, Check, X, FileDown, FileSpreadsheet, Trash2, Zap, Edit, RefreshCw, ChevronDown, ChevronUp, ArrowDown } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -21,6 +21,7 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
+  const [collapsedRows, setCollapsedRows] = useState({});  // { [i]: true } for manually collapsed rows
 
   const updateRow = (i, patch) => {
     onUpdate({ rows: job.rows.map((r, idx) => idx === i ? { ...r, ...patch } : r) });
@@ -28,6 +29,27 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
   const removeRow = (i) => onUpdate({ rows: job.rows.filter((_, idx) => idx !== i) });
 
   const selected = job.rows.filter((r) => r.selectedItemNo);
+  const matchedCount = selected.length;
+  const totalCount = job.rows.length;
+
+  // Auto-collapse rows after selection; stays collapsed unless user manually expands
+  const isCollapsed = (i) => {
+    if (collapsedRows[i] === false) return false;  // user forced expand
+    if (collapsedRows[i] === true) return true;     // user forced collapse
+    return !!job.rows[i]?.selectedItemNo;           // auto-collapse when selected
+  };
+  const toggleCollapse = (i) => setCollapsedRows((prev) => ({ ...prev, [i]: !isCollapsed(i) }));
+
+  const nextUnmatchedIndex = () => job.rows.findIndex((r) => !r.selectedItemNo);
+  const jumpToNextUnmatched = () => {
+    const idx = nextUnmatchedIndex();
+    if (idx === -1) { toast.success('All rows matched!'); return; }
+    setCollapsedRows((prev) => ({ ...prev, [idx]: false }));
+    // Scroll into view
+    setTimeout(() => {
+      document.querySelector(`[data-row-anchor="${job.id}-${idx}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
 
   const handleEditStart = () => { setDraftText(job.ocrText); setEditing(true); };
   const handleReparse = async () => {
@@ -118,12 +140,35 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
       </CardHeader>
       <CardContent>
         {job.error && <div className="text-sm text-red-600 mb-2">{job.error}</div>}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* LEFT preview + lines */}
-          <div className="space-y-3">
-            {job.preview && <img src={job.preview} alt="PO" className="w-full max-h-56 object-contain border rounded bg-gray-50" />}
+
+        {/* Progress strip */}
+        {job.rows.length > 0 && !job.confirmedPoId && (
+          <div className="sticky top-0 z-10 mb-3 flex items-center gap-3 p-2 bg-white border rounded shadow-sm">
+            <div className="flex-1">
+              <div className="flex justify-between items-center text-xs mb-1">
+                <span className="font-medium">{matchedCount}/{totalCount} matched</span>
+                <span className="text-muted-foreground">{totalCount - matchedCount} remaining</span>
+              </div>
+              <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                <div className="h-full bg-green-500 transition-all duration-300"
+                  style={{ width: totalCount ? `${(matchedCount / totalCount) * 100}%` : 0 }} />
+              </div>
+            </div>
+            {nextUnmatchedIndex() !== -1 && (
+              <Button size="sm" variant="outline" onClick={jumpToNextUnmatched}
+                className="text-xs" data-testid={`jump-next-${job.id}`}>
+                <ArrowDown className="w-3.5 h-3.5 mr-1" />Next unmatched
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Top image + OCR block */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-3">
+          {job.preview && <img src={job.preview} alt="PO" className="w-full max-h-56 object-contain border rounded bg-gray-50" />}
+          <div>
             {job.ocrText && !editing && (
-              <div className="text-xs border rounded bg-muted/20 p-2 space-y-1.5">
+              <div className="text-xs border rounded bg-muted/20 p-2 space-y-1.5 h-full">
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground font-medium">Raw OCR ({job.ocrText.split('\n').length} lines)</span>
                   {!job.confirmedPoId && (
@@ -133,7 +178,7 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
                     </Button>
                   )}
                 </div>
-                <pre className="whitespace-pre-wrap">{job.ocrText}</pre>
+                <pre className="whitespace-pre-wrap max-h-48 overflow-auto">{job.ocrText}</pre>
               </div>
             )}
             {editing && (
@@ -151,62 +196,104 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
                 </div>
               </div>
             )}
-            {job.rows.map((r, i) => (
-              <div key={i} className={`border rounded-lg p-2.5 space-y-1.5 ${r.selectedItemNo ? 'bg-green-50 border-green-200' : 'bg-white'}`}>
-                <div className="flex justify-between items-start gap-2">
+          </div>
+        </div>
+
+        {/* Per-row: PO item | matches side-by-side so L/R always stay aligned */}
+        <div className="space-y-2">
+          {job.rows.map((r, i) => {
+            const collapsed = isCollapsed(i);
+            const chosen = r.matches?.find((m) => m.itemNo === r.selectedItemNo);
+            return (
+              <div key={i} data-row-anchor={`${job.id}-${i}`}
+                className={`grid grid-cols-1 lg:grid-cols-2 gap-3 border rounded-lg p-2
+                  ${r.selectedItemNo ? 'bg-green-50 border-green-300' : 'bg-white border-gray-200'}`}>
+                {/* LEFT — parsed PO line */}
+                <div className="flex items-start gap-2">
+                  <span className="text-[10px] font-mono bg-muted rounded px-1.5 py-0.5 mt-0.5 text-muted-foreground">
+                    #{i + 1}
+                  </span>
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm">{r.fullString}</div>
-                    <div className="text-xs text-muted-foreground">
-                      <Badge variant="outline" className="mr-1 text-[10px]">base: {r.base || '—'}</Badge>
-                      {r.variant && <Badge variant="outline" className="text-[10px]">variant: {r.variant}</Badge>}
-                    </div>
+                    <div className="font-medium text-sm truncate">{r.fullString}</div>
+                    {!collapsed && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        <Badge variant="outline" className="mr-1 text-[10px]">base: {r.base || '—'}</Badge>
+                        {r.variant && <Badge variant="outline" className="text-[10px]">variant: {r.variant}</Badge>}
+                      </div>
+                    )}
                   </div>
                   <Input type="number" value={r.quantity} onChange={(e) => updateRow(i, { quantity: e.target.value })}
-                    className="w-20 h-8 text-right" disabled={!!job.confirmedPoId} />
+                    className="w-16 h-8 text-right text-sm" disabled={!!job.confirmedPoId}
+                    data-testid={`qty-${job.id}-${i}`} />
                   {!job.confirmedPoId && (
-                    <Button variant="ghost" size="sm" onClick={() => removeRow(i)} title="Remove row">
+                    <Button variant="ghost" size="sm" onClick={() => removeRow(i)} className="h-8 w-8 p-0" title="Remove row">
                       <X className="w-3.5 h-3.5 text-red-500" />
                     </Button>
                   )}
                 </div>
-              </div>
-            ))}
-          </div>
 
-          {/* RIGHT matches */}
-          <div className="space-y-3">
-            {job.rows.map((r, i) => (
-              <div key={i} className="border rounded-lg p-2.5 space-y-1.5">
-                <div className="text-xs text-muted-foreground mb-1 truncate">For: <span className="font-mono">{r.fullString}</span></div>
-                {(r.matches || []).length === 0 ? (
-                  <div className="text-xs text-red-600">No matches — upload SAP items master</div>
-                ) : r.matches.map((m) => {
-                  const sel = r.selectedItemNo === m.itemNo;
-                  return (
-                    <button key={m.itemNo} type="button"
-                      onClick={() => !job.confirmedPoId && updateRow(i, { selectedItemNo: sel ? '' : m.itemNo })}
-                      disabled={!!job.confirmedPoId}
-                      className={`w-full text-left px-3 py-2 rounded border text-xs transition-all
-                        ${sel ? 'bg-primary/10 border-primary shadow-sm' : 'hover:bg-muted/40 border-gray-200'}
-                        ${job.confirmedPoId ? 'opacity-60 cursor-not-allowed' : ''}`}>
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="flex-1 min-w-0">
-                          <div className="font-medium">{m.itemDescription}</div>
-                          <div className="text-[10px] text-muted-foreground">
-                            {m.itemNo} · {m.manufacturerName || '—'}
-                            {m.reason === 'learned' && <span className="ml-1 text-blue-600">(learned)</span>}
-                          </div>
-                        </div>
-                        <span className={`px-2 py-0.5 text-[10px] rounded border font-semibold whitespace-nowrap ${confidenceColor(m.confidence)}`}>
-                          {m.confidence}%
-                        </span>
+                {/* RIGHT — matches (collapsed = just the chosen) */}
+                <div className="space-y-1.5">
+                  {collapsed && chosen ? (
+                    <button type="button" onClick={() => toggleCollapse(i)}
+                      className="w-full text-left px-3 py-2 rounded border bg-primary/10 border-primary text-xs flex justify-between items-center gap-2"
+                      data-testid={`collapsed-match-${job.id}-${i}`}>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium truncate">{chosen.itemDescription}</div>
+                        <div className="text-[10px] text-muted-foreground">{chosen.itemNo} · {chosen.manufacturerName || '—'}</div>
                       </div>
+                      <span className={`px-2 py-0.5 text-[10px] rounded border font-semibold whitespace-nowrap ${confidenceColor(chosen.confidence)}`}>
+                        {chosen.confidence}%
+                      </span>
+                      <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
                     </button>
-                  );
-                })}
+                  ) : (
+                    <>
+                      {(r.matches || []).length === 0 ? (
+                        <div className="text-xs text-red-600 px-3 py-2">No matches — upload SAP items master</div>
+                      ) : (
+                        <>
+                          {r.selectedItemNo && (
+                            <div className="flex justify-end">
+                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground"
+                                onClick={() => toggleCollapse(i)}>
+                                <ChevronUp className="w-3 h-3 mr-1" />Hide
+                              </Button>
+                            </div>
+                          )}
+                          {r.matches.map((m) => {
+                            const sel = r.selectedItemNo === m.itemNo;
+                            return (
+                              <button key={m.itemNo} type="button"
+                                onClick={() => !job.confirmedPoId && updateRow(i, { selectedItemNo: sel ? '' : m.itemNo })}
+                                disabled={!!job.confirmedPoId}
+                                className={`w-full text-left px-3 py-2 rounded border text-xs transition-all
+                                  ${sel ? 'bg-primary/10 border-primary shadow-sm' : 'hover:bg-muted/40 border-gray-200'}
+                                  ${job.confirmedPoId ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                data-testid={`match-${job.id}-${i}-${m.itemNo}`}>
+                                <div className="flex justify-between items-start gap-2">
+                                  <div className="flex-1 min-w-0">
+                                    <div className="font-medium">{m.itemDescription}</div>
+                                    <div className="text-[10px] text-muted-foreground">
+                                      {m.itemNo} · {m.manufacturerName || '—'}
+                                      {m.reason === 'learned' && <span className="ml-1 text-blue-600">(learned)</span>}
+                                    </div>
+                                  </div>
+                                  <span className={`px-2 py-0.5 text-[10px] rounded border font-semibold whitespace-nowrap ${confidenceColor(m.confidence)}`}>
+                                    {m.confidence}%
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </CardContent>
     </Card>
