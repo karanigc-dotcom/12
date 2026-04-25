@@ -19,6 +19,11 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Order preservation + SKU-tail-number fix** (Feb 18, 2026)
+  - **Order bug**: orphan base lines (bases that never received a variant) were emitted at the END of the parsed list, scrambling the order. Now flushed inline whenever a new base/product/SKU is detected → output preserves original PO line order exactly.
+  - **New parser case**: complete descriptive product lines with qty but no color word (e.g. `"205 IMPC Prm 2S/Imperial steel - 24"`) are now treated as standalone products, not new bases.
+  - **Strict trailing-qty detection**: trailing numbers without a separator (`CNV 355`, `XL 360`) are no longer mistaken for quantities — qty is required to be preceded by `-`, `:`, `=`, or appear on a short variant line.
+  - Verified on user's real PO: 11 rows now in EXACT same order as the handwritten image. ACE base+variant + HAIER tabular regressions intact.
 - **PO Scanner — Paste from clipboard + Drag-drop + Keyboard shortcuts** (Feb 18, 2026)
   - **Clipboard paste** (primary ask): copy image from WhatsApp/screenshot → `Ctrl+V` (or `⌘V`) anywhere on the PO Scanner tab → image immediately becomes a scan job. No download/save/upload needed.
   - **Drag-drop zone**: drop any image(s) anywhere on the page

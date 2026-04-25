@@ -52,6 +52,9 @@ OCR_FIXES = {
 _DITTO_RE = re.compile(r'^\s*(?:"|"|„|\'\'|\'\'|`|‹‹|11|ll|ii|II)\s+', re.IGNORECASE)
 
 _TRAILING_QTY = re.compile(r'(?:[-–—:=]\s*)?(\d{1,4})\s*$')
+# Strict: only matches qty preceded by a clear separator (`-`, `:`, `=`).
+# Used to avoid false-positive on SKU codes like "IF PRO Inv CNV 355".
+_TRAILING_QTY_STRICT = re.compile(r'[-–—:=]\s*(\d{1,4})\s*$')
 
 
 # ─── Utilities ──────────────────────────────────────────────────────
@@ -67,8 +70,15 @@ def clean_line(line: str) -> str:
     return s
 
 
-def extract_trailing_qty(line: str) -> Optional[int]:
-    m = _TRAILING_QTY.search(line)
+def extract_trailing_qty(line: str, strict: bool = False) -> Optional[int]:
+    """Return trailing quantity if present.
+
+    `strict=True` only accepts qty when preceded by a clear separator (`-`, `:`, `=`),
+    e.g. "Grey - 10" or "Wine: 6". Use this for ambiguous lines where a trailing
+    number could be part of an SKU code (e.g. "IF PRO Inv CNV 355").
+    """
+    pattern = _TRAILING_QTY_STRICT if strict else _TRAILING_QTY
+    m = pattern.search(line)
     if not m:
         return None
     try:
@@ -77,8 +87,9 @@ def extract_trailing_qty(line: str) -> Optional[int]:
         return None
 
 
-def strip_trailing_qty(line: str) -> str:
-    return _TRAILING_QTY.sub('', line).strip(' -–—:=')
+def strip_trailing_qty(line: str, strict: bool = False) -> str:
+    pattern = _TRAILING_QTY_STRICT if strict else _TRAILING_QTY
+    return pattern.sub('', line).strip(' -–—:=')
 
 
 def _strip_ditto(line: str) -> tuple[bool, str]:
@@ -197,10 +208,32 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
     out: list[dict] = []
     base_has_variant: dict[str, bool] = {}
 
+    # Helper: if the current_base is unflushed (has no variant, never emitted),
+    # emit it now so it appears in the output at the right document position.
+    def _flush_current_base():
+        nonlocal current_base
+        if current_base is not None and not base_has_variant.get(current_base, False):
+            out.append({
+                'base': current_base, 'variant': '',
+                'quantity': 1, 'fullString': current_base, 'source': current_base,
+            })
+            base_has_variant[current_base] = True  # mark as flushed
+
     for src in lines:
         had_ditto, body_with_qty = _strip_ditto(src)
-        qty = extract_trailing_qty(body_with_qty)
-        body = strip_trailing_qty(body_with_qty).strip()
+        # Use lenient qty match when ditto is present (variant lines like "Wine 6")
+        # or when the line is short enough to be obviously a variant.
+        # Use strict (separator-required) match elsewhere to avoid mistaking
+        # SKU-tail numbers (e.g. "IF PRO Inv CNV 355") for quantities.
+        toks_pre = body_with_qty.split()
+        use_strict = not had_ditto and len(toks_pre) >= 4
+        qty = extract_trailing_qty(body_with_qty, strict=use_strict)
+        # Fallback to lenient if strict found nothing AND the line ends in `-N`
+        if qty is None and not had_ditto:
+            qty = extract_trailing_qty(body_with_qty, strict=False) if re.search(r'[-–—:=]\s*\d{1,4}\s*$', body_with_qty) else None
+        body = strip_trailing_qty(body_with_qty, strict=(use_strict and qty is not None)).strip()
+        if qty is None:
+            body = body_with_qty.strip(' -–—:=').strip()
         if not body and not had_ditto:
             continue
         toks = _tokens(body)
@@ -224,6 +257,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         # --- Case 1.5: Tabular PO row — bare SKU code with qty ---
         # Disabled in 'base_variant' mode: cryptic tokens become variants instead.
         if mode != 'base_variant' and qty is not None and is_sku and not has_color:
+            _flush_current_base()
             out.append({
                 'base': body, 'variant': '',
                 'quantity': qty, 'fullString': body, 'source': src,
@@ -234,6 +268,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
 
         # --- Case 2: Complete one-line product (product + color + qty) ---
         if qty is not None and has_color and (has_product_kw or has_digit) and len(toks) >= 5:
+            _flush_current_base()
             base_part, variant_part = _split_base_and_variant_from_complete_line(toks)
             full = body
             out.append({
@@ -245,8 +280,22 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
             base_has_variant[current_base] = True
             continue
 
+        # --- Case 2.5: Complete descriptive product with qty but NO color word ---
+        # e.g. "205 IMPC Prm 2S/Imperial steel - 24", "215 IMPC Prm 3S Sapphire Enchant - 24"
+        # Treat as standalone product, NOT a new base for ditto chaining.
+        if mode != 'base_variant' and qty is not None and len(toks) >= 4 and (has_product_kw or has_digit) and not has_color:
+            _flush_current_base()
+            out.append({
+                'base': body, 'variant': '',
+                'quantity': qty, 'fullString': body, 'source': src,
+            })
+            current_base = body
+            base_has_variant[current_base] = True
+            continue
+
         # --- Case 3: Pure base line (has product descriptors, no color) ---
         if not has_color and (has_product_kw or has_digit) and len(toks) >= 2:
+            _flush_current_base()  # flush previous orphan base before starting a new one
             current_base = body
             base_has_variant.setdefault(current_base, False)
             continue
@@ -254,6 +303,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         # --- Case 3.5: SKU code without qty — standalone product, qty defaults to 1 ---
         # Disabled in 'base_variant' mode.
         if mode != 'base_variant' and is_sku and not has_color:
+            _flush_current_base()
             out.append({
                 'base': body, 'variant': '',
                 'quantity': qty or 1, 'fullString': body, 'source': src,
@@ -274,6 +324,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
             continue
 
         # --- Fallback: treat as standalone product ---
+        _flush_current_base()
         full = body or src
         out.append({
             'base': body, 'variant': '',
@@ -282,12 +333,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         current_base = body
         base_has_variant[current_base] = True
 
-    # Emit orphan bases (declared but never given a variant)
-    for base, has_var in base_has_variant.items():
-        if not has_var:
-            out.append({
-                'base': base, 'variant': '',
-                'quantity': 1, 'fullString': base, 'source': base,
-            })
+    # Final orphan flush — emit the last base if it never received a variant
+    _flush_current_base()
 
     return out
