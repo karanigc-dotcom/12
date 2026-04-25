@@ -29,6 +29,40 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
   };
   const removeRow = (i) => onUpdate({ rows: job.rows.filter((_, idx) => idx !== i) });
 
+  const addManualRow = () => {
+    const newRow = {
+      base: '', variant: '',
+      quantity: 1, qtyDefaulted: true,
+      fullString: '', source: '__manual__',
+      matches: [], selectedItemNo: '',
+      ocrText: '', isManual: true,
+    };
+    onUpdate({ rows: [...job.rows, newRow] });
+  };
+
+  // Update row description; debounce live SKU lookup so we can suggest matches as the user types
+  const updateManualText = (i, text) => {
+    const updated = job.rows.map((r, idx) => idx === i
+      ? { ...r, fullString: text, base: text, ocrText: text, selectedItemNo: '' }
+      : r);
+    onUpdate({ rows: updated });
+    // Debounced lookup
+    if (text.trim().length < 3) return;
+    clearTimeout(window.__poManualLookup);
+    window.__poManualLookup = setTimeout(async () => {
+      try {
+        const r = await axios.get(`${API}/po/match?q=${encodeURIComponent(text)}&po_format=${encodeURIComponent(poFormat)}`);
+        const matches = r.data?.matches || [];
+        // Update only this row's matches (re-fetch current rows in case of races)
+        onUpdate({
+          rows: job.rows.map((row, idx) => idx === i
+            ? { ...row, fullString: text, base: text, ocrText: text, matches }
+            : row),
+        });
+      } catch {/* silent */ }
+    }, 350);
+  };
+
   const selected = job.rows.filter((r) => r.selectedItemNo);
   const matchedCount = selected.length;
   const totalCount = job.rows.length;
@@ -120,6 +154,15 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
     if (selected.length === 0) { toast.error('Select at least one match'); return; }
     try {
       const items = selected.map((r) => {
+        if (r.selectedItemNo === '__pending__') {
+          return {
+            ocrText: r.ocrText || r.fullString,
+            itemNo: '',  // pending SKU — backend flags as pendingSku: true
+            itemDescription: r.fullString,
+            manufacturerName: '',
+            quantity: Number(r.quantity) || 0,
+          };
+        }
         const m = (r.matches || []).find((x) => x.itemNo === r.selectedItemNo);
         return {
           ocrText: r.ocrText,
@@ -257,7 +300,9 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
             return (
               <div key={i} data-row-anchor={`${job.id}-${i}`}
                 className={`grid grid-cols-1 lg:grid-cols-2 gap-3 border rounded-lg p-2
-                  ${r.selectedItemNo ? 'bg-green-50 border-green-300' : 'bg-white border-gray-200'}
+                  ${r.selectedItemNo ? 'bg-green-50 border-green-300'
+                    : (r.qtyDefaulted && Number(r.quantity) === 1 ? 'bg-yellow-50 border-yellow-300'
+                    : 'bg-white border-gray-200')}
                   ${activeRow === i ? 'ring-2 ring-primary/60' : ''}`}>
                 {/* LEFT — parsed PO line */}
                 <div className="flex items-start gap-2">
@@ -268,12 +313,25 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
                     #{i + 1}
                   </button>
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm truncate">{r.fullString}</div>
-                    {!collapsed && (
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        <Badge variant="outline" className="mr-1 text-[10px]">base: {r.base || '—'}</Badge>
-                        {r.variant && <Badge variant="outline" className="text-[10px]">variant: {r.variant}</Badge>}
-                      </div>
+                    {r.isManual ? (
+                      <Input value={r.fullString || ''}
+                        onChange={(e) => updateManualText(i, e.target.value)}
+                        placeholder="Type model description (e.g. Ace 7.0 Sup Soak Grey) or new SKU code..."
+                        className="h-8 text-sm" disabled={!!job.confirmedPoId}
+                        data-testid={`manual-text-${job.id}-${i}`} />
+                    ) : (
+                      <>
+                        <div className="font-medium text-sm truncate">{r.fullString}</div>
+                        {!collapsed && (
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            <Badge variant="outline" className="mr-1 text-[10px]">base: {r.base || '—'}</Badge>
+                            {r.variant && <Badge variant="outline" className="text-[10px]">variant: {r.variant}</Badge>}
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {r.qtyDefaulted && Number(r.quantity) === 1 && !r.isManual && (
+                      <div className="text-[10px] text-yellow-700 mt-0.5">Qty defaulted — verify before confirm</div>
                     )}
                   </div>
                   <Input type="number" value={r.quantity} onChange={(e) => updateRow(i, { quantity: e.target.value })}
@@ -288,23 +346,46 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
 
                 {/* RIGHT — matches (collapsed = just the chosen) */}
                 <div className="space-y-1.5">
-                  {collapsed && chosen ? (
+                  {collapsed && (chosen || r.selectedItemNo === '__pending__') ? (
                     <button type="button" onClick={() => toggleCollapse(i)}
-                      className="w-full text-left px-3 py-2 rounded border bg-primary/10 border-primary text-xs flex justify-between items-center gap-2"
+                      className={`w-full text-left px-3 py-2 rounded border text-xs flex justify-between items-center gap-2
+                        ${r.selectedItemNo === '__pending__' ? 'bg-yellow-50 border-yellow-300' : 'bg-primary/10 border-primary'}`}
                       data-testid={`collapsed-match-${job.id}-${i}`}>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium truncate">{chosen.itemDescription}</div>
-                        <div className="text-[10px] text-muted-foreground">{chosen.itemNo} · {chosen.manufacturerName || '—'}</div>
-                      </div>
-                      <span className={`px-2 py-0.5 text-[10px] rounded border font-semibold whitespace-nowrap ${confidenceColor(chosen.confidence)}`}>
-                        {chosen.confidence}%
-                      </span>
+                      {r.selectedItemNo === '__pending__' ? (
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium truncate">{r.fullString}</div>
+                          <div className="text-[10px] text-yellow-700">PENDING SKU · No SAP code yet</div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium truncate">{chosen.itemDescription}</div>
+                            <div className="text-[10px] text-muted-foreground">{chosen.itemNo} · {chosen.manufacturerName || '—'}</div>
+                          </div>
+                          <span className={`px-2 py-0.5 text-[10px] rounded border font-semibold whitespace-nowrap ${confidenceColor(chosen.confidence)}`}>
+                            {chosen.confidence}%
+                          </span>
+                        </>
+                      )}
                       <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
                     </button>
                   ) : (
                     <>
                       {(r.matches || []).length === 0 ? (
-                        <div className="text-xs text-red-600 px-3 py-2">No matches — upload SAP items master</div>
+                        r.isManual ? (
+                          <div className="text-xs px-3 py-2 space-y-1.5">
+                            <div className="text-yellow-700">No SAP match — type at least 3 chars, or save as <b>Pending SKU</b> below.</div>
+                            {(r.fullString || '').trim().length > 0 && !job.confirmedPoId && (
+                              <Button size="sm" variant="outline" className="h-7 text-xs border-yellow-400 text-yellow-700 hover:bg-yellow-50"
+                                onClick={() => updateRow(i, { selectedItemNo: '__pending__' })}
+                                data-testid={`mark-pending-${job.id}-${i}`}>
+                                Mark as Pending SKU
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-red-600 px-3 py-2">No matches — upload SAP items master</div>
+                        )
                       ) : (
                         <>
                           {r.selectedItemNo && (
@@ -349,6 +430,17 @@ const ScanJob = ({ job, onUpdate, onRemove, poFormat = 'auto' }) => {
             );
           })}
         </div>
+
+        {/* Manual entry button (always visible until confirmed) */}
+        {!job.confirmedPoId && (
+          <div className="mt-3">
+            <Button size="sm" variant="outline" onClick={addManualRow}
+              className="border-dashed text-xs"
+              data-testid={`add-manual-${job.id}`}>
+              + Add Row Manually (new model / not in SAP)
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

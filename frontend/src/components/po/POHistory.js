@@ -109,6 +109,11 @@ const POHistory = () => {
                   <td className="py-2 px-3 font-mono font-medium">{p.poNumber}</td>
                   <td className="py-2 px-3">
                     {p.brand ? <Badge variant="outline" className="text-[10px]">{p.brand}</Badge> : <span className="text-muted-foreground text-xs">—</span>}
+                    {(p.pendingSkuCount || 0) > 0 && (
+                      <Badge variant="outline" className="ml-1 text-[10px] bg-yellow-50 text-yellow-700 border-yellow-300">
+                        {p.pendingSkuCount} pending
+                      </Badge>
+                    )}
                   </td>
                   <td className="py-2 px-3 text-xs">{p.createdBy}</td>
                   <td className="py-2 px-3 text-xs">{(p.createdDate || (p.createdAt || '').slice(0, 10))}</td>

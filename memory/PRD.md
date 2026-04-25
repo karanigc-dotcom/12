@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **PO Scanner — Manual row entry + Pending SKU support** (Feb 18, 2026)
+  - **"+ Add Row Manually"** button at the bottom of every scan job — opens an inline text input where the user types the description (e.g. for a brand-new model not yet in SAP)
+  - **Live SKU autocomplete** as the user types — debounced GET `/api/po/match?q=...` returns top SAP matches in real time
+  - **"Mark as Pending SKU"** button when no SAP match exists — saves the row with `pendingSku: true` flag and a yellow `PENDING SKU` badge inline
+  - Backend `/api/po/confirm` now accepts items with empty `itemNo` if a description is provided; sets `pendingSku: true` on those items and `pendingSkuCount` on the PO doc
+  - **Yellow ring** on every parser row where qty was defaulted to 1 (parser flag `qtyDefaulted: true`) — alerts the user to verify before Confirm
+  - **PO History**: yellow `N pending` badge alongside the brand for any PO containing pending SKUs — easy to find and follow up on
+  - Verified: free-text match returns 99% (learned), confirm accepts mixed matched+pending, history shows the pending badge correctly
 - **PO Scanner — Order preservation + SKU-tail-number fix** (Feb 18, 2026)
   - **Order bug**: orphan base lines (bases that never received a variant) were emitted at the END of the parsed list, scrambling the order. Now flushed inline whenever a new base/product/SKU is detected → output preserves original PO line order exactly.
   - **New parser case**: complete descriptive product lines with qty but no color word (e.g. `"205 IMPC Prm 2S/Imperial steel - 24"`) are now treated as standalone products, not new bases.

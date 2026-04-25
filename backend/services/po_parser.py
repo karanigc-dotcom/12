@@ -200,7 +200,9 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
                 continue
             out.append({
                 'base': body, 'variant': '',
-                'quantity': qty or 1, 'fullString': body, 'source': src,
+                'quantity': qty if qty is not None else 1,
+                'qtyDefaulted': qty is None,
+                'fullString': body, 'source': src,
             })
         return out
 
@@ -208,15 +210,24 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
     out: list[dict] = []
     base_has_variant: dict[str, bool] = {}
 
+    def _row(*, base: str, variant: str, quantity: Optional[int],
+             full: str, source: str) -> dict:
+        """Emit a row dict. Quantity defaulting to 1 is flagged so the UI can
+        prompt the user to verify it before confirming the PO."""
+        return {
+            'base': base, 'variant': variant,
+            'quantity': quantity if quantity is not None else 1,
+            'qtyDefaulted': quantity is None,
+            'fullString': full, 'source': source,
+        }
+
     # Helper: if the current_base is unflushed (has no variant, never emitted),
     # emit it now so it appears in the output at the right document position.
     def _flush_current_base():
         nonlocal current_base
         if current_base is not None and not base_has_variant.get(current_base, False):
-            out.append({
-                'base': current_base, 'variant': '',
-                'quantity': 1, 'fullString': current_base, 'source': current_base,
-            })
+            out.append(_row(base=current_base, variant='', quantity=None,
+                            full=current_base, source=current_base))
             base_has_variant[current_base] = True  # mark as flushed
 
     for src in lines:
@@ -242,10 +253,8 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         if had_ditto and current_base:
             variant_text = body
             full = f'{current_base} {variant_text}'.strip()
-            out.append({
-                'base': current_base, 'variant': variant_text,
-                'quantity': qty or 1, 'fullString': full, 'source': src,
-            })
+            out.append(_row(base=current_base, variant=variant_text,
+                            quantity=qty, full=full, source=src))
             base_has_variant[current_base] = True
             continue
 
@@ -258,10 +267,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         # Disabled in 'base_variant' mode: cryptic tokens become variants instead.
         if mode != 'base_variant' and qty is not None and is_sku and not has_color:
             _flush_current_base()
-            out.append({
-                'base': body, 'variant': '',
-                'quantity': qty, 'fullString': body, 'source': src,
-            })
+            out.append(_row(base=body, variant='', quantity=qty, full=body, source=src))
             current_base = body
             base_has_variant[current_base] = True
             continue
@@ -270,11 +276,8 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         if qty is not None and has_color and (has_product_kw or has_digit) and len(toks) >= 5:
             _flush_current_base()
             base_part, variant_part = _split_base_and_variant_from_complete_line(toks)
-            full = body
-            out.append({
-                'base': base_part, 'variant': variant_part,
-                'quantity': qty, 'fullString': full, 'source': src,
-            })
+            out.append(_row(base=base_part, variant=variant_part, quantity=qty,
+                            full=body, source=src))
             # Establish new context so subsequent variant lines / ditto use this base
             current_base = base_part
             base_has_variant[current_base] = True
@@ -285,10 +288,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         # Treat as standalone product, NOT a new base for ditto chaining.
         if mode != 'base_variant' and qty is not None and len(toks) >= 4 and (has_product_kw or has_digit) and not has_color:
             _flush_current_base()
-            out.append({
-                'base': body, 'variant': '',
-                'quantity': qty, 'fullString': body, 'source': src,
-            })
+            out.append(_row(base=body, variant='', quantity=qty, full=body, source=src))
             current_base = body
             base_has_variant[current_base] = True
             continue
@@ -304,10 +304,7 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         # Disabled in 'base_variant' mode.
         if mode != 'base_variant' and is_sku and not has_color:
             _flush_current_base()
-            out.append({
-                'base': body, 'variant': '',
-                'quantity': qty or 1, 'fullString': body, 'source': src,
-            })
+            out.append(_row(base=body, variant='', quantity=qty, full=body, source=src))
             current_base = body
             base_has_variant[current_base] = True
             continue
@@ -316,20 +313,15 @@ def parse_po_lines(raw_text: str, po_format: str = 'auto') -> list[dict]:
         if (has_color or len(toks) <= 4) and current_base:
             variant_text = body
             full = f'{current_base} {variant_text}'.strip()
-            out.append({
-                'base': current_base, 'variant': variant_text,
-                'quantity': qty or 1, 'fullString': full, 'source': src,
-            })
+            out.append(_row(base=current_base, variant=variant_text, quantity=qty,
+                            full=full, source=src))
             base_has_variant[current_base] = True
             continue
 
         # --- Fallback: treat as standalone product ---
         _flush_current_base()
         full = body or src
-        out.append({
-            'base': body, 'variant': '',
-            'quantity': qty or 1, 'fullString': full, 'source': src,
-        })
+        out.append(_row(base=body, variant='', quantity=qty, full=full, source=src))
         current_base = body
         base_has_variant[current_base] = True
 

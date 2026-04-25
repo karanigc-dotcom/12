@@ -208,6 +208,25 @@ async def reparse_text(payload: dict, current_user: User = Depends(get_current_u
     return await _build_scan_response(raw_text, po_format=po_format)
 
 
+@router.get('/match')
+async def match_free_text(
+    q: str,
+    po_format: str = 'auto',
+    current_user: User = Depends(get_current_user),
+):
+    """Free-text matcher — used by the manual-entry UI to autocomplete SKUs."""
+    require_po_manager(current_user)
+    q = (q or '').strip()
+    if not q:
+        return {'matches': []}
+    items = await db.sap_items.find(
+        {}, {'_id': 0, 'itemNo': 1, 'itemDescription': 1, 'manufacturerName': 1}
+    ).to_list(20000)
+    learning = await db.po_learning.find({}, {'_id': 0}).to_list(5000)
+    learning_map = {rec['ocrKey']: rec for rec in learning}
+    return {'matches': _match(q, items, learning_map, po_format=po_format)}
+
+
 async def _build_scan_response(raw_text: str, po_format: str = 'auto') -> dict:
     parsed = parse_po_lines(raw_text, po_format=po_format)
     items = await db.sap_items.find(
@@ -317,6 +336,24 @@ async def confirm_po(payload: dict, current_user: User = Depends(get_current_use
     if not items:
         raise HTTPException(400, 'No items to confirm')
 
+    # Validate: each item needs SOMETHING — either an itemNo (matched SAP item)
+    # OR a non-empty itemDescription (a "pending SKU" the user typed manually).
+    cleaned: list[dict] = []
+    for it in items:
+        item_no = (it.get('itemNo') or '').strip()
+        desc = (it.get('itemDescription') or '').strip() or (it.get('ocrText') or '').strip()
+        if not item_no and not desc:
+            continue  # blank row — skip
+        cleaned.append({
+            **it,
+            'itemNo': item_no,
+            'itemDescription': desc,
+            'pendingSku': not bool(item_no),  # flag for UI / reporting
+        })
+    if not cleaned:
+        raise HTTPException(400, 'No items to confirm')
+    items = cleaned
+
     # Derive brand: one PO = one brand. Take the most common manufacturerName.
     from collections import Counter
     brand_counts = Counter([(it.get('manufacturerName') or '').strip() for it in items if (it.get('manufacturerName') or '').strip()])
@@ -328,6 +365,7 @@ async def confirm_po(payload: dict, current_user: User = Depends(get_current_use
         'poNumber': po_number,
         'brand': brand,
         'items': items,
+        'pendingSkuCount': sum(1 for it in items if it.get('pendingSku')),
         'createdBy': current_user.email,
         'createdAt': now.isoformat(),
         'createdDate': now.strftime('%Y-%m-%d'),
