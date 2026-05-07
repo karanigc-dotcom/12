@@ -78,8 +78,13 @@ export const AuthProvider = ({ children }) => {
     return () => axios.interceptors.response.eject(interceptor);
   }, [fetchUser]);
 
-  const login = async (email, password) => {
-    const response = await axios.post(`${API}/auth/login`, { email, password });
+  const login = async (email, password, coords = null) => {
+    const payload = { email, password };
+    if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+      payload.latitude = coords.latitude;
+      payload.longitude = coords.longitude;
+    }
+    const response = await axios.post(`${API}/auth/login`, payload);
     const data = response.data;
     // Also set Authorization header as fallback for cross-origin scenarios
     axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`;

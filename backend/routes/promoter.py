@@ -860,11 +860,17 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
     if current_user.role == 'manager_accounts':
         return {'promoters': [], 'date': '', 'pendingRequests': [], 'attendanceConfirmed': False, 'confirmedAt': None}
 
+    # Use FRESH storeId from DB — JWT can lag right after a new store assignment
+    fresh = await db.users.find_one({'id': current_user.id}, {'_id': 0, 'storeId': 1})
+    store_id = (fresh or {}).get('storeId') or current_user.storeId
+    if not store_id:
+        return {'promoters': [], 'date': '', 'pendingRequests': [], 'attendanceConfirmed': False, 'confirmedAt': None}
+
     ist = datetime.now(timezone.utc) + IST_OFFSET
     today = ist.strftime('%Y-%m-%d')
 
     # Filter by category based on manager type
-    p_query = {'storeId': current_user.storeId, 'status': ACTIVE_STATUS}
+    p_query = {'storeId': store_id, 'status': ACTIVE_STATUS}
     if current_user.role == 'manager_mobile':
         p_query['category'] = 'Mobile'
     elif current_user.role == 'manager':
@@ -873,7 +879,7 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
     promoters = await db.promoters.find(p_query, {'_id': 0}).sort('name', 1).to_list(5000)
 
     attendance = await db.promoter_attendance.find(
-        {'storeId': current_user.storeId, 'date': today}, {'_id': 0}
+        {'storeId': store_id, 'date': today}, {'_id': 0}
     ).to_list(200)
     att_map = {a['promoterId']: a for a in attendance}
 
@@ -884,12 +890,12 @@ async def get_manager_store_promoters(current_user: User = Depends(get_current_u
 
     # Pending requests
     requests = await db.promoter_requests.find(
-        {'storeId': current_user.storeId, 'status': 'pending'}, {'_id': 0}
+        {'storeId': store_id, 'status': 'pending'}, {'_id': 0}
     ).to_list(50)
 
     # Check if manager has confirmed today's attendance
     confirmation = await db.attendance_confirmations.find_one(
-        {'storeId': current_user.storeId, 'date': today, 'confirmedBy': current_user.id}, {'_id': 0}
+        {'storeId': store_id, 'date': today, 'confirmedBy': current_user.id}, {'_id': 0}
     )
 
     return {'promoters': result, 'date': today, 'pendingRequests': requests,

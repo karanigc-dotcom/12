@@ -105,11 +105,14 @@ const PromoterAttendance = () => {
   };
 
   if (loading) return <Card><CardContent className="py-6 text-center text-muted-foreground">Loading...</CardContent></Card>;
-  if (!data?.promoters?.length && !data?.pendingRequests?.length) return null;
+  // Always show the card (even with 0 promoters) so the manager can use the
+  // Add button on a brand-new store. Empty-state message is rendered inline.
 
-  const present = data.promoters.filter(p => p.present === true);
+  const promoters = data?.promoters || [];
+  const pendingRequests = data?.pendingRequests || [];
+  const present = promoters.filter(p => p.present === true);
   const isAfterNoon = new Date().getUTCHours() >= 7; // 12:30 IST = ~7 UTC
-  const showConfirmButton = isAfterNoon && !data.attendanceConfirmed;
+  const showConfirmButton = isAfterNoon && !data?.attendanceConfirmed && promoters.length > 0;
 
   return (
     <>
@@ -122,7 +125,7 @@ const PromoterAttendance = () => {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-green-600 font-medium">{present.length} present</span>
-              <span className="text-xs text-muted-foreground">/ {data.promoters.length} total</span>
+              <span className="text-xs text-muted-foreground">/ {promoters.length} total</span>
               <Dialog open={addOpen} onOpenChange={setAddOpen}>
                 <DialogTrigger asChild><Button size="sm" variant="outline"><UserPlus className="w-3 h-3 mr-1" />Add</Button></DialogTrigger>
                 <DialogContent>
@@ -151,7 +154,14 @@ const PromoterAttendance = () => {
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {data.promoters.map(p => (
+          {promoters.length === 0 && pendingRequests.length === 0 && (
+            <div className="text-center py-6 text-sm text-muted-foreground border-2 border-dashed rounded-lg" data-testid="no-promoters-empty">
+              <UserCheck className="w-8 h-8 mx-auto opacity-30 mb-2" />
+              <p className="font-medium">No promoters yet</p>
+              <p className="text-xs">Click <b>Add</b> to request a new promoter for this store.</p>
+            </div>
+          )}
+          {promoters.map(p => (
             <div key={p.id} className={`flex items-center justify-between p-2 rounded-lg border text-sm ${getPresenceStyle(p.present)}`}>
               <div className="flex items-center gap-2 flex-1">
                 {getPresenceIcon(p.present)}
@@ -177,16 +187,16 @@ const PromoterAttendance = () => {
               {confirming ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
               Confirm Attendance is Accurate
             </Button>
-          ) : data.attendanceConfirmed ? (
+          ) : data?.attendanceConfirmed ? (
             <div className="text-center text-xs text-green-600 py-2 flex items-center justify-center gap-1">
               <CheckCircle className="w-3 h-3" /> Attendance confirmed at {data.confirmedAt ? new Date(data.confirmedAt).toLocaleTimeString() : 'today'}
             </div>
           ) : null}
 
-          {data.pendingRequests?.length > 0 && (
+          {pendingRequests.length > 0 && (
             <div className="pt-2 border-t mt-2">
               <p className="text-xs text-muted-foreground mb-1">Pending Requests:</p>
-              {data.pendingRequests.map(r => (
+              {pendingRequests.map(r => (
                 <div key={r.id} className="text-xs p-1.5 bg-yellow-50 rounded mb-1">
                   <span className="font-medium">{r.action === 'add' ? '+ Add' : '- Remove'}: {r.name}</span>
                   <span className="text-yellow-600 ml-2">Awaiting approval</span>

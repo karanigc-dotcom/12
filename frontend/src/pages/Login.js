@@ -31,8 +31,23 @@ const Login = () => {
     e.preventDefault();
     setLoading(true);
 
+    // Try to grab browser location — backend uses it to enforce geo-fence for
+    // managers. Best-effort: if user denies, we still try login and let the
+    // backend respond with a clear error if geo is required.
+    let coords = null;
     try {
-      const user = await login(email, password);
+      coords = await new Promise((resolve) => {
+        if (!navigator.geolocation) return resolve(null);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 }
+        );
+      });
+    } catch { /* ignore */ }
+
+    try {
+      await login(email, password, coords);
       toast.success('Login successful!');
       navigate('/');
     } catch (error) {

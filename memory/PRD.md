@@ -19,6 +19,12 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Login geo-fence + Promoter empty-state** (Feb 18, 2026)
+  - **Geo-fence at login** for store managers: login now requires browser GPS coords; if user is `manager` / `manager_mobile` / `manager_accounts` AND their store has lat/lng, distance must be ≤ `GEOFENCE_RADIUS_METERS` (700m default). Other roles unaffected.
+  - Frontend Login page best-effort grabs coords via `navigator.geolocation` (high-accuracy, 8s timeout). Backend returns crisp errors: `"Location access required"` (400) or `"You are ~Xm away"` (403).
+  - **Promoter module visibility on new stores**: previously the entire card was hidden when a store had 0 promoters and 0 pending requests. Now always shown with an empty-state box ("No promoters yet — click Add") so managers can request the first one.
+  - Promoter endpoint `/api/manager/store-promoters` also now reads fresh `storeId` from DB (matches the earlier "Store not found" fix).
+  - Verified end-to-end: geo blocks Mumbai login, geo allows Delhi login, admin unaffected, new store empty-state renders the Add button.
 - **PO Scanner — Manual row entry + Pending SKU support** (Feb 18, 2026)
   - **"+ Add Row Manually"** button at the bottom of every scan job — opens an inline text input where the user types the description (e.g. for a brand-new model not yet in SAP)
   - **Live SKU autocomplete** as the user types — debounced GET `/api/po/match?q=...` returns top SAP matches in real time

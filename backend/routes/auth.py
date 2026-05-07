@@ -5,9 +5,14 @@ from datetime import datetime, timezone
 
 from core.security import User, verify_password, create_token, get_current_user, COOKIE_NAME, COOKIE_MAX_AGE
 from core.database import db
+from core.config import GEOFENCE_RADIUS_METERS
+from services.geo import calculate_distance_meters
 from models.user import LoginRequest, LoginResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+# Manager-style roles that are subject to login-time geo-fencing
+MANAGER_ROLES_FOR_GEO = {'manager', 'manager_mobile', 'manager_accounts'}
 
 # ─── In-memory rate limiter ───
 _login_attempts: dict[str, list[float]] = defaultdict(list)
@@ -35,6 +40,28 @@ async def login(request: LoginRequest, response: Response, req: Request):
     user = await db.users.find_one({'email': request.email}, {'_id': 0})
     if not user or not verify_password(request.password, user['password']):
         raise HTTPException(status_code=401, detail='Invalid credentials')
+
+    # ─── Manager geo-fence at login ───
+    # Managers may only log in when they are within GEOFENCE_RADIUS_METERS of
+    # their assigned store (if the store has coordinates). Other roles are
+    # exempt — they can log in from anywhere.
+    if user.get('role') in MANAGER_ROLES_FOR_GEO and user.get('storeId'):
+        store = await db.stores.find_one({'storeId': user['storeId']}, {'_id': 0, 'latitude': 1, 'longitude': 1})
+        if store and store.get('latitude') is not None and store.get('longitude') is not None:
+            if request.latitude is None or request.longitude is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail='Location access is required to log in as a store manager. Please enable location and retry.'
+                )
+            distance = calculate_distance_meters(
+                request.latitude, request.longitude,
+                store['latitude'], store['longitude'],
+            )
+            if distance > GEOFENCE_RADIUS_METERS:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f'You must be within {GEOFENCE_RADIUS_METERS}m of your store to log in. You are ~{round(distance)}m away.'
+                )
 
     # Clear attempts on success
     _login_attempts.pop(rate_key, None)

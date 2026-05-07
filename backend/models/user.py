@@ -16,6 +16,8 @@ class UserCreate(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
 
 
 class LoginResponse(BaseModel):
