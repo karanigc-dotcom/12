@@ -21,13 +21,19 @@ const TONE_CLASSES = {
   muted: 'border-border bg-muted/30 text-foreground',
 };
 
-const SummaryStat = ({ label, value, tone = 'muted', hint, testId }) => (
-  <div className={`border rounded-md px-3 py-2 ${TONE_CLASSES[tone]}`} data-testid={testId}>
-    <p className="text-[10px] uppercase tracking-wider font-medium opacity-70">{label}</p>
-    <p className="text-2xl font-bold leading-none mt-1">{value}</p>
-    {hint && <p className="text-[10px] mt-1 opacity-70">{hint}</p>}
-  </div>
-);
+const SummaryStat = ({ label, value, tone = 'muted', hint, testId, active, onClick }) => {
+  const base = `border rounded-md px-3 py-2 ${TONE_CLASSES[tone]}`;
+  const interactive = onClick
+    ? `cursor-pointer transition-all hover:shadow-sm hover:scale-[1.02] ${active ? 'ring-2 ring-primary ring-offset-1' : ''}`
+    : '';
+  return (
+    <div className={`${base} ${interactive}`} data-testid={testId} onClick={onClick} role={onClick ? 'button' : undefined}>
+      <p className="text-[10px] uppercase tracking-wider font-medium opacity-70">{label}</p>
+      <p className="text-2xl font-bold leading-none mt-1">{value}</p>
+      {hint && <p className="text-[10px] mt-1 opacity-70">{hint}</p>}
+    </div>
+  );
+};
 
 const TelegramSettings = () => {
   const qc = useQueryClient();
@@ -59,6 +65,7 @@ const TelegramSettings = () => {
 
   const [linkDialog, setLinkDialog] = useState(null);
   const [search, setSearch] = useState('');
+  const [deliveryFilter, setDeliveryFilter] = useState('all'); // all | sent | failed | suppressed
 
   const updateConfig = async (patch) => {
     const r = await axios.post(`${API}/telegram/config`, patch);
@@ -116,6 +123,16 @@ const TelegramSettings = () => {
     .filter((u) => !linkedIds.has(u.id))
     .filter((u) => !search || u.email?.toLowerCase().includes(search.toLowerCase()) || u.role?.includes(search.toLowerCase()));
 
+  // Delivery filter: 'sent' / 'failed' / 'suppressed' / 'all'.
+  // Status strings: 'sent', 'failed: <reason>', 'suppressed_silent_hours'.
+  const filteredDeliveries = deliveryFilter === 'all'
+    ? deliveries
+    : deliveries.filter((d) => {
+        if (deliveryFilter === 'failed') return d.status?.startsWith('failed');
+        if (deliveryFilter === 'suppressed') return d.status?.startsWith('suppressed');
+        return d.status === deliveryFilter; // 'sent'
+      });
+
   if (!config) return <div>Loading...</div>;
 
   return (
@@ -161,9 +178,15 @@ const TelegramSettings = () => {
               <CardDescription className="text-xs">Auto-refreshes every 30s</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-              <SummaryStat label="Sent" value={summary.sent} tone="green" testId="tg-stat-sent" />
-              <SummaryStat label="Failed" value={summary.failed} tone={summary.failed > 0 ? 'red' : 'muted'} testId="tg-stat-failed" />
-              <SummaryStat label="Suppressed" value={summary.suppressed} tone="muted" hint="silent hours" testId="tg-stat-suppressed" />
+              <SummaryStat label="Sent" value={summary.sent} tone="green" testId="tg-stat-sent"
+                onClick={() => setDeliveryFilter(deliveryFilter === 'sent' ? 'all' : 'sent')}
+                active={deliveryFilter === 'sent'} />
+              <SummaryStat label="Failed" value={summary.failed} tone={summary.failed > 0 ? 'red' : 'muted'} testId="tg-stat-failed"
+                onClick={() => setDeliveryFilter(deliveryFilter === 'failed' ? 'all' : 'failed')}
+                active={deliveryFilter === 'failed'} />
+              <SummaryStat label="Suppressed" value={summary.suppressed} tone="muted" hint="silent hours" testId="tg-stat-suppressed"
+                onClick={() => setDeliveryFilter(deliveryFilter === 'suppressed' ? 'all' : 'suppressed')}
+                active={deliveryFilter === 'suppressed'} />
               <SummaryStat label="Tier-1" value={summary.tier1Total} tone="amber" hint={`${summary.tier1Acked} acked`} testId="tg-stat-tier1" />
               <SummaryStat label="Tier-2" value={summary.tier2Fired} tone={summary.tier2Fired > 0 ? 'red' : 'muted'} hint="fired" testId="tg-stat-tier2" />
               <SummaryStat label="Auto-resolved" value={summary.autoResolved} tone="green" hint="task submitted" testId="tg-stat-resolved" />
@@ -292,8 +315,24 @@ const TelegramSettings = () => {
         {/* Recent deliveries */}
         <Card>
           <CardHeader>
-            <CardTitle>Recent Deliveries</CardTitle>
-            <CardDescription>Last 30 outgoing messages (sent, failed, suppressed)</CardDescription>
+            <CardTitle className="flex items-center gap-2 flex-wrap">
+              <span>Recent Deliveries</span>
+              {deliveryFilter !== 'all' && (
+                <Badge variant="outline" className="text-[10px] gap-1 capitalize" data-testid="tg-filter-pill">
+                  Filter: {deliveryFilter}
+                  <button
+                    onClick={() => setDeliveryFilter('all')}
+                    className="ml-0.5 hover:text-red-600"
+                    data-testid="tg-filter-clear"
+                    aria-label="Clear filter"
+                  >×</button>
+                </Badge>
+              )}
+            </CardTitle>
+            <CardDescription>
+              Last 30 outgoing messages (sent, failed, suppressed)
+              {deliveryFilter !== 'all' && <> — tap any stat above to switch filters</>}
+            </CardDescription>
           </CardHeader>
           <CardContent className="p-0 max-h-96 overflow-auto">
             <table className="w-full text-xs">
@@ -302,7 +341,7 @@ const TelegramSettings = () => {
                 <th className="text-left p-2">Severity</th><th className="text-left p-2">Status</th>
               </tr></thead>
               <tbody className="divide-y">
-                {deliveries.map((d, i) => (
+                {filteredDeliveries.map((d, i) => (
                   <tr key={i}>
                     <td className="p-2">{new Date(d.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
                     <td className="p-2 font-mono">{d.chatId}</td>
@@ -316,8 +355,12 @@ const TelegramSettings = () => {
                     </td>
                   </tr>
                 ))}
-                {deliveries.length === 0 && (
-                  <tr><td colSpan={4} className="text-center p-6 text-muted-foreground">No deliveries yet.</td></tr>
+                {filteredDeliveries.length === 0 && (
+                  <tr><td colSpan={4} className="text-center p-6 text-muted-foreground">
+                    {deliveryFilter === 'all'
+                      ? 'No deliveries yet.'
+                      : `No "${deliveryFilter}" deliveries in the last 30 messages.`}
+                  </td></tr>
                 )}
               </tbody>
             </table>
