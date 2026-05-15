@@ -25,6 +25,7 @@ router = APIRouter(prefix='/telegram', tags=['Telegram'])
 class ConfigUpdate(BaseModel):
     enabled: Optional[bool] = None
     escalationDelayMinutes: Optional[int] = Field(None, ge=0, le=1440)
+    tier2EscalationDelayMinutes: Optional[int] = Field(None, ge=0, le=1440)
     reminderLeadMinutes: Optional[int] = Field(None, ge=0, le=720)
     silentHoursStartIst: Optional[str] = None  # "HH:MM"
     silentHoursEndIst: Optional[str] = None
@@ -145,6 +146,13 @@ async def telegram_webhook(secret: str, request: Request, background_tasks: Back
         raise HTTPException(403, 'Invalid webhook secret')
 
     update = await request.json()
+
+    # Inline button clicks come as `callback_query` (not `message`)
+    cb = update.get('callback_query')
+    if cb:
+        background_tasks.add_task(_handle_callback, cb)
+        return {'ok': True}
+
     msg = update.get('message') or update.get('edited_message')
     if not msg:
         return {'ok': True}
@@ -157,6 +165,46 @@ async def telegram_webhook(secret: str, request: Request, background_tasks: Back
     # Schedule the handler in background to acknowledge fast
     background_tasks.add_task(_handle_incoming, chat_id, text, chat)
     return {'ok': True}
+
+
+async def _handle_callback(cb: dict) -> None:
+    """Handle inline-button callbacks. Currently supports `ack:<escalationId>`."""
+    try:
+        from services import telegram_alerts
+        data = (cb.get('data') or '').strip()
+        cq_id = cb.get('id')
+        from_user = cb.get('from') or {}
+        chat_id = str((cb.get('message') or {}).get('chat', {}).get('id') or '')
+
+        if data.startswith('ack:'):
+            escalation_id = data.split(':', 1)[1].strip()
+            result = await telegram_alerts.ack_escalation(escalation_id, chat_id)
+            if result:
+                await tg.answer_callback_query(cq_id, '✓ Acknowledged. Tier-2 escalation cancelled.')
+                # Edit the original message to remove the button
+                try:
+                    msg = cb.get('message') or {}
+                    new_text = (msg.get('text') or '') + f"\n\n<b>✓ Acknowledged by {from_user.get('first_name', '')}</b>"
+                    await tg._api_call('editMessageReplyMarkup', {
+                        'chat_id': msg.get('chat', {}).get('id'),
+                        'message_id': msg.get('message_id'),
+                        'reply_markup': {'inline_keyboard': []},
+                    })
+                    await tg._api_call('sendMessage', {
+                        'chat_id': msg.get('chat', {}).get('id'),
+                        'text': new_text,
+                        'parse_mode': 'HTML',
+                    })
+                except Exception:
+                    pass
+            else:
+                await tg.answer_callback_query(cq_id, 'Already acknowledged or expired.')
+            return
+
+        # Unknown callback
+        await tg.answer_callback_query(cq_id, '')
+    except Exception as e:
+        logger.exception('callback handler error: %s', e)
 
 
 async def _handle_incoming(chat_id: int, text: str, chat: dict) -> None:

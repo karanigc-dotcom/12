@@ -37,8 +37,11 @@ async def get_settings() -> dict:
     doc = await db.telegram_config.find_one({'_id': 'config'}) or {}
     return {
         'enabled': doc.get('enabled', True),
-        # Minutes after deadline before notifying the reporting head
+        # Minutes after deadline before notifying the reporting head (Tier 1)
         'escalationDelayMinutes': int(doc.get('escalationDelayMinutes', 15)),
+        # Minutes after Tier-1 alert (without head ack) before escalating to admins
+        # and power retailers (Tier 2)
+        'tier2EscalationDelayMinutes': int(doc.get('tier2EscalationDelayMinutes', 60)),
         # Minutes before deadline for the pre-deadline reminder
         'reminderLeadMinutes': int(doc.get('reminderLeadMinutes', 30)),
         # Silent hours (IST). During silent hours, only severity=critical goes out.
@@ -95,11 +98,15 @@ async def _api_call(method: str, payload: dict, timeout: float = 10.0) -> dict:
 async def send_to_chat(chat_id: int | str, text: str,
                        severity: str = SEV_INFO,
                        dedupe_key: Optional[str] = None,
-                       parse_mode: str = 'HTML') -> bool:
+                       parse_mode: str = 'HTML',
+                       reply_markup: Optional[dict] = None) -> bool:
     """Send a message to a single chat_id.
 
     `dedupe_key` (optional): if a delivery with this key was already sent in the
     last 24h, this call is a no-op. Prevents duplicate alert spam.
+
+    `reply_markup` (optional): Telegram inline keyboard for one-tap actions, e.g.
+        {'inline_keyboard': [[{'text': '✓ Acknowledge', 'callback_data': 'ack:<id>'}]]}
 
     Honours silent-hours unless severity=critical.
     """
@@ -120,11 +127,14 @@ async def send_to_chat(chat_id: int | str, text: str,
             await _log_delivery(chat_id, text, severity, dedupe_key, status='suppressed_silent_hours')
             return False
 
+    payload = {
+        'chat_id': chat_id, 'text': text,
+        'parse_mode': parse_mode, 'disable_web_page_preview': True,
+    }
+    if reply_markup:
+        payload['reply_markup'] = reply_markup
     try:
-        await _api_call('sendMessage', {
-            'chat_id': chat_id, 'text': text,
-            'parse_mode': parse_mode, 'disable_web_page_preview': True,
-        })
+        await _api_call('sendMessage', payload)
         await _log_delivery(chat_id, text, severity, dedupe_key, status='sent')
         return True
     except Exception as e:
@@ -133,13 +143,24 @@ async def send_to_chat(chat_id: int | str, text: str,
         return False
 
 
+async def answer_callback_query(callback_query_id: str, text: str = '') -> None:
+    """Dismiss the spinner on an inline-button click. Show optional toast text."""
+    try:
+        await _api_call('answerCallbackQuery', {
+            'callback_query_id': callback_query_id,
+            'text': text[:200],
+            'show_alert': False,
+        })
+    except Exception as e:
+        logger.debug('answerCallbackQuery failed: %s', e)
+
+
 async def send_to_user(user_id: str, text: str, **kwargs) -> bool:
     """Send to a registered Emergent user (looks up their linked Telegram chat_id)."""
     chat = await db.telegram_chats.find_one({'userId': user_id, 'active': True})
     if not chat:
         return False
     return await send_to_chat(chat['chatId'], text, **kwargs)
-
 
 async def send_to_users(user_ids: list[str], text: str, **kwargs) -> int:
     """Fan-out: send the same text to many users; respects per-chat 1msg/sec.
@@ -178,7 +199,7 @@ async def set_webhook(webhook_url: str) -> dict:
     """Register webhook URL with Telegram. Idempotent."""
     return await _api_call('setWebhook', {
         'url': webhook_url,
-        'allowed_updates': ['message'],
+        'allowed_updates': ['message', 'callback_query'],
         'drop_pending_updates': True,
     })
 

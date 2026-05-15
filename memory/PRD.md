@@ -19,6 +19,16 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Telegram Tier-2 Escalation + Acknowledge button** (Feb 18, 2026)
+  - **Inline "✓ Acknowledge" button** on every Tier-1 overdue alert to heads. One tap → marks escalation acked, cancels Tier-2, edits message to show "Acknowledged by <name>".
+  - **Tier-2 scheduler** runs every 5 minutes: any Tier-1 escalation older than `tier2EscalationDelayMinutes` (default 60, configurable) without an ack is auto-bumped to:
+    - All **admins** (role=admin)
+    - All **power retailers** (role=power_user whose `assignedRetailHeads` includes the relevant head)
+  - Auto-resolves: if the underlying task is submitted before Tier-2 fires, the escalation is marked `resolved: 'submitted'` and Tier-2 is skipped.
+  - New collection: `db.telegram_escalations` — full audit trail (tier1SentAt, tier1AckAt, tier2SentAt, recipients, resolution reason)
+  - Webhook now subscribes to `callback_query` updates (in addition to `message`); handler routes `ack:<escalationId>` callbacks to `telegram_alerts.ack_escalation()`
+  - Admin UI: new "Tier-2 escalation delay" input + explanatory help text
+  - Verified: stale Tier-1 escalation → scheduler fires Tier-2 → 5 recipients (admins + power retailers) → idempotent (won't re-send)
 - **Telegram Operational Alerts integration** (Feb 18, 2026)
   - Bot: `@ValuePlusUPbot` (token stored in `backend/.env`)
   - Phase 1 triggers wired:

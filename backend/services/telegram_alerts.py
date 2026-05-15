@@ -11,7 +11,9 @@ It only:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from core.config import IST_OFFSET
 from core.database import db
@@ -159,36 +161,176 @@ async def notify_reminder(task_id: str, store_id: str, manager_role: str,
 
 
 async def notify_overdue_and_escalate(task_id: str, store_id: str, manager_role: str) -> dict:
-    """Send overdue alert to manager + escalate to reporting head."""
+    """Send overdue alert to manager + escalate to reporting head with an
+    inline 'Acknowledge' button. Persist escalation state so the scheduler can
+    auto-bump to Tier 2 (admins + power retailers) if not acked in time.
+    """
     rec = await get_escalation_recipients(store_id, manager_role)
 
     # Look up head's email for the "Escalated To" line
     head_label = ''
+    head_email = ''
     if rec['head_id']:
         head_user = await db.users.find_one({'id': rec['head_id']}, {'_id': 0, 'email': 1, 'role': 1})
         if head_user:
-            head_label = f"{head_user['email']} ({head_user.get('role','')})"
+            head_email = head_user['email']
+            head_label = f"{head_email} ({head_user.get('role','')})"
 
     msg = await build_overdue(task_id, store_id, escalated_to=head_label)
     if not msg:
-        return {'manager': 0, 'head': 0}
+        return {'manager': 0, 'head': 0, 'escalationId': None}
 
     today = (datetime.now(timezone.utc) + IST_OFFSET).strftime('%Y-%m-%d')
     sent_to_mgr = 0
     sent_to_head = 0
+
+    # Manager — no inline button (just notification, they should submit instead)
     if rec['manager_id']:
         sent_to_mgr = int(await tg.send_to_user(
             rec['manager_id'], msg,
             severity=tg.SEV_CRITICAL,
             dedupe_key=f'overdue_mgr:{task_id}:{store_id}:{today}',
         ))
+
+    # Head — with inline Acknowledge button + persisted escalation record
+    escalation_id = None
     if rec['head_id']:
+        # Idempotent — reuse existing escalation if one exists for this task+store+today
+        existing = await db.telegram_escalations.find_one(
+            {'taskId': task_id, 'storeId': store_id, 'date': today},
+            {'_id': 0, 'id': 1},
+        )
+        if existing:
+            escalation_id = existing['id']
+        else:
+            escalation_id = str(uuid.uuid4())
+            await db.telegram_escalations.insert_one({
+                'id': escalation_id,
+                'taskId': task_id,
+                'storeId': store_id,
+                'managerRole': manager_role,
+                'managerId': rec['manager_id'],
+                'headId': rec['head_id'],
+                'headEmail': head_email,
+                'date': today,
+                'tier1SentAt': datetime.now(timezone.utc).isoformat(),
+                'tier1AckAt': None,
+                'tier2SentAt': None,
+                'tier2AckAt': None,
+                'resolved': False,
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+
+        reply_markup = {
+            'inline_keyboard': [[
+                {'text': '✓ Acknowledge', 'callback_data': f'ack:{escalation_id}'},
+            ]]
+        }
         sent_to_head = int(await tg.send_to_user(
             rec['head_id'], msg,
             severity=tg.SEV_CRITICAL,
             dedupe_key=f'overdue_head:{task_id}:{store_id}:{today}',
+            reply_markup=reply_markup,
         ))
-    return {'manager': sent_to_mgr, 'head': sent_to_head}
+
+    return {'manager': sent_to_mgr, 'head': sent_to_head, 'escalationId': escalation_id}
+
+
+async def run_tier2_escalations() -> dict:
+    """Find every Tier-1 escalation that wasn't acknowledged within the admin-
+    configured `tier2EscalationDelayMinutes` and bump it to admins + power
+    retailers (power_user role whose `assignedRetailHeads` covers the head).
+
+    Idempotent: each escalation only triggers Tier 2 once.
+    Called every 5 minutes by the scheduler.
+    """
+    settings = await tg.get_settings()
+    if not settings['enabled']:
+        return {'checked': 0, 'tier2_fired': 0}
+
+    delay_min = settings['tier2EscalationDelayMinutes']
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=delay_min)).isoformat()
+
+    candidates = await db.telegram_escalations.find({
+        'tier1AckAt': None, 'tier2SentAt': None, 'resolved': False,
+        'tier1SentAt': {'$lte': cutoff},
+    }, {'_id': 0}).to_list(200)
+
+    fired = 0
+    for esc in candidates:
+        # If the underlying task got submitted in the meantime, mark resolved
+        submitted = await db.submissions.find_one({
+            'taskTemplateId': esc['taskId'], 'storeId': esc['storeId'], 'date': esc['date'],
+        }, {'_id': 1})
+        if submitted:
+            await db.telegram_escalations.update_one(
+                {'id': esc['id']},
+                {'$set': {'resolved': True, 'resolvedAt': datetime.now(timezone.utc).isoformat(),
+                          'resolutionReason': 'submitted'}},
+            )
+            continue
+
+        # Determine power retailers responsible for this head
+        power_users = await db.users.find(
+            {'role': 'power_user', 'assignedRetailHeads': esc['headId']},
+            {'_id': 0, 'id': 1},
+        ).to_list(50)
+
+        # All admins
+        admins = await db.users.find({'role': 'admin'}, {'_id': 0, 'id': 1}).to_list(50)
+
+        recipient_ids = list({u['id'] for u in admins + power_users})
+        if not recipient_ids:
+            continue
+
+        # Compose Tier-2 message
+        task = await db.task_templates.find_one({'id': esc['taskId']}, {'_id': 0})
+        store = await db.stores.find_one({'storeId': esc['storeId']}, {'_id': 0})
+        if not task or not store:
+            continue
+        msg = (
+            "🚨 <b>TIER-2 ESCALATION</b>\n"
+            f"<i>Reporting head did not acknowledge within {delay_min} min.</i>\n\n"
+            + _task_block(task, store, status='Still Pending')
+            + f"\n<b>Head Notified:</b> {esc.get('headEmail') or '—'}"
+        )
+
+        delivered = 0
+        for uid in recipient_ids:
+            ok = await tg.send_to_user(
+                uid, msg,
+                severity=tg.SEV_CRITICAL,
+                dedupe_key=f'tier2:{esc["id"]}:{uid}',
+            )
+            if ok:
+                delivered += 1
+
+        await db.telegram_escalations.update_one(
+            {'id': esc['id']},
+            {'$set': {
+                'tier2SentAt': datetime.now(timezone.utc).isoformat(),
+                'tier2DeliveredCount': delivered,
+                'tier2RecipientIds': recipient_ids,
+            }},
+        )
+        fired += 1
+
+    return {'checked': len(candidates), 'tier2_fired': fired}
+
+
+async def ack_escalation(escalation_id: str, by_chat_id: str) -> Optional[dict]:
+    """Mark a Tier-1 escalation as acknowledged. Returns the escalation doc
+    or None if not found. Idempotent.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    result = await db.telegram_escalations.find_one_and_update(
+        {'id': escalation_id, 'tier1AckAt': None},
+        {'$set': {'tier1AckAt': now, 'tier1AckChatId': by_chat_id}},
+        return_document=True,
+    )
+    if result:
+        result.pop('_id', None)
+    return result
 
 
 async def notify_task_completed(task_id: str, store_id: str, manager_role: str,

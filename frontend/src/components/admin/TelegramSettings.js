@@ -127,6 +127,12 @@ const TelegramSettings = () => {
                   className="mt-1 h-9" data-testid="tg-esc-delay" />
               </div>
               <div>
+                <Label className="text-xs">Tier-2 escalation delay (minutes after head alert)</Label>
+                <Input type="number" defaultValue={config.tier2EscalationDelayMinutes}
+                  onBlur={(e) => updateConfig({ tier2EscalationDelayMinutes: Number(e.target.value) })}
+                  className="mt-1 h-9" data-testid="tg-tier2-delay" />
+              </div>
+              <div>
                 <Label className="text-xs">Silent hours start (IST HH:MM)</Label>
                 <Input defaultValue={config.silentHoursStartIst}
                   onBlur={(e) => updateConfig({ silentHoursStartIst: e.target.value })}
@@ -139,7 +145,10 @@ const TelegramSettings = () => {
                   className="mt-1 h-9" data-testid="tg-silent-end" />
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">During silent hours, only <b>critical</b> alerts are sent. Reminders & info messages queue up suppressed.</p>
+            <p className="text-xs text-muted-foreground">
+              During silent hours, only <b>critical</b> alerts are sent. Reminders & info messages queue up suppressed.<br/>
+              <b>Tier-2 escalation</b> fires to admins + power retailers if the head doesn't tap "✓ Acknowledge" on the Tier-1 alert within the configured delay.
+            </p>
           </CardContent>
         </Card>
 

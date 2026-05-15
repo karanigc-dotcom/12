@@ -239,6 +239,15 @@ async def start_background_tasks() -> None:
     # Deadline notification checks — every 5 minutes
     scheduler.add_job(check_deadline_notifications, IntervalTrigger(minutes=5), id='deadline_notifications', replace_existing=True)
 
+    async def _tier2_escalation_job():
+        try:
+            from .telegram_alerts import run_tier2_escalations
+            await run_tier2_escalations()
+        except Exception as e:
+            logger.exception('tier2 escalation job error: %s', e)
+
+    scheduler.add_job(_tier2_escalation_job, IntervalTrigger(minutes=5), id='telegram_tier2_escalations', replace_existing=True)
+
     # Location ping reminders — every 5 minutes
     scheduler.add_job(check_location_ping_reminders, IntervalTrigger(minutes=5), id='location_pings', replace_existing=True)
 
@@ -256,5 +265,6 @@ async def start_background_tasks() -> None:
     logger.info(
         f"APScheduler started with {len(scheduler.get_jobs())} jobs: "
         f"photo cleanup ({PHOTO_RETENTION_DAYS}-day retention), deadline notifications, "
-        f"location ping reminders, SAP daily sync, 9PM audit closure, 9AM attendance summary"
+        f"location ping reminders, SAP daily sync, 9PM audit closure, 9AM attendance summary, "
+        f"Telegram tier-2 escalations"
     )
