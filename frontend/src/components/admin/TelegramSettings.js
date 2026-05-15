@@ -341,8 +341,8 @@ const TelegramSettings = () => {
                 <th className="text-left p-2">Severity</th><th className="text-left p-2">Status</th>
               </tr></thead>
               <tbody className="divide-y">
-                {filteredDeliveries.map((d, i) => (
-                  <tr key={i}>
+                {filteredDeliveries.map((d) => (
+                  <tr key={d.id || `${d.chatId}-${d.createdAt}-${d.status}`}>
                     <td className="p-2">{new Date(d.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
                     <td className="p-2 font-mono">{d.chatId}</td>
                     <td className="p-2">

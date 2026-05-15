@@ -4,7 +4,7 @@
  * then disappears (one-shot). Users cannot unlink themselves; that's an
  * admin-only action.
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,7 +25,7 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }
   // Initial probe — tells us whether the user is already linked (button hides)
   // or not (button shows). Uses the same self-service endpoint; we ignore the
   // generated code here and only re-issue when the user clicks the button.
-  const probe = async () => {
+  const probe = useCallback(async () => {
     try {
       const { data } = await axios.get(`${API}/telegram/my-link-code`);
       if (data?.linked) {
@@ -38,9 +38,9 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }
       const eligible = e.response?.status !== 403;
       setStatus({ loading: false, eligible, linked: false });
     }
-  };
+  }, []);
 
-  useEffect(() => { probe(); }, []);
+  useEffect(() => { probe(); }, [probe]);
 
   // While the dialog is open, poll every 4s — as soon as the user finishes
   // linking on Telegram, the button vanishes and the dialog flips to success.
@@ -59,7 +59,13 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }
           clearInterval(pollRef.current);
           pollRef.current = null;
         }
-      } catch { /* ignore */ }
+      } catch (err) {
+        // Polling errors (network blip, 401) are non-fatal — keep trying.
+        if (process.env.NODE_ENV !== 'production') {
+          // eslint-disable-next-line no-console
+          console.debug('Telegram link-status poll failed (will retry):', err.message);
+        }
+      }
     }, 4000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [dialogOpen]);

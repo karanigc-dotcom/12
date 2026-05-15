@@ -12,15 +12,17 @@ import time
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 
-# Test credentials
-ADMIN_EMAIL = "admin@retailflow.com"
-ADMIN_PASSWORD = "admin123"
-POWER_EMAIL = "power@retailflow.com"
-POWER_PASSWORD = "power123"
-HEAD_EMAIL = "head@retailflow.com"
-HEAD_PASSWORD = "head123"
-MANAGER_EMAIL = "manager@retailflow.com"
-MANAGER_PASSWORD = "manager123"
+# Test credentials — sourced from environment for portability across envs.
+# Defaults match the seeded local test DB (see /app/memory/test_credentials.md);
+# CI / staging override via `TEST_<ROLE>_EMAIL` / `TEST_<ROLE>_PASSWORD`.
+ADMIN_EMAIL = os.environ.get('TEST_ADMIN_EMAIL', 'admin@retailflow.com')
+ADMIN_PASSWORD = os.environ.get('TEST_ADMIN_PASSWORD', 'admin123')
+POWER_EMAIL = os.environ.get('TEST_POWER_EMAIL', 'power@retailflow.com')
+POWER_PASSWORD = os.environ.get('TEST_POWER_PASSWORD', 'power123')
+HEAD_EMAIL = os.environ.get('TEST_HEAD_EMAIL', 'head@retailflow.com')
+HEAD_PASSWORD = os.environ.get('TEST_HEAD_PASSWORD', 'head123')
+MANAGER_EMAIL = os.environ.get('TEST_MANAGER_EMAIL', 'manager@retailflow.com')
+MANAGER_PASSWORD = os.environ.get('TEST_MANAGER_PASSWORD', 'manager123')
 
 
 class TestAdminLogin:
