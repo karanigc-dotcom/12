@@ -68,6 +68,21 @@ const TelegramSettings = () => {
     qc.invalidateQueries({ queryKey: ['telegram', 'deliveries'] });
   };
 
+  const [sendingMe, setSendingMe] = useState(false);
+  const sendTestToMe = async () => {
+    setSendingMe(true);
+    try {
+      const { data } = await axios.post(`${API}/telegram/test/me`);
+      if (data.sent) toast.success('Test alert sent to your Telegram — check now');
+      else toast.error('Send failed. Check delivery log below.');
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not send. Are you linked yet?');
+    } finally {
+      setSendingMe(false);
+      qc.invalidateQueries({ queryKey: ['telegram', 'deliveries'] });
+    }
+  };
+
   const setupWebhook = async () => {
     const base = window.location.origin;
     try {
@@ -95,6 +110,25 @@ const TelegramSettings = () => {
             </div>
             <Button size="sm" variant="outline" onClick={setupWebhook} data-testid="setup-webhook">
               Register Webhook
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Send-to-me test banner — instant wiring check */}
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="text-sm">
+              <p className="font-semibold flex items-center gap-1.5">
+                <Send className="w-4 h-4 text-primary" />
+                Verify your own Telegram wiring
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Fires a critical alert to <b>your</b> linked Telegram chat right now. Use this anytime to confirm you'll receive escalations.
+              </p>
+            </div>
+            <Button onClick={sendTestToMe} disabled={sendingMe} className="shrink-0" data-testid="send-test-to-me-btn">
+              <Send className="w-4 h-4 mr-2" />
+              {sendingMe ? 'Sending…' : 'Send me a test alert now'}
             </Button>
           </CardContent>
         </Card>

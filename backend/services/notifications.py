@@ -57,6 +57,10 @@ async def check_deadline_notifications():
     Sends both web-push (existing) and Telegram (new) reminders. Also triggers
     overdue escalations via Telegram once a task is past its deadline by the
     admin-configured `escalationDelayMinutes`.
+
+    NOTE: Task deadlines (`deadlineTime` "HH:MM") are admin-entered in IST.
+    We convert "now" to IST before computing the deadline so the comparison
+    is timezone-correct, then convert back to UTC for the diff math.
     """
     try:
         from services.telegram import get_settings as tg_settings
@@ -64,7 +68,8 @@ async def check_deadline_notifications():
         settings = await tg_settings()
 
         now = datetime.now(timezone.utc)
-        today = now.strftime('%Y-%m-%d')
+        ist_now = now + IST_OFFSET  # naive IST clock
+        today = ist_now.strftime('%Y-%m-%d')
 
         tasks_with_deadlines = await db.task_templates.find(
             {'hasDeadline': True, 'deadlineTime': {'$exists': True}},
@@ -82,8 +87,10 @@ async def check_deadline_notifications():
             task_role = task.get('assignedManagerType', 'manager')
             try:
                 deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
-                deadline = now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
-                time_until_deadline = (deadline - now).total_seconds() / 60
+                # Build the deadline in IST, then strip back to UTC for diff math
+                ist_deadline = ist_now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
+                deadline_utc = ist_deadline - IST_OFFSET
+                time_until_deadline = (deadline_utc - now).total_seconds() / 60
 
                 # Managers eligible for THIS task (filtered by role)
                 eligible = [m for m in all_managers if m.get('role') == task_role]

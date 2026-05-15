@@ -62,3 +62,13 @@ def test_my_link_code_replaces_prior_unused_code(admin_token):
 def test_unauthenticated_call_rejected():
     r = requests.get(f'{API}/telegram/my-link-code', timeout=10)
     assert r.status_code in (401, 403)
+
+
+def test_test_me_endpoint_returns_helpful_error_if_not_linked(admin_token):
+    """POST /api/telegram/test/me must return 400 with a helpful message when
+    the current user hasn't linked Telegram yet (not a generic 500)."""
+    r = requests.post(f'{API}/telegram/test/me', headers=_auth(admin_token), timeout=10)
+    assert r.status_code in (200, 400)
+    if r.status_code == 400:
+        msg = (r.json().get('detail') or '').lower()
+        assert 'link' in msg, f'Expected linking guidance, got: {msg}'

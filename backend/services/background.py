@@ -248,6 +248,16 @@ async def start_background_tasks() -> None:
 
     scheduler.add_job(_tier2_escalation_job, IntervalTrigger(minutes=5), id='telegram_tier2_escalations', replace_existing=True)
 
+    # Mobile audit incomplete-by-6PM IST check — daily at 12:30 UTC (18:00 IST)
+    async def _audit_6pm_job():
+        try:
+            from .telegram_alerts import run_mobile_audit_6pm_check
+            await run_mobile_audit_6pm_check()
+        except Exception as e:
+            logger.exception('mobile audit 6PM job error: %s', e)
+
+    scheduler.add_job(_audit_6pm_job, CronTrigger(hour=12, minute=30), id='mobile_audit_6pm', replace_existing=True)
+
     # Location ping reminders — every 5 minutes
     scheduler.add_job(check_location_ping_reminders, IntervalTrigger(minutes=5), id='location_pings', replace_existing=True)
 

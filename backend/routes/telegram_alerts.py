@@ -182,6 +182,30 @@ async def send_test_message(payload: dict, current_user: User = Depends(get_curr
     raise HTTPException(400, 'Provide either userId or chatId')
 
 
+@router.post('/test/me')
+async def send_test_to_me(current_user: User = Depends(get_current_user)):
+    """Send a test alert to the CURRENT user's own linked Telegram chat.
+
+    No payload required. Useful for admins / anyone linked to verify wiring
+    in 5 seconds without hunting through the linked-users table.
+    """
+    chat = await db.telegram_chats.find_one(
+        {'userId': current_user.id, 'active': True}, {'_id': 0, 'chatId': 1},
+    )
+    if not chat:
+        raise HTTPException(
+            400,
+            "You haven't linked your Telegram yet. Tap 'Link Telegram' on your dashboard first.",
+        )
+    text = (
+        "🟢 <b>Test alert — wiring confirmed</b>\n\n"
+        f"Hi <b>{current_user.email}</b>, this is a self-test from Value Plus.\n"
+        "If you can read this, you'll receive operational alerts here from now on."
+    )
+    ok = await tg.send_to_chat(chat['chatId'], text, severity=tg.SEV_CRITICAL)
+    return {'sent': bool(ok), 'chatId': chat['chatId']}
+
+
 # ─── Telegram webhook (incoming /start /link <code>) ──────────────────────
 
 @router.post('/webhook/{secret}')

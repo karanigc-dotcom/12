@@ -348,3 +348,140 @@ async def notify_task_completed(task_id: str, store_id: str, manager_role: str,
         dedupe_key=f'task_completed:{task_id}:{store_id}',
     )
     return int(delivered)
+
+
+
+# ─── Mobile Audit alerts — dual-tier, fires Tier-1 + Tier-2 together ──────
+
+def _audit_block(store: dict, status_text: str, extra: str = '') -> str:
+    name = store.get('name') or store.get('storeId') or '?'
+    suffix = f"\n{extra}" if extra else ''
+    return (
+        f"<b>Store:</b> {name}\n"
+        f"<b>Audit Status:</b> {status_text}{suffix}"
+    )
+
+
+async def notify_mobile_audit_alert(
+    store_id: str, status_text: str, severity_label: str,
+    dedupe_suffix: str, extra: str = '',
+) -> dict:
+    """Fire BOTH Tier-1 (manager + retail head) AND Tier-2 (all admins + power
+    retailers for this head) immediately — no waiting, no acknowledge step.
+
+    Used for mobile-audit failures and 6 PM IST incomplete-audit alerts where
+    the business need is "everyone responsible knows within seconds".
+
+    Idempotent per `dedupe_suffix` (24h window inside services.telegram).
+    """
+    store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+    if not store:
+        return {'tier1': 0, 'tier2': 0}
+
+    # Mobile audits are owned by the retail manager (role='manager').
+    rec = await get_escalation_recipients(store_id, 'manager')
+
+    msg = (
+        f"📱 <b>Mobile Audit — {severity_label}</b>\n\n"
+        + _audit_block(store, status_text, extra=extra)
+    )
+
+    # ── Tier 1: store manager + retail head (no ack button — informational) ──
+    tier1 = 0
+    if rec['manager_id']:
+        if await tg.send_to_user(
+            rec['manager_id'], msg, severity=tg.SEV_CRITICAL,
+            dedupe_key=f'audit_t1_mgr:{store_id}:{dedupe_suffix}',
+        ):
+            tier1 += 1
+    if rec['head_id']:
+        if await tg.send_to_user(
+            rec['head_id'], msg, severity=tg.SEV_CRITICAL,
+            dedupe_key=f'audit_t1_head:{store_id}:{dedupe_suffix}',
+        ):
+            tier1 += 1
+
+    # ── Tier 2: admins + power retailers responsible for this head ──
+    power_users = []
+    if rec['head_id']:
+        power_users = await db.users.find(
+            {'role': 'power_user', 'assignedRetailHeads': rec['head_id']},
+            {'_id': 0, 'id': 1},
+        ).to_list(50)
+    admins = await db.users.find({'role': 'admin'}, {'_id': 0, 'id': 1}).to_list(50)
+    tier2_ids = list({u['id'] for u in admins + power_users})
+
+    tier2 = 0
+    for uid in tier2_ids:
+        if await tg.send_to_user(
+            uid, msg, severity=tg.SEV_CRITICAL,
+            dedupe_key=f'audit_t2:{uid}:{store_id}:{dedupe_suffix}',
+        ):
+            tier2 += 1
+
+    logger.info(
+        "Mobile audit alert sent — store=%s tier1=%d tier2=%d (suffix=%s)",
+        store_id, tier1, tier2, dedupe_suffix,
+    )
+    return {'tier1': tier1, 'tier2': tier2}
+
+
+async def notify_mobile_audit_failed(
+    store_id: str, model_name: str, expected_serial: str,
+    ai_message: str = '', audit_date: str = '',
+) -> dict:
+    """Immediate dual-tier alert when a mobile audit fails AI verification."""
+    extra = (
+        f"<b>Model:</b> {model_name}\n"
+        f"<b>Expected Serial:</b> <code>{expected_serial}</code>"
+    )
+    if ai_message:
+        # Trim long messages
+        ai_short = ai_message[:200] + ('…' if len(ai_message) > 200 else '')
+        extra += f"\n<b>AI:</b> {ai_short}"
+    suffix = f"{audit_date or 'today'}:{expected_serial or model_name}"
+    return await notify_mobile_audit_alert(
+        store_id,
+        status_text='❌ FAILED AI verification — needs review',
+        severity_label='Failed Verification',
+        dedupe_suffix=f'failed:{suffix}',
+        extra=extra,
+    )
+
+
+async def run_mobile_audit_6pm_check() -> dict:
+    """Scheduled at 18:00 IST (12:30 UTC) — for every store with a mobile audit
+    assigned today that hasn't been completed yet, fire BOTH tiers immediately.
+
+    Idempotent: each (store, date) only alerts once via `dedupe_suffix=6pm:<date>`.
+    """
+    settings = await tg.get_settings()
+    if not settings['enabled']:
+        return {'checked': 0, 'alerted': 0}
+
+    today_ist = (datetime.now(timezone.utc) + IST_OFFSET).strftime('%Y-%m-%d')
+
+    # All audits assigned today that are NOT yet fully completed
+    pending = await db.mobile_audit_tasks.find(
+        {'date': today_ist, 'status': {'$ne': 'completed'}},
+        {'_id': 0, 'storeId': 1, 'status': 1, 'assignedMobiles': 1, 'submittedImages': 1},
+    ).to_list(2000)
+
+    alerted = 0
+    for audit in pending:
+        total = len(audit.get('assignedMobiles') or [])
+        done = len({(s or {}).get('mobileId') for s in (audit.get('submittedImages') or [])})
+        status_text = (
+            f"⏰ NOT completed by 6 PM IST — {done}/{total} phones audited"
+        )
+        result = await notify_mobile_audit_alert(
+            audit['storeId'],
+            status_text=status_text,
+            severity_label='Incomplete by 6 PM IST',
+            dedupe_suffix=f'6pm:{today_ist}',
+        )
+        if result['tier1'] or result['tier2']:
+            alerted += 1
+
+    logger.info("6PM mobile audit check: %d pending, %d alerted", len(pending), alerted)
+    return {'checked': len(pending), 'alerted': alerted}

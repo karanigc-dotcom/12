@@ -19,6 +19,13 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Telegram Phase-1.5 — Mobile audit alerts + IST bug fix + "Send me a test alert"** (Feb 19, 2026)
+  - **Instant dual-tier mobile-audit failure alert**: when AI verification flags an audit (`failed`/`needs_review`) the manager + retail head (Tier-1) AND admins + power retailers (Tier-2) all receive a critical Telegram alert **immediately** — no waiting for acknowledgement, no escalation timer. Triggered from `routes/audit.py` inside the existing failed-audit-resolution flow.
+  - **6 PM IST incomplete-audit sweep**: new scheduled job (`mobile_audit_6pm`, CronTrigger 12:30 UTC = 18:00 IST) scans `db.mobile_audit_tasks` for today's entries that are not `completed` and fires the same dual-tier alert per store. Idempotent via `dedupe_suffix=6pm:<date>`.
+  - **`POST /api/telegram/test/me`** — new self-service test endpoint. Returns 400 with linking guidance when the current user hasn't linked Telegram. Banner button on Admin → Telegram Alerts page ("Verify your own Telegram wiring · Send me a test alert now") makes wiring verification a 1-click flow.
+  - **IST timezone bug fix in `check_deadline_notifications`**: task deadlines (`deadlineTime` "HH:MM") are admin-entered in IST but the scheduler was comparing them against UTC `now` — causing alerts to fire 5.5 hours late (or be missed entirely depending on time of day). Now converts `now → IST` first, computes the deadline window in IST, then converts back to UTC for the diff math. Same fix uses IST date for the "today" submission lookup.
+  - 8 scheduler jobs running now (was 7): added `mobile_audit_6pm`.
+  - Regression tests in `backend/tests/test_telegram_self_link.py` extended to 4 cases (added `/test/me` not-linked path). All pass.
 - **Self-service "Link my Telegram" on every dashboard** (Feb 19, 2026)
   - New backend `GET /api/telegram/my-link-code` — current_user generates / re-uses their own 6-char one-time code (no admin needed). When the user already has an active `telegram_chats` row, returns `{ linked: true, ... }` so the frontend hides the button.
   - Role gate: admin, power_user, po_manager, promoter_incharge, crm, all head_* and manager_* roles. Plain `promoter` returns 403.

@@ -489,6 +489,19 @@ async def submit_mobile_audit(audit_data: dict, current_user: User = Depends(get
             await db.failed_audit_resolutions.insert_one(failed_resolution)
             logger.info(f"Created failed audit resolution: {failed_resolution['id']}")
 
+            # Immediate dual-tier Telegram alert (Tier-1 manager+head + Tier-2 admins+power users)
+            try:
+                from services import telegram_alerts
+                await telegram_alerts.notify_mobile_audit_failed(
+                    store_id=current_user.storeId,
+                    model_name=assigned_mobile.get('modelName') or assigned_mobile.get('model', 'Unknown'),
+                    expected_serial=expected_serial,
+                    ai_message=verification_result.get('message', ''),
+                    audit_date=today,
+                )
+            except Exception as tg_err:
+                logger.error(f"Failed-audit Telegram alert error (non-fatal): {tg_err}")
+
         return {
             'success': True,
             'message': 'Audit photo submitted successfully' + (' - image deleted after successful verification' if not store_image else ''),
