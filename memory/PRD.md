@@ -19,6 +19,20 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Telegram Operational Alerts integration** (Feb 18, 2026)
+  - Bot: `@ValuePlusUPbot` (token stored in `backend/.env`)
+  - Phase 1 triggers wired:
+    - **Task assigned** → DM eligible manager when admin creates a task
+    - **Reminder** before deadline (admin-configurable lead, default 30 min)
+    - **Overdue alert + escalation** to reporting head after admin-configurable delay (default 15 min). Escalation chain reads existing store hierarchy (`retailHeadId`, `retailHeadMobileId`, `accountsHeadId`) — no hardcoding.
+    - **Task completed** → DM to reviewer head when submission lands
+  - New files: `services/telegram.py` (HTTP + delivery log + silent hours), `services/telegram_alerts.py` (message builders + escalation routing), `routes/telegram_alerts.py` (admin config + link codes + webhook + delivery log + test)
+  - **Linking flow**: admin issues a 6-char one-time code per user via UI; user DMs `/link CODE` to the bot; chat_id bound to userId in `db.telegram_chats`. Codes auto-expire in 30 min.
+  - **Webhook**: `POST /api/telegram/webhook/<TELEGRAM_WEBHOOK_SECRET>` (registered via UI "Register Webhook" button using current origin)
+  - **Reliability**: 429 retry-after handling, exponential backoff, dedupe via `dedupeKey` (24h window), delivery log in `db.telegram_deliveries`, silent-hours gate (severity < critical suppressed during 22:00–07:00 IST by default)
+  - **Admin UI** at `/admin/telegram`: status banner, settings (toggle, reminder lead, escalation delay, silent hours), linked users table, code generator with search, recent deliveries log
+  - Existing `check_deadline_notifications` scheduler job extended to ALSO emit Telegram alerts in parallel to web-push (no duplicate logic — single source of truth)
+  - Existing task-create + task-submit endpoints hook into Telegram without altering their primary flow
 - **Task Templates — Weekly + One-Time frequencies** (Feb 18, 2026)
   - New `frequency` field on `task_templates`: `daily` (default) · `weekly` · `one_time`
   - **Weekly** tasks: also store `weeklyDays` (int array, 0=Mon … 6=Sun). Multiple days allowed. Manager only sees the task on those days.

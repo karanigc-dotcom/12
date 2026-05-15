@@ -218,6 +218,19 @@ async def submit_task(submission_data: SubmissionCreate, current_user: User = De
 
         await db.submissions.insert_one(doc)
         logger.info(f"Successfully submitted task {submission_data.taskTemplateId}")
+
+        # Telegram: notify reviewer head that submission landed (best-effort)
+        try:
+            from services import telegram_alerts
+            await telegram_alerts.notify_task_completed(
+                submission_data.taskTemplateId,
+                doc.get('storeId') or current_user.storeId,
+                current_user.role,
+                current_user.email,
+            )
+        except Exception as e:
+            logger.warning('telegram task_completed notify failed: %s', e)
+
         return submission
     except HTTPException:
         raise

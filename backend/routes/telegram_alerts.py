@@ -1,0 +1,247 @@
+"""Telegram routes — admin config, link-code generation, webhook handler."""
+from __future__ import annotations
+
+import logging
+import secrets
+import string
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, BackgroundTasks
+from pydantic import BaseModel, Field
+
+from core.config import TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
+from core.database import db
+from core.security import User, get_current_user, require_admin
+from services import telegram as tg
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix='/telegram', tags=['Telegram'])
+
+
+# ─── Models ───────────────────────────────────────────────────────────────
+
+class ConfigUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    escalationDelayMinutes: Optional[int] = Field(None, ge=0, le=1440)
+    reminderLeadMinutes: Optional[int] = Field(None, ge=0, le=720)
+    silentHoursStartIst: Optional[str] = None  # "HH:MM"
+    silentHoursEndIst: Optional[str] = None
+    opsGroupChatId: Optional[str] = None
+
+
+class LinkCodeIssue(BaseModel):
+    userId: str
+
+
+# ─── Admin: config ────────────────────────────────────────────────────────
+
+@router.get('/config')
+async def get_config(current_user: User = Depends(get_current_user)):
+    require_admin(current_user)
+    settings = await tg.get_settings()
+    settings['botConfigured'] = bool(TELEGRAM_BOT_TOKEN)
+    return settings
+
+
+@router.post('/config')
+async def update_config(payload: ConfigUpdate, current_user: User = Depends(get_current_user)):
+    require_admin(current_user)
+    update = {k: v for k, v in payload.dict().items() if v is not None}
+    if not update:
+        return await tg.get_settings()
+    update['updatedAt'] = datetime.now(timezone.utc).isoformat()
+    await db.telegram_config.update_one(
+        {'_id': 'config'}, {'$set': update}, upsert=True,
+    )
+    return await tg.get_settings()
+
+
+# ─── Admin: link-code generation ──────────────────────────────────────────
+
+@router.post('/link-code')
+async def issue_link_code(payload: LinkCodeIssue, current_user: User = Depends(get_current_user)):
+    """Generate a one-time 6-char code the user can DM to the bot to link their
+    chat. Codes expire in 30 minutes and may be used once."""
+    require_admin(current_user)
+    target = await db.users.find_one({'id': payload.userId}, {'_id': 0, 'id': 1, 'email': 1})
+    if not target:
+        raise HTTPException(404, 'User not found')
+
+    code = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
+    # Clear any older unused codes for this user
+    await db.telegram_link_codes.delete_many({'userId': payload.userId, 'usedAt': None})
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    await db.telegram_link_codes.insert_one({
+        'code': code,
+        'userId': payload.userId,
+        'userEmail': target['email'],
+        'expiresAt': expires_at,
+        'usedAt': None,
+        'createdAt': datetime.now(timezone.utc).isoformat(),
+    })
+    return {
+        'code': code,
+        'expiresAt': expires_at,
+        'botUsername': 'ValuePlusUPbot',
+        'instructions': f"Open Telegram → @ValuePlusUPbot → send: /link {code}",
+    }
+
+
+# ─── Admin: linked users ──────────────────────────────────────────────────
+
+@router.get('/users')
+async def list_linked_users(current_user: User = Depends(get_current_user)):
+    """List which Emergent users have linked Telegram chat IDs."""
+    require_admin(current_user)
+    chats = await db.telegram_chats.find({'active': True}, {'_id': 0}).to_list(2000)
+    # Enrich with user info
+    user_ids = [c['userId'] for c in chats]
+    users = await db.users.find({'id': {'$in': user_ids}}, {'_id': 0, 'id': 1, 'email': 1, 'role': 1}).to_list(2000)
+    by_id = {u['id']: u for u in users}
+    return [{
+        **c,
+        'email': (by_id.get(c['userId']) or {}).get('email', ''),
+        'role': (by_id.get(c['userId']) or {}).get('role', ''),
+    } for c in chats]
+
+
+@router.delete('/users/{user_id}')
+async def unlink_user(user_id: str, current_user: User = Depends(get_current_user)):
+    require_admin(current_user)
+    await db.telegram_chats.update_many({'userId': user_id}, {'$set': {'active': False}})
+    return {'success': True}
+
+
+# ─── Admin: delivery log ──────────────────────────────────────────────────
+
+@router.get('/deliveries')
+async def list_deliveries(limit: int = 100, current_user: User = Depends(get_current_user)):
+    require_admin(current_user)
+    docs = await db.telegram_deliveries.find({}, {'_id': 0}).sort('createdAt', -1).limit(min(limit, 500)).to_list(500)
+    return docs
+
+
+@router.post('/test')
+async def send_test_message(payload: dict, current_user: User = Depends(get_current_user)):
+    """Send a test alert to a specific user or chat_id."""
+    require_admin(current_user)
+    text = (payload.get('text') or '✅ <b>Test alert from Value Plus</b>\nIf you can read this, Telegram is wired up correctly.').strip()
+    if payload.get('userId'):
+        ok = await tg.send_to_user(payload['userId'], text, severity=tg.SEV_CRITICAL)
+        return {'sent': ok, 'target': payload['userId']}
+    if payload.get('chatId'):
+        ok = await tg.send_to_chat(payload['chatId'], text, severity=tg.SEV_CRITICAL)
+        return {'sent': ok, 'target': payload['chatId']}
+    raise HTTPException(400, 'Provide either userId or chatId')
+
+
+# ─── Telegram webhook (incoming /start /link <code>) ──────────────────────
+
+@router.post('/webhook/{secret}')
+async def telegram_webhook(secret: str, request: Request, background_tasks: BackgroundTasks):
+    if secret != TELEGRAM_WEBHOOK_SECRET:
+        raise HTTPException(403, 'Invalid webhook secret')
+
+    update = await request.json()
+    msg = update.get('message') or update.get('edited_message')
+    if not msg:
+        return {'ok': True}
+    chat = msg.get('chat') or {}
+    chat_id = chat.get('id')
+    text = (msg.get('text') or '').strip()
+    if not chat_id:
+        return {'ok': True}
+
+    # Schedule the handler in background to acknowledge fast
+    background_tasks.add_task(_handle_incoming, chat_id, text, chat)
+    return {'ok': True}
+
+
+async def _handle_incoming(chat_id: int, text: str, chat: dict) -> None:
+    try:
+        if text.startswith('/start'):
+            await tg.send_to_chat(
+                chat_id,
+                "<b>Welcome to Value Plus alerts.</b>\n"
+                "Your admin will share a one-time code. Send <code>/link CODE</code> to connect this Telegram account with your Value Plus user.",
+                severity=tg.SEV_CRITICAL,
+            )
+            return
+        if text.startswith('/link'):
+            parts = text.split(maxsplit=1)
+            if len(parts) < 2:
+                await tg.send_to_chat(chat_id, "Usage: <code>/link CODE</code>", severity=tg.SEV_CRITICAL)
+                return
+            code = parts[1].strip().upper()
+            now = datetime.now(timezone.utc).isoformat()
+            entry = await db.telegram_link_codes.find_one({
+                'code': code, 'usedAt': None, 'expiresAt': {'$gte': now},
+            }, {'_id': 0})
+            if not entry:
+                await tg.send_to_chat(chat_id,
+                    "❌ <b>Invalid or expired code.</b>\nAsk your admin to generate a new one.",
+                    severity=tg.SEV_CRITICAL)
+                return
+            # Bind chat_id to user
+            await db.telegram_chats.update_one(
+                {'userId': entry['userId']},
+                {'$set': {
+                    'userId': entry['userId'],
+                    'chatId': str(chat_id),
+                    'firstName': chat.get('first_name', ''),
+                    'username': chat.get('username', ''),
+                    'active': True,
+                    'linkedAt': now,
+                }},
+                upsert=True,
+            )
+            await db.telegram_link_codes.update_one({'code': code}, {'$set': {'usedAt': now, 'chatId': str(chat_id)}})
+            await tg.send_to_chat(
+                chat_id,
+                f"✅ <b>Linked successfully</b>\nYou will now receive operational alerts for <b>{entry['userEmail']}</b>.",
+                severity=tg.SEV_CRITICAL,
+            )
+            return
+        if text.startswith('/whoami'):
+            chat_link = await db.telegram_chats.find_one({'chatId': str(chat_id), 'active': True})
+            if chat_link:
+                u = await db.users.find_one({'id': chat_link['userId']}, {'_id': 0, 'email': 1, 'role': 1})
+                if u:
+                    await tg.send_to_chat(chat_id, f"You are linked as <b>{u['email']}</b> ({u['role']})", severity=tg.SEV_CRITICAL)
+                    return
+            await tg.send_to_chat(chat_id, "You are not linked yet. Ask your admin for a /link code.", severity=tg.SEV_CRITICAL)
+            return
+        # Fallback
+        await tg.send_to_chat(chat_id, "Commands: <code>/link CODE</code> · <code>/whoami</code>",
+                              severity=tg.SEV_CRITICAL)
+    except Exception as e:
+        logger.exception('Telegram webhook handler error: %s', e)
+
+
+# ─── Initial webhook registration (admin trigger) ─────────────────────────
+
+@router.post('/setup-webhook')
+async def setup_webhook(payload: dict, current_user: User = Depends(get_current_user)):
+    """Register the webhook URL with Telegram. Run once after deploying.
+
+    Body: {"baseUrl": "https://yourdomain.com"}  → ends up as
+    https://yourdomain.com/api/telegram/webhook/<TELEGRAM_WEBHOOK_SECRET>
+    """
+    require_admin(current_user)
+    base = (payload.get('baseUrl') or '').rstrip('/')
+    if not base.startswith('https://'):
+        raise HTTPException(400, 'baseUrl must be an https URL')
+    if not TELEGRAM_WEBHOOK_SECRET:
+        raise HTTPException(500, 'TELEGRAM_WEBHOOK_SECRET not set')
+    webhook_url = f"{base}/api/telegram/webhook/{TELEGRAM_WEBHOOK_SECRET}"
+    result = await tg.set_webhook(webhook_url)
+    return {'webhookUrl': webhook_url, 'telegramResponse': result}
+
+
+@router.get('/me')
+async def bot_me(current_user: User = Depends(get_current_user)):
+    """Sanity check — returns bot username & id from Telegram."""
+    require_admin(current_user)
+    return await tg.get_me()

@@ -109,6 +109,20 @@ async def create_task(task_data: TaskTemplateCreate, current_user: User = Depend
     doc['createdAt'] = doc['createdAt'].isoformat()
 
     await db.task_templates.insert_one(doc)
+
+    # Send Telegram alerts to ALL eligible managers (best-effort, non-blocking)
+    try:
+        from services import telegram_alerts
+        mgr_role = task_obj.assignedManagerType
+        eligible_mgrs = await db.users.find(
+            {'role': mgr_role, 'storeId': {'$nin': [None, '', 'null']}},
+            {'_id': 0, 'id': 1, 'storeId': 1},
+        ).to_list(2000)
+        for m in eligible_mgrs:
+            await telegram_alerts.notify_task_assigned(task_obj.id, m['storeId'], mgr_role)
+    except Exception as e:
+        logger.warning('telegram task_assigned notify failed: %s', e)
+
     return task_obj
 
 

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -34,6 +34,7 @@ import LeadReporting from '@/components/crm/LeadReporting';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import DailyTracker from '@/components/admin/DailyTracker';
 import PermissionAudit from '@/components/admin/PermissionAudit';
+import TelegramSettings from '@/components/admin/TelegramSettings';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -55,6 +56,7 @@ const navGroups = [
       { path: '/admin/tasks', label: 'Tasks', icon: ClipboardList },
       { path: '/admin/stores', label: 'Stores', icon: Store },
       { path: '/admin/permissions', label: 'Permissions', icon: Users },
+      { path: '/admin/telegram', label: 'Telegram Alerts', icon: Send },
     ],
   },
   {
@@ -205,6 +207,7 @@ const AdminDashboard = () => {
             <Route path="/tasks" element={<TasksManagement />} />
             <Route path="/stores" element={<StoresManagement />} />
             <Route path="/permissions" element={<PermissionAudit />} />
+            <Route path="/telegram" element={<TelegramSettings />} />
             <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
             <Route path="/attendance" element={<AttendanceReport />} />
             <Route path="/visit-checklist" element={<VisitChecklistManagement />} />

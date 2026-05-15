@@ -42,3 +42,8 @@ SAP_COMPANY_DB: str = os.environ.get('SAP_COMPANY_DB', '')
 SAP_USER: str = os.environ.get('SAP_USER', '')
 SAP_PASSWORD: str = os.environ.get('SAP_PASSWORD', '')
 SAP_PUSH_API_KEY: str = os.environ.get('SAP_PUSH_API_KEY', '')
+
+
+# Telegram Bot — operational alerts & escalations (send-only)
+TELEGRAM_BOT_TOKEN: str = os.environ.get('TELEGRAM_BOT_TOKEN', '')
+TELEGRAM_WEBHOOK_SECRET: str = os.environ.get('TELEGRAM_WEBHOOK_SECRET', '')

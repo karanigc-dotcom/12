@@ -52,8 +52,17 @@ async def send_push_notification(user_id: str, title: str, body: str, url: str =
 
 
 async def check_deadline_notifications():
-    """Check for upcoming task deadlines and send reminders (called by scheduler)."""
+    """Check for upcoming task deadlines and send reminders (called by scheduler).
+
+    Sends both web-push (existing) and Telegram (new) reminders. Also triggers
+    overdue escalations via Telegram once a task is past its deadline by the
+    admin-configured `escalationDelayMinutes`.
+    """
     try:
+        from services.telegram import get_settings as tg_settings
+        from services import telegram_alerts
+        settings = await tg_settings()
+
         now = datetime.now(timezone.utc)
         today = now.strftime('%Y-%m-%d')
 
@@ -62,41 +71,70 @@ async def check_deadline_notifications():
             {'_id': 0}
         ).to_list(100)
 
-        managers = await db.users.find(
-            {'role': 'manager'},
+        # Build map: manager_role -> list of managers
+        all_managers = await db.users.find(
+            {'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']}},
             {'_id': 0}
-        ).to_list(500)
+        ).to_list(2000)
 
         for task in tasks_with_deadlines:
             deadline_time_str = task.get('deadlineTime', '23:59')
+            task_role = task.get('assignedManagerType', 'manager')
             try:
                 deadline_hour, deadline_minute = map(int, deadline_time_str.split(':'))
                 deadline = now.replace(hour=deadline_hour, minute=deadline_minute, second=0, microsecond=0)
-
                 time_until_deadline = (deadline - now).total_seconds() / 60
 
-                if 25 <= time_until_deadline <= 35:
-                    for manager in managers:
-                        existing_submission = await db.submissions.find_one({
+                # Managers eligible for THIS task (filtered by role)
+                eligible = [m for m in all_managers if m.get('role') == task_role]
+
+                # 1) Reminder window — fire when within ±5 min of admin-configured lead
+                lead = settings['reminderLeadMinutes']
+                if (lead - 5) <= time_until_deadline <= (lead + 5):
+                    for manager in eligible:
+                        if not manager.get('storeId'):
+                            continue
+                        existing = await db.submissions.find_one({
                             'storeManagerId': manager['id'],
                             'taskTemplateId': task['id'],
-                            'date': today
+                            'date': today,
                         })
+                        if existing:
+                            continue
+                        # Web push (existing)
+                        await send_push_notification(
+                            user_id=manager['id'],
+                            title='Task Deadline Reminder',
+                            body=f"'{task['title']}' is due in {lead} minutes!",
+                            url='/manager',
+                        )
+                        # Telegram (new — same scope, parallel channel)
+                        await telegram_alerts.notify_reminder(
+                            task['id'], manager['storeId'], task_role, lead,
+                        )
 
-                        if not existing_submission:
-                            await send_push_notification(
-                                user_id=manager['id'],
-                                title='Task Deadline Reminder',
-                                body=f"'{task['title']}' is due in 30 minutes!",
-                                url='/manager'
-                            )
-                            logger.info(f"Sent deadline reminder to {manager['email']} for task {task['title']}")
+                # 2) Overdue + escalation — after deadline + escalationDelayMinutes
+                escalation_delay = settings['escalationDelayMinutes']
+                if -escalation_delay - 5 <= time_until_deadline <= -escalation_delay + 5:
+                    for manager in eligible:
+                        if not manager.get('storeId'):
+                            continue
+                        existing = await db.submissions.find_one({
+                            'storeManagerId': manager['id'],
+                            'taskTemplateId': task['id'],
+                            'date': today,
+                        })
+                        if existing:
+                            continue
+                        await telegram_alerts.notify_overdue_and_escalate(
+                            task['id'], manager['storeId'], task_role,
+                        )
 
             except ValueError as e:
                 logger.error(f"Invalid deadline time format for task {task['id']}: {e}")
 
     except Exception as e:
-        logger.error(f"Error in deadline notification check: {e}")
+        logger.exception(f"Error in deadline notification check: {e}")
 
 
 # IST offset and tracking slots (must match routes/location.py)
