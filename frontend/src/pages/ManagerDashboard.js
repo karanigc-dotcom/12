@@ -20,6 +20,7 @@ import TaskCard from '@/components/manager/TaskCard';
 import SubmitTaskDialog from '@/components/manager/SubmitTaskDialog';
 import { ManagerProgressCard, SubmissionHistoryList } from '@/components/manager/ManagerDashboardParts';
 import { compressImage } from '@/utils/imageCompression';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -184,6 +185,7 @@ const ManagerDashboard = () => {
                 label="PDF"
                 testId="manager-pdf-btn"
               />
+              <TelegramLinkButton />
               <Button
                 variant="outline"
                 size="sm"

@@ -18,6 +18,7 @@ import HeadSubmissionsView from '@/components/head/HeadSubmissionsView';
 import SubmissionReviewDialog from '@/components/head/SubmissionReviewDialog';
 import HeadLeads from '@/components/head/HeadLeads';
 import DailyTracker from '@/components/admin/DailyTracker';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -113,6 +114,7 @@ const HeadDashboard = () => {
                 <MapPin className="w-4 h-4 sm:mr-2" />
                 <span className="hidden sm:inline">Store Visit</span>
               </Button>
+              <TelegramLinkButton />
               <Button variant="outline" size="sm" onClick={handleLogout} data-testid="logout-button">
                 <LogOut className="w-4 h-4 sm:mr-2" />
                 <span className="hidden sm:inline">Logout</span>

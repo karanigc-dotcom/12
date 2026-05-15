@@ -35,6 +35,7 @@ import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import DailyTracker from '@/components/admin/DailyTracker';
 import PermissionAudit from '@/components/admin/PermissionAudit';
 import TelegramSettings from '@/components/admin/TelegramSettings';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -171,8 +172,9 @@ const AdminDashboard = () => {
           </nav>
 
           {/* User info + logout */}
-          <div className="border-t border-border p-3">
-            <p className="text-xs text-muted-foreground truncate mb-2">{user?.email}</p>
+          <div className="border-t border-border p-3 space-y-2">
+            <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+            <TelegramLinkButton variant="outline" className="w-full justify-center" />
             <Button variant="outline" size="sm" className="w-full" onClick={() => { logout(); toast.success('Logged out'); }}
               data-testid="logout-button">
               <LogOut className="w-4 h-4 mr-2" />Logout

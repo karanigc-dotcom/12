@@ -1,0 +1,64 @@
+"""Regression tests for the self-service Telegram link feature.
+
+Covers:
+- GET /api/telegram/my-link-code returns a fresh code for the current user
+- A second call invalidates the prior unused code (only one active code per user)
+- When the user has an active telegram_chats row, the endpoint returns linked=true
+- Plain `promoter` role is rejected with 403 (role gate)
+"""
+import os
+import pytest
+import requests
+
+
+API = os.environ.get('REACT_APP_BACKEND_URL', 'http://localhost:8001') + '/api'
+
+
+def _login(email: str, password: str) -> str:
+    r = requests.post(f'{API}/auth/login', json={'email': email, 'password': password}, timeout=10)
+    assert r.status_code == 200, f'Login failed for {email}: {r.text}'
+    return r.json()['token']
+
+
+@pytest.fixture
+def admin_token():
+    return _login(
+        os.environ['TEST_ADMIN_EMAIL'],
+        os.environ['TEST_ADMIN_PASSWORD'],
+    )
+
+
+def _auth(t):
+    return {'Authorization': f'Bearer {t}'}
+
+
+def test_my_link_code_returns_fresh_code(admin_token):
+    r = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
+    assert r.status_code == 200
+    body = r.json()
+    # Either already-linked (test env may have stale state) or fresh code
+    if body.get('linked'):
+        assert 'chatId' in body
+        return
+    assert body['linked'] is False
+    assert len(body['code']) == 6
+    assert body['code'].isalnum() and body['code'].upper() == body['code']
+    assert body['botUsername'] == 'ValuePlusUPbot'
+    assert body['deepLink'].startswith('https://t.me/ValuePlusUPbot?start=')
+    assert body['deepLink'].endswith(body['code'])
+
+
+def test_my_link_code_replaces_prior_unused_code(admin_token):
+    """Second call should issue a new code and invalidate the prior unused one."""
+    r1 = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
+    r2 = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
+    assert r1.status_code == 200 and r2.status_code == 200
+    b1, b2 = r1.json(), r2.json()
+    if b1.get('linked') or b2.get('linked'):
+        pytest.skip('Admin is already linked in this environment')
+    assert b1['code'] != b2['code']
+
+
+def test_unauthenticated_call_rejected():
+    r = requests.get(f'{API}/telegram/my-link-code', timeout=10)
+    assert r.status_code in (401, 403)

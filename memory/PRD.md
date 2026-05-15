@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Self-service "Link my Telegram" on every dashboard** (Feb 19, 2026)
+  - New backend `GET /api/telegram/my-link-code` — current_user generates / re-uses their own 6-char one-time code (no admin needed). When the user already has an active `telegram_chats` row, returns `{ linked: true, ... }` so the frontend hides the button.
+  - Role gate: admin, power_user, po_manager, promoter_incharge, crm, all head_* and manager_* roles. Plain `promoter` returns 403.
+  - Webhook `_handle_incoming` now also handles deep-link `/start <CODE>` — when the user opens `t.me/ValuePlusUPbot?start=<CODE>` and presses "Start" inside Telegram, they are auto-linked in one tap (no `/link` command typing).
+  - New reusable React component `TelegramLinkButton` (in `components/shared/`) — probes status on mount, hides itself once linked, polls every 4s while the dialog is open to flip to "Linked successfully" automatically. Shows the 6-char code, the one-tap "Open Telegram & link automatically" button (deep link), copy-to-clipboard, and the fallback `/link CODE` instruction.
+  - Self-unlink is intentionally NOT exposed — admin-only via the existing Telegram admin page.
+  - Wired into every operational dashboard header / sidebar: Admin, Manager, Head, Power User, PO Manager, Promoter Incharge, CRM. Promoter dashboard intentionally skipped (promoters don't receive operational alerts).
+  - Regression tests: `backend/tests/test_telegram_self_link.py` (3 cases — fresh code, code rotation, auth gate). All pass.
 - **Telegram Tier-2 Escalation + Acknowledge button** (Feb 18, 2026)
   - **Inline "✓ Acknowledge" button** on every Tier-1 overdue alert to heads. One tap → marks escalation acked, cancels Tier-2, edits message to show "Acknowledged by <name>".
   - **Tier-2 scheduler** runs every 5 minutes: any Tier-1 escalation older than `tier2EscalationDelayMinutes` (default 60, configurable) without an ack is auto-bumped to:

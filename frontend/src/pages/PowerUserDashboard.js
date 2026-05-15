@@ -20,6 +20,7 @@ import LeadReporting from '@/components/crm/LeadReporting';
 import PowerLeads from '@/components/power/PowerLeads';
 import VoiceNotesDashboard from '@/components/crm/VoiceNotesDashboard';
 import DailyTracker from '@/components/admin/DailyTracker';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -84,6 +85,7 @@ const PowerUserDashboard = () => {
             </div>
             <div className="flex items-center space-x-4">
               <span className="text-sm text-muted-foreground hidden lg:block">{user?.email}</span>
+              <TelegramLinkButton />
               <Button variant="outline" size="sm" onClick={() => { logout(); toast.success('Logged out'); }} data-testid="logout-button">
                 <LogOut className="w-4 h-4 mr-2" />Logout
               </Button>

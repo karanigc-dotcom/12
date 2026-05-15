@@ -6,6 +6,7 @@ import { LogOut, ScanLine, Database, History } from 'lucide-react';
 import POScanner from '@/components/po/POScanner';
 import SapItemsManager from '@/components/po/SapItemsManager';
 import POHistory from '@/components/po/POHistory';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const nav = [
   { path: '/po', label: 'PO Scanner', icon: ScanLine },
@@ -45,10 +46,13 @@ const POManagerDashboard = () => {
                 })}
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={handleLogout} data-testid="logout-button">
-              <LogOut className="w-4 h-4 sm:mr-2" />
-              <span className="hidden sm:inline">Logout</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <TelegramLinkButton />
+              <Button variant="outline" size="sm" onClick={handleLogout} data-testid="logout-button">
+                <LogOut className="w-4 h-4 sm:mr-2" />
+                <span className="hidden sm:inline">Logout</span>
+              </Button>
+            </div>
           </div>
         </div>
 

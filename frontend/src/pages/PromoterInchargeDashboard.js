@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -255,6 +256,7 @@ const PromoterInchargeDashboard = () => {
             </div>
             <div className="flex items-center gap-3">
               <span className="text-sm text-muted-foreground">{user?.email}</span>
+              <TelegramLinkButton />
               <Button variant="outline" size="sm" onClick={() => { logout(); toast.success('Logged out'); }}><LogOut className="w-4 h-4" /></Button>
             </div>
           </div>

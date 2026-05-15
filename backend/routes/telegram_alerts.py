@@ -61,23 +61,26 @@ async def update_config(payload: ConfigUpdate, current_user: User = Depends(get_
 
 # ─── Admin: link-code generation ──────────────────────────────────────────
 
-@router.post('/link-code')
-async def issue_link_code(payload: LinkCodeIssue, current_user: User = Depends(get_current_user)):
-    """Generate a one-time 6-char code the user can DM to the bot to link their
-    chat. Codes expire in 30 minutes and may be used once."""
-    require_admin(current_user)
-    target = await db.users.find_one({'id': payload.userId}, {'_id': 0, 'id': 1, 'email': 1})
-    if not target:
-        raise HTTPException(404, 'User not found')
+# Roles that participate in operational Telegram alerts (everyone except plain promoters)
+TELEGRAM_ELIGIBLE_ROLES = {
+    'admin', 'power_user', 'po_manager', 'promoter_incharge', 'crm',
+    'head', 'head_mobile', 'head_marketing', 'head_accounts',
+    'manager', 'manager_mobile', 'manager_accounts',
+}
 
+
+async def _generate_link_code_for(user_id: str, user_email: str) -> dict:
+    """Internal helper — issue a fresh 6-char one-time code for a user (and
+    invalidate any prior unused codes). Used by both the admin and the
+    self-service endpoints."""
     code = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
     # Clear any older unused codes for this user
-    await db.telegram_link_codes.delete_many({'userId': payload.userId, 'usedAt': None})
+    await db.telegram_link_codes.delete_many({'userId': user_id, 'usedAt': None})
     expires_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
     await db.telegram_link_codes.insert_one({
         'code': code,
-        'userId': payload.userId,
-        'userEmail': target['email'],
+        'userId': user_id,
+        'userEmail': user_email,
         'expiresAt': expires_at,
         'usedAt': None,
         'createdAt': datetime.now(timezone.utc).isoformat(),
@@ -86,8 +89,49 @@ async def issue_link_code(payload: LinkCodeIssue, current_user: User = Depends(g
         'code': code,
         'expiresAt': expires_at,
         'botUsername': 'ValuePlusUPbot',
+        'deepLink': f"https://t.me/ValuePlusUPbot?start={code}",
         'instructions': f"Open Telegram → @ValuePlusUPbot → send: /link {code}",
     }
+
+
+@router.post('/link-code')
+async def issue_link_code(payload: LinkCodeIssue, current_user: User = Depends(get_current_user)):
+    """Generate a one-time 6-char code the user can DM to the bot to link their
+    chat. Codes expire in 30 minutes and may be used once."""
+    require_admin(current_user)
+    target = await db.users.find_one({'id': payload.userId}, {'_id': 0, 'id': 1, 'email': 1})
+    if not target:
+        raise HTTPException(404, 'User not found')
+    return await _generate_link_code_for(payload.userId, target['email'])
+
+
+# ─── Self-service: any eligible user can link their own Telegram ──────────
+
+@router.get('/my-link-code')
+async def my_link_code(current_user: User = Depends(get_current_user)):
+    """Self-service endpoint — current user requests their own one-time link
+    code. If they're already linked, return `{linked: true}` and the frontend
+    hides the button. New code is generated on every call (replaces any
+    previous unused one) so users don't get stuck with an expired one."""
+    if current_user.role not in TELEGRAM_ELIGIBLE_ROLES:
+        raise HTTPException(403, 'Telegram alerts are not available for your role')
+
+    # If already actively linked, surface that and stop (no unlink for users).
+    existing = await db.telegram_chats.find_one(
+        {'userId': current_user.id, 'active': True}, {'_id': 0},
+    )
+    if existing:
+        return {
+            'linked': True,
+            'chatId': existing.get('chatId'),
+            'username': existing.get('username'),
+            'firstName': existing.get('firstName'),
+            'linkedAt': existing.get('linkedAt'),
+            'botUsername': 'ValuePlusUPbot',
+        }
+
+    payload = await _generate_link_code_for(current_user.id, current_user.email or '')
+    return {'linked': False, **payload}
 
 
 # ─── Admin: linked users ──────────────────────────────────────────────────
@@ -209,11 +253,21 @@ async def _handle_callback(cb: dict) -> None:
 
 async def _handle_incoming(chat_id: int, text: str, chat: dict) -> None:
     try:
+        # /start with a payload (deep link) → auto-link in one tap.
+        # When a user opens `t.me/ValuePlusUPbot?start=CODE` and presses
+        # "Start" in Telegram, the bot receives `"/start CODE"`.
         if text.startswith('/start'):
+            parts = text.split(maxsplit=1)
+            payload = parts[1].strip().upper() if len(parts) > 1 else ''
+            if payload:
+                await _attempt_link(chat_id, payload, chat)
+                return
             await tg.send_to_chat(
                 chat_id,
                 "<b>Welcome to Value Plus alerts.</b>\n"
-                "Your admin will share a one-time code. Send <code>/link CODE</code> to connect this Telegram account with your Value Plus user.",
+                "Open the Value Plus app → your profile → tap <b>Link my Telegram</b>. "
+                "It will redirect you back here and link automatically.\n\n"
+                "Already have a code? Send <code>/link CODE</code>.",
                 severity=tg.SEV_CRITICAL,
             )
             return
@@ -223,34 +277,7 @@ async def _handle_incoming(chat_id: int, text: str, chat: dict) -> None:
                 await tg.send_to_chat(chat_id, "Usage: <code>/link CODE</code>", severity=tg.SEV_CRITICAL)
                 return
             code = parts[1].strip().upper()
-            now = datetime.now(timezone.utc).isoformat()
-            entry = await db.telegram_link_codes.find_one({
-                'code': code, 'usedAt': None, 'expiresAt': {'$gte': now},
-            }, {'_id': 0})
-            if not entry:
-                await tg.send_to_chat(chat_id,
-                    "❌ <b>Invalid or expired code.</b>\nAsk your admin to generate a new one.",
-                    severity=tg.SEV_CRITICAL)
-                return
-            # Bind chat_id to user
-            await db.telegram_chats.update_one(
-                {'userId': entry['userId']},
-                {'$set': {
-                    'userId': entry['userId'],
-                    'chatId': str(chat_id),
-                    'firstName': chat.get('first_name', ''),
-                    'username': chat.get('username', ''),
-                    'active': True,
-                    'linkedAt': now,
-                }},
-                upsert=True,
-            )
-            await db.telegram_link_codes.update_one({'code': code}, {'$set': {'usedAt': now, 'chatId': str(chat_id)}})
-            await tg.send_to_chat(
-                chat_id,
-                f"✅ <b>Linked successfully</b>\nYou will now receive operational alerts for <b>{entry['userEmail']}</b>.",
-                severity=tg.SEV_CRITICAL,
-            )
+            await _attempt_link(chat_id, code, chat)
             return
         if text.startswith('/whoami'):
             chat_link = await db.telegram_chats.find_one({'chatId': str(chat_id), 'active': True})
@@ -259,13 +286,48 @@ async def _handle_incoming(chat_id: int, text: str, chat: dict) -> None:
                 if u:
                     await tg.send_to_chat(chat_id, f"You are linked as <b>{u['email']}</b> ({u['role']})", severity=tg.SEV_CRITICAL)
                     return
-            await tg.send_to_chat(chat_id, "You are not linked yet. Ask your admin for a /link code.", severity=tg.SEV_CRITICAL)
+            await tg.send_to_chat(chat_id, "You are not linked yet. Open the Value Plus app → profile → <b>Link my Telegram</b>.", severity=tg.SEV_CRITICAL)
             return
         # Fallback
         await tg.send_to_chat(chat_id, "Commands: <code>/link CODE</code> · <code>/whoami</code>",
                               severity=tg.SEV_CRITICAL)
     except Exception as e:
         logger.exception('Telegram webhook handler error: %s', e)
+
+
+async def _attempt_link(chat_id: int, code: str, chat: dict) -> None:
+    """Shared linking logic for both `/start CODE` (deep link) and `/link CODE`."""
+    now = datetime.now(timezone.utc).isoformat()
+    entry = await db.telegram_link_codes.find_one({
+        'code': code, 'usedAt': None, 'expiresAt': {'$gte': now},
+    }, {'_id': 0})
+    if not entry:
+        await tg.send_to_chat(
+            chat_id,
+            "❌ <b>Invalid or expired code.</b>\n"
+            "Go back to the Value Plus app → profile → tap <b>Link my Telegram</b> again to get a fresh code.",
+            severity=tg.SEV_CRITICAL,
+        )
+        return
+    # Bind chat_id to user
+    await db.telegram_chats.update_one(
+        {'userId': entry['userId']},
+        {'$set': {
+            'userId': entry['userId'],
+            'chatId': str(chat_id),
+            'firstName': chat.get('first_name', ''),
+            'username': chat.get('username', ''),
+            'active': True,
+            'linkedAt': now,
+        }},
+        upsert=True,
+    )
+    await db.telegram_link_codes.update_one({'code': code}, {'$set': {'usedAt': now, 'chatId': str(chat_id)}})
+    await tg.send_to_chat(
+        chat_id,
+        f"✅ <b>Linked successfully</b>\nYou will now receive operational alerts for <b>{entry['userEmail']}</b>.",
+        severity=tg.SEV_CRITICAL,
+    )
 
 
 # ─── Initial webhook registration (admin trigger) ─────────────────────────
