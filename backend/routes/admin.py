@@ -116,9 +116,40 @@ async def create_task(task_data: TaskTemplateCreate, current_user: User = Depend
 async def get_tasks(
     current_user: User = Depends(get_current_user)
 ):
-    """Get all task templates."""
+    """Get all task templates with completion stats for one-time tasks."""
     require_admin(current_user)
     tasks = await db.task_templates.find({}, {'_id': 0}).to_list(500)
+
+    # For one-time tasks: count eligible stores + submitted stores so the UI can show "Completed"
+    one_time_ids = [t['id'] for t in tasks if t.get('frequency') == 'one_time']
+    if one_time_ids:
+        # Count distinct stores that have submitted each one-time task
+        pipeline = [
+            {'$match': {'taskTemplateId': {'$in': one_time_ids}}},
+            {'$group': {'_id': {'task': '$taskTemplateId', 'store': '$storeId'}}},
+            {'$group': {'_id': '$_id.task', 'submittedStores': {'$sum': 1}}},
+        ]
+        sub_counts = {}
+        async for row in db.submissions.aggregate(pipeline):
+            sub_counts[row['_id']] = row['submittedStores']
+
+        # Count eligible stores per task (stores that have an active user of the
+        # expected manager role assigned to them — robust to missing store-side
+        # role pointers).
+        for task in tasks:
+            if task.get('frequency') != 'one_time':
+                continue
+            mgr_type = task.get('assignedManagerType', 'manager')
+            eligible_store_ids = await db.users.distinct(
+                'storeId', {'role': mgr_type, 'storeId': {'$nin': [None, '', 'null']}}
+            )
+            task['eligibleStores'] = len(eligible_store_ids)
+            task['submittedStores'] = sub_counts.get(task['id'], 0)
+            task['isOneTimeComplete'] = (
+                task['eligibleStores'] > 0
+                and task['submittedStores'] >= task['eligibleStores']
+            )
+
     return tasks
 
 

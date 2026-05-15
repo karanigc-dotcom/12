@@ -35,6 +35,8 @@ const TasksManagement = () => {
     deadlineTime: '',
     hasStartTime: false,
     startTime: '',
+    frequency: 'daily',
+    weeklyDays: [],
   });
 
   const { data: tasks = [], refetch: refetchTasks } = useFetch(['admin', 'tasks'], '/admin/tasks', { staleTime: 60_000 });
@@ -72,6 +74,8 @@ const TasksManagement = () => {
       deadlineTime: task.deadlineTime || '',
       hasStartTime: task.hasStartTime || false,
       startTime: task.startTime || '',
+      frequency: task.frequency || 'daily',
+      weeklyDays: task.weeklyDays || [],
     });
     setEditMode(true);
     setOpen(true);
@@ -103,6 +107,8 @@ const TasksManagement = () => {
       deadlineTime: '',
       hasStartTime: false,
       startTime: '',
+      frequency: 'daily',
+      weeklyDays: [],
     });
     setEditMode(false);
     setCurrentTask(null);
@@ -218,6 +224,50 @@ const TasksManagement = () => {
                     <SelectItem value="head_accounts">Accounts Head</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div>
+                <Label>Frequency</Label>
+                <Select value={formData.frequency} onValueChange={(v) => setFormData({ ...formData, frequency: v, weeklyDays: v === 'weekly' ? formData.weeklyDays : [] })}>
+                  <SelectTrigger className="mt-1" data-testid="task-frequency-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="daily">Daily (every day)</SelectItem>
+                    <SelectItem value="weekly">Weekly (specific days)</SelectItem>
+                    <SelectItem value="one_time">One-Time (until all stores done)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {formData.frequency === 'weekly' && (
+                  <div className="mt-2">
+                    <Label className="text-xs text-muted-foreground">Active on days</Label>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d, idx) => {
+                        const sel = formData.weeklyDays.includes(idx);
+                        return (
+                          <button key={idx} type="button"
+                            onClick={() => setFormData({
+                              ...formData,
+                              weeklyDays: sel
+                                ? formData.weeklyDays.filter(x => x !== idx)
+                                : [...formData.weeklyDays, idx].sort(),
+                            })}
+                            className={`px-3 py-1 text-xs rounded-full border ${sel ? 'bg-primary text-primary-foreground border-primary' : 'bg-white border-gray-300 hover:bg-muted'}`}
+                            data-testid={`task-day-${d.toLowerCase()}`}>
+                            {d}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {formData.weeklyDays.length === 0 && (
+                      <p className="text-xs text-red-500 mt-1">Pick at least one day</p>
+                    )}
+                  </div>
+                )}
+                {formData.frequency === 'one_time' && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Visible to managers until every eligible store submits at least once, then auto-hidden.
+                  </p>
+                )}
               </div>
               <div className="flex items-center justify-between">
                 <Label>Has Deadline</Label>

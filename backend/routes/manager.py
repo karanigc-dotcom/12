@@ -65,7 +65,41 @@ async def get_manager_tasks(current_user: User = Depends(get_current_user)):
         query = {'assignedManagerType': current_user.role}
 
     tasks = await db.task_templates.find(query, {'_id': 0}).to_list(500)
-    return tasks
+    return await _filter_active_tasks(tasks, store_id, current_user)
+
+
+async def _filter_active_tasks(tasks: list[dict], store_id: str, user: User) -> list[dict]:
+    """Apply frequency rules — weekly + one_time — to filter what the manager sees today."""
+    ist_now = datetime.now(timezone.utc) + IST_OFFSET
+    today_dow = ist_now.weekday()  # 0=Mon … 6=Sun
+
+    # 1. Drop weekly tasks NOT scheduled for today's day-of-week
+    active: list[dict] = []
+    one_time_ids: list[str] = []
+    for t in tasks:
+        freq = t.get('frequency', 'daily')
+        if freq == 'weekly':
+            allowed_days = t.get('weeklyDays') or []
+            if today_dow not in allowed_days:
+                continue  # not scheduled today
+        elif freq == 'one_time':
+            one_time_ids.append(t['id'])
+        active.append(t)
+
+    # 2. For one_time tasks: drop if every eligible store already submitted (any status)
+    if one_time_ids:
+        # Eligible stores depend on assignedManagerType. Manager only sees if their
+        # own store has NOT yet submitted; once they submit, the task naturally
+        # disappears on next refresh. So this manager check is cheap:
+        my_subs = await db.submissions.find(
+            {'taskTemplateId': {'$in': one_time_ids}, 'storeId': store_id},
+            {'_id': 0, 'taskTemplateId': 1}
+        ).to_list(500)
+        my_submitted = {s['taskTemplateId'] for s in my_subs}
+        active = [t for t in active
+                  if t.get('frequency') != 'one_time' or t['id'] not in my_submitted]
+
+    return active
 
 
 @router.post('/upload-image')
@@ -239,6 +273,8 @@ async def get_today_status(current_user: User = Depends(get_current_user)):
     else:
         task_query = {'assignedManagerType': current_user.role}
     tasks = await db.task_templates.find(task_query, {'_id': 0}).to_list(500)
+    store_id_for_filter = await _fresh_store_id(current_user)
+    tasks = await _filter_active_tasks(tasks, store_id_for_filter, current_user)
     submissions = await db.submissions.find(
         {'storeManagerId': current_user.id, 'date': today},
         {'_id': 0}

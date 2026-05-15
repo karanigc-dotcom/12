@@ -4,13 +4,30 @@ import { Edit, Trash2 } from 'lucide-react';
 
 const MANAGER_LABELS = { manager: 'Store Manager', manager_mobile: 'SM Mobile', manager_accounts: 'SM Accounts' };
 const HEAD_LABELS = { head: 'Retail Head', head_mobile: 'RH Mobile', head_marketing: 'Marketing Head', head_accounts: 'Accounts Head' };
+const DAY_LABELS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+const FrequencyBadge = ({ task }) => {
+  const freq = task.frequency || 'daily';
+  if (freq === 'weekly') {
+    const days = (task.weeklyDays || []).sort().map((d) => DAY_LABELS[d]).join(', ');
+    return <span className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-blue-100 text-blue-700 border border-blue-200">Weekly · {days || '—'}</span>;
+  }
+  if (freq === 'one_time') {
+    if (task.isOneTimeComplete) {
+      return <span className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-green-100 text-green-700 border border-green-200">✓ Completed ({task.submittedStores}/{task.eligibleStores})</span>;
+    }
+    return <span className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 border border-amber-200">One-Time · {task.submittedStores ?? 0}/{task.eligibleStores ?? '?'}</span>;
+  }
+  return <span className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-600 border border-gray-200">Daily</span>;
+};
 
 export const TaskCard = ({ task, onEdit, onDelete }) => (
   <Card className="card-hover" data-testid={`task-card-${task.id}`}>
     <CardHeader>
       <div className="flex items-start justify-between">
         <div className="flex-1">
-          <CardTitle className="text-base">{task.title}</CardTitle>
+          <div className="flex items-center gap-2 mb-1"><CardTitle className="text-base">{task.title}</CardTitle></div>
+          <FrequencyBadge task={task} />
           <CardDescription className="text-xs mt-2">{task.description}</CardDescription>
         </div>
         <div className="flex space-x-1">

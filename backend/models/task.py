@@ -38,6 +38,14 @@ class TaskTemplate(BaseModel):
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
     startTime: Optional[str] = None
+    # Frequency:
+    #   - 'daily' (default) → shows every day
+    #   - 'weekly'          → shows only on the days listed in weeklyDays
+    #                         (weeklyDays is a list of ints, 0=Mon … 6=Sun)
+    #   - 'one_time'        → shows until every eligible store has submitted; then hidden
+    #                         from manager dashboards but kept for admin records
+    frequency: str = 'daily'
+    weeklyDays: list[int] = Field(default_factory=list)
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -54,3 +62,5 @@ class TaskTemplateCreate(BaseModel):
     deadlineTime: Optional[str] = None
     hasStartTime: bool = False
     startTime: Optional[str] = None
+    frequency: str = 'daily'
+    weeklyDays: list[int] = Field(default_factory=list)

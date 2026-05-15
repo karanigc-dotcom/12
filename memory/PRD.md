@@ -19,6 +19,15 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Task Templates — Weekly + One-Time frequencies** (Feb 18, 2026)
+  - New `frequency` field on `task_templates`: `daily` (default) · `weekly` · `one_time`
+  - **Weekly** tasks: also store `weeklyDays` (int array, 0=Mon … 6=Sun). Multiple days allowed. Manager only sees the task on those days.
+  - **One-Time** tasks: visible to managers until every eligible store has submitted at least once (any status); then auto-hidden from managers but still visible to admin with a green `✓ Completed (N/N)` badge.
+  - Admin Tasks page: new Frequency dropdown + day-of-week chip picker (Mon–Sun, multi-select)
+  - Task card badge shows `Daily` / `Weekly · Mon, Wed` / `One-Time · 3/7` / `✓ Completed`
+  - Admin `/api/admin/tasks` enriches one-time tasks with `submittedStores`, `eligibleStores`, `isOneTimeComplete`
+  - Manager `/api/manager/tasks` and `/api/manager/tasks/status` filter by frequency rules
+  - Verified end-to-end: Friday + Weekly[Mon,Wed] task hidden from manager. One-time task visible until manager submits, then disappears for manager, still in admin list with submitted count.
 - **Login geo-fence + Promoter empty-state** (Feb 18, 2026)
   - **Geo-fence at login** for store managers: login now requires browser GPS coords; if user is `manager` / `manager_mobile` / `manager_accounts` AND their store has lat/lng, distance must be ≤ `GEOFENCE_RADIUS_METERS` (700m default). Other roles unaffected.
   - Frontend Login page best-effort grabs coords via `navigator.geolocation` (high-accuracy, 8s timeout). Backend returns crisp errors: `"Location access required"` (400) or `"You are ~Xm away"` (403).
