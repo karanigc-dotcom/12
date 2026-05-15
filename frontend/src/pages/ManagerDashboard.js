@@ -200,6 +200,9 @@ const ManagerDashboard = () => {
       </nav>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+        {/* One-time Telegram linking CTA — vanishes once linked */}
+        <TelegramLinkButton prominent />
+
         {/* Pending Failed Audit Resolutions - Show first as critical */}
         <PendingResolutions />
 

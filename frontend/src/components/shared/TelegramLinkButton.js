@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }) => {
+const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '', prominent = false }) => {
   const [status, setStatus] = useState({ loading: true, eligible: true, linked: false });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [codeInfo, setCodeInfo] = useState(null);
@@ -94,11 +94,42 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }
   };
 
   // Hide entirely when already linked or role isn't eligible. This is the
-  // one-shot behaviour: once linked, the button vanishes.
+  // one-shot behaviour: once linked, the banner/button vanishes for good.
   if (status.loading || status.linked || !status.eligible) return null;
 
-  return (
-    <>
+  // ── Prominent mode: full-width amber banner at the top of dashboards. ──
+  // Used so the one-time linking CTA is impossible to miss on mobile.
+  const renderTrigger = () => {
+    if (prominent) {
+      return (
+        <div
+          className="w-full rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm"
+          data-testid="link-telegram-banner"
+        >
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+              <Send className="w-4 h-4 text-amber-700" />
+            </div>
+            <div className="text-sm leading-snug">
+              <p className="font-semibold text-amber-900">Link your Telegram to get instant task alerts</p>
+              <p className="text-xs text-amber-800/80 mt-0.5">
+                One-time setup · won't show again once linked · receive deadline reminders & escalations
+              </p>
+            </div>
+          </div>
+          <Button
+            onClick={openLink}
+            disabled={issuing}
+            className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white w-full sm:w-auto"
+            data-testid="link-telegram-btn"
+          >
+            {issuing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
+            Link my Telegram
+          </Button>
+        </div>
+      );
+    }
+    return (
       <Button
         size={size}
         variant={variant}
@@ -108,9 +139,15 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '' }
         title="Link your Telegram to receive operational alerts"
         data-testid="link-telegram-btn"
       >
-        {issuing ? <Loader2 className="w-4 h-4 animate-spin sm:mr-2" /> : <Send className="w-4 h-4 sm:mr-2" />}
-        <span className="hidden sm:inline">Link Telegram</span>
+        {issuing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
+        Link Telegram
       </Button>
+    );
+  };
+
+  return (
+    <>
+      {renderTrigger()}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md" data-testid="link-telegram-dialog">
