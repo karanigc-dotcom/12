@@ -48,15 +48,40 @@ def test_my_link_code_returns_fresh_code(admin_token):
     assert body['deepLink'].endswith(body['code'])
 
 
-def test_my_link_code_replaces_prior_unused_code(admin_token):
-    """Second call should issue a new code and invalidate the prior unused one."""
+def test_my_link_code_reuses_unused_code(admin_token):
+    """Calling /my-link-code repeatedly must return the SAME code as long as
+    the previously issued one is still unused and unexpired. Regenerating on
+    every call breaks deep-link flows where the user already opened Telegram
+    with the first code.
+
+    Regression for the "Invalid or expired code" loop reported Feb 19, 2026.
+    """
     r1 = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
     r2 = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
     assert r1.status_code == 200 and r2.status_code == 200
     b1, b2 = r1.json(), r2.json()
     if b1.get('linked') or b2.get('linked'):
         pytest.skip('Admin is already linked in this environment')
-    assert b1['code'] != b2['code']
+    assert b1['code'] == b2['code'], (
+        f"Code must be stable across calls. Got b1={b1['code']} b2={b2['code']}"
+    )
+
+
+def test_my_link_status_does_not_generate_codes(admin_token):
+    """Polling /my-link-status must NOT touch the codes collection."""
+    code_resp = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
+    if code_resp.json().get('linked'):
+        pytest.skip('Admin already linked')
+    original_code = code_resp.json()['code']
+    for _ in range(3):
+        s = requests.get(f'{API}/telegram/my-link-status', headers=_auth(admin_token), timeout=10)
+        assert s.status_code == 200
+        body = s.json()
+        # status endpoint never issues codes
+        assert 'code' not in body
+    # The original code must still be valid after 3 status probes
+    again = requests.get(f'{API}/telegram/my-link-code', headers=_auth(admin_token), timeout=10)
+    assert again.json()['code'] == original_code, 'Status probes leaked into code rotation'
 
 
 def test_unauthenticated_call_rejected():

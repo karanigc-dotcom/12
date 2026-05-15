@@ -107,12 +107,52 @@ async def issue_link_code(payload: LinkCodeIssue, current_user: User = Depends(g
 
 # ─── Self-service: any eligible user can link their own Telegram ──────────
 
+async def _get_or_create_link_code(user_id: str, user_email: str) -> dict:
+    """Return the user's CURRENT valid unused code if one exists (and is not
+    yet expired). Only generates a brand-new code if no live code exists.
+
+    This is critical for the dialog UX: the frontend polls /my-link-status
+    every few seconds while the dialog is open. If we re-issued codes on
+    every probe, the deep link in the user's open Telegram tab would
+    invalidate the moment they switched back to the app — leading to the
+    `/start CODE` → "Invalid or expired code" loop reported by users."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing = await db.telegram_link_codes.find_one(
+        {'userId': user_id, 'usedAt': None, 'expiresAt': {'$gte': now_iso}},
+        {'_id': 0, 'code': 1, 'expiresAt': 1},
+        sort=[('createdAt', -1)],
+    )
+    if existing:
+        return {
+            'code': existing['code'],
+            'expiresAt': existing['expiresAt'],
+            'botUsername': 'ValuePlusUPbot',
+            'deepLink': f"https://t.me/ValuePlusUPbot?start={existing['code']}",
+            'instructions': f"Open Telegram → @ValuePlusUPbot → send: /link {existing['code']}",
+            'reused': True,
+        }
+    return await _generate_link_code_for(user_id, user_email)
+
+
+@router.get('/my-link-status')
+async def my_link_status(current_user: User = Depends(get_current_user)):
+    """Lightweight polling endpoint — returns ONLY whether the current user
+    is linked yet. Safe to hit every few seconds from the dialog without
+    touching the codes collection."""
+    if current_user.role not in TELEGRAM_ELIGIBLE_ROLES:
+        raise HTTPException(403, 'Telegram alerts are not available for your role')
+    existing = await db.telegram_chats.find_one(
+        {'userId': current_user.id, 'active': True}, {'_id': 0, 'chatId': 1, 'linkedAt': 1},
+    )
+    return {'linked': bool(existing), **(existing or {})}
+
+
 @router.get('/my-link-code')
 async def my_link_code(current_user: User = Depends(get_current_user)):
     """Self-service endpoint — current user requests their own one-time link
     code. If they're already linked, return `{linked: true}` and the frontend
-    hides the button. New code is generated on every call (replaces any
-    previous unused one) so users don't get stuck with an expired one."""
+    hides the button. Reuses the existing valid code instead of regenerating
+    on every call (see _get_or_create_link_code docstring)."""
     if current_user.role not in TELEGRAM_ELIGIBLE_ROLES:
         raise HTTPException(403, 'Telegram alerts are not available for your role')
 
@@ -130,7 +170,7 @@ async def my_link_code(current_user: User = Depends(get_current_user)):
             'botUsername': 'ValuePlusUPbot',
         }
 
-    payload = await _generate_link_code_for(current_user.id, current_user.email or '')
+    payload = await _get_or_create_link_code(current_user.id, current_user.email or '')
     return {'linked': False, **payload}
 
 
@@ -378,6 +418,21 @@ async def _attempt_link(chat_id: int, code: str, chat: dict) -> None:
         'code': code, 'usedAt': None, 'expiresAt': {'$gte': now},
     }, {'_id': 0})
     if not entry:
+        # If this chat is already actively linked, don't say "invalid code" —
+        # the user just re-tapped Start and Telegram re-sent the old payload.
+        existing_link = await db.telegram_chats.find_one(
+            {'chatId': str(chat_id), 'active': True}, {'_id': 0, 'userId': 1},
+        )
+        if existing_link:
+            u = await db.users.find_one({'id': existing_link['userId']}, {'_id': 0, 'email': 1})
+            who = u.get('email', 'your account') if u else 'your account'
+            await tg.send_to_chat(
+                chat_id,
+                f"✅ <b>You're already linked</b> as <b>{who}</b>.\n"
+                "Alerts will reach you automatically — no further action needed.",
+                severity=tg.SEV_CRITICAL,
+            )
+            return
         await tg.send_to_chat(
             chat_id,
             "❌ <b>Invalid or expired code.</b>\n"

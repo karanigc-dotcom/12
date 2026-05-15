@@ -25,14 +25,13 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '', 
   // Initial probe — tells us whether the user is already linked (button hides)
   // or not (button shows). Uses the same self-service endpoint; we ignore the
   // generated code here and only re-issue when the user clicks the button.
+  // Initial probe — tells us whether the user is already linked (button hides)
+  // or not (button shows). Uses the lightweight status endpoint so no code is
+  // generated until the user actually clicks the CTA.
   const probe = useCallback(async () => {
     try {
-      const { data } = await axios.get(`${API}/telegram/my-link-code`);
-      if (data?.linked) {
-        setStatus({ loading: false, eligible: true, linked: true });
-      } else {
-        setStatus({ loading: false, eligible: true, linked: false });
-      }
+      const { data } = await axios.get(`${API}/telegram/my-link-status`);
+      setStatus({ loading: false, eligible: true, linked: !!data?.linked });
     } catch (e) {
       // 403 → role not eligible (e.g. plain promoter). Just hide the button.
       const eligible = e.response?.status !== 403;
@@ -44,6 +43,9 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '', 
 
   // While the dialog is open, poll every 4s — as soon as the user finishes
   // linking on Telegram, the button vanishes and the dialog flips to success.
+  // IMPORTANT: hit the lightweight `/my-link-status` endpoint (NOT
+  // `/my-link-code`) so we don't regenerate / invalidate the code the user
+  // is currently trying to use in Telegram.
   useEffect(() => {
     if (!dialogOpen) {
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
@@ -51,7 +53,7 @@ const TelegramLinkButton = ({ size = 'sm', variant = 'outline', className = '', 
     }
     pollRef.current = setInterval(async () => {
       try {
-        const { data } = await axios.get(`${API}/telegram/my-link-code`);
+        const { data } = await axios.get(`${API}/telegram/my-link-status`);
         if (data?.linked) {
           setStatus({ loading: false, eligible: true, linked: true });
           setCodeInfo((prev) => prev ? { ...prev, linked: true } : prev);
