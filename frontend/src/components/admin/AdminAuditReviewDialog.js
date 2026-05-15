@@ -87,7 +87,7 @@ const AdminAuditReviewDialog = ({ audit, onClose, onReviewComplete }) => {
               ) : (
                 <div className="border rounded-lg p-6 bg-gray-50 text-center text-muted-foreground text-sm">
                   <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                  Image deleted after AI verification / retention policy
+                  Image no longer available (resolution already approved or older than 14 days after approval).
                 </div>
               )}
             </div>

@@ -1031,7 +1031,6 @@ async def export_failed_audits(current_user: User = Depends(get_current_user)):
     return workbook_to_response(wb, filename)
 
 
-@router.post('/failed-audits/review')
 async def _update_original_audit_on_approve(resolution: dict, user_id: str, approval_type: str) -> None:
     """Update the original mobile audit task when a resolution is approved."""
     await db.mobile_audit_tasks.update_one(
@@ -1052,6 +1051,7 @@ async def _update_original_audit_on_approve(resolution: dict, user_id: str, appr
     )
 
 
+@router.post('/failed-audits/review')
 async def admin_review_failed_audit(
     resolution_id: str,
     action: str,

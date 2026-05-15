@@ -31,29 +31,49 @@ async def cleanup_old_photos() -> None:
         if result.modified_count:
             logger.info(f"Cleaned up images from {result.modified_count} regular submissions")
 
+        # Mobile-audit images: keep originals for any audit that still has
+        # at least one submission whose verification.status != 'verified' AND
+        # whose corresponding failed_audit_resolutions entry is still pending
+        # review by admin/head. Otherwise prune images per retention policy.
+        unresolved_keys = set()
+        async for r in db.failed_audit_resolutions.find(
+            {'status': {'$in': ['pending', 'resolution_submitted', 'rejected']}},
+            {'_id': 0, 'storeId': 1, 'auditDate': 1, 'mobileId': 1},
+        ):
+            unresolved_keys.add((r.get('storeId'), r.get('auditDate'), r.get('mobileId')))
+
         old_audits = await db.mobile_audit_tasks.find(
             {'date': {'$lt': cutoff_date}, 'submittedImages': {'$exists': True, '$ne': []}},
-            {'_id': 0, 'id': 1, 'submittedImages': 1}
+            {'_id': 0, 'id': 1, 'storeId': 1, 'date': 1, 'submittedImages': 1}
         ).to_list(1000)
 
         audit_cleanup_count = 0
         for audit in old_audits:
+            store_id, audit_date = audit.get('storeId'), audit.get('date')
+            changed = False
             updated_images = []
             for img in audit.get('submittedImages', []):
-                if img.get('imageUrl'):
+                key = (store_id, audit_date, img.get('mobileId'))
+                if img.get('imageUrl') and key not in unresolved_keys:
                     img['imageUrl'] = None
                     img['imageCleanedAt'] = datetime.now(timezone.utc).isoformat()
                     audit_cleanup_count += 1
+                    changed = True
                 updated_images.append(img)
-            await db.mobile_audit_tasks.update_one(
-                {'id': audit.get('id')}, {'$set': {'submittedImages': updated_images}}
-            )
+            if changed:
+                await db.mobile_audit_tasks.update_one(
+                    {'id': audit.get('id')}, {'$set': {'submittedImages': updated_images}}
+                )
         if audit_cleanup_count:
-            logger.info(f"Cleaned up {audit_cleanup_count} mobile audit images")
+            logger.info(f"Cleaned up {audit_cleanup_count} mobile audit images (kept {len(unresolved_keys)} pending-review images)")
 
+        # Failed-audit resolutions: only purge ones whose review lifecycle is
+        # complete (approved). Keep `pending`, `resolution_submitted`, `rejected`
+        # so admins/heads can still see the original photo while reviewing.
         res_result = await db.failed_audit_resolutions.update_many(
             {
                 'createdAt': {'$lt': (datetime.now(timezone.utc) - timedelta(days=PHOTO_RETENTION_DAYS)).isoformat()},
+                'status': 'approved',
                 '$or': [
                     {'originalImageUrl': {'$exists': True, '$ne': None}},
                     {'resolutionImageUrl': {'$exists': True, '$ne': None}}
@@ -63,7 +83,7 @@ async def cleanup_old_photos() -> None:
                       'imagesCleanedAt': datetime.now(timezone.utc).isoformat()}}
         )
         if res_result.modified_count:
-            logger.info(f"Cleaned up images from {res_result.modified_count} failed audit resolutions")
+            logger.info(f"Cleaned up images from {res_result.modified_count} approved failed-audit resolutions")
 
     except Exception as e:
         logger.error(f"Error during photo cleanup: {e}")
