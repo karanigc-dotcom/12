@@ -14,6 +14,21 @@ import { Send, Link2, Trash2, Copy, AlertCircle, CheckCircle2 } from 'lucide-rea
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+const TONE_CLASSES = {
+  green: 'border-green-200 bg-green-50 text-green-800',
+  red: 'border-red-200 bg-red-50 text-red-800',
+  amber: 'border-amber-200 bg-amber-50 text-amber-800',
+  muted: 'border-border bg-muted/30 text-foreground',
+};
+
+const SummaryStat = ({ label, value, tone = 'muted', hint, testId }) => (
+  <div className={`border rounded-md px-3 py-2 ${TONE_CLASSES[tone]}`} data-testid={testId}>
+    <p className="text-[10px] uppercase tracking-wider font-medium opacity-70">{label}</p>
+    <p className="text-2xl font-bold leading-none mt-1">{value}</p>
+    {hint && <p className="text-[10px] mt-1 opacity-70">{hint}</p>}
+  </div>
+);
+
 const TelegramSettings = () => {
   const qc = useQueryClient();
   const { confirm, ConfirmDialog } = useConfirm();
@@ -34,6 +49,11 @@ const TelegramSettings = () => {
   const { data: deliveries = [] } = useQuery({
     queryKey: ['telegram', 'deliveries'],
     queryFn: async () => (await axios.get(`${API}/telegram/deliveries?limit=30`)).data,
+    refetchInterval: 30_000,
+  });
+  const { data: summary } = useQuery({
+    queryKey: ['telegram', 'summary'],
+    queryFn: async () => (await axios.get(`${API}/telegram/summary`)).data,
     refetchInterval: 30_000,
   });
 
@@ -132,6 +152,25 @@ const TelegramSettings = () => {
             </Button>
           </CardContent>
         </Card>
+
+        {/* 24h alert summary */}
+        {summary && (
+          <Card data-testid="tg-summary-card">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Last 24h alert summary</CardTitle>
+              <CardDescription className="text-xs">Auto-refreshes every 30s</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <SummaryStat label="Sent" value={summary.sent} tone="green" testId="tg-stat-sent" />
+              <SummaryStat label="Failed" value={summary.failed} tone={summary.failed > 0 ? 'red' : 'muted'} testId="tg-stat-failed" />
+              <SummaryStat label="Suppressed" value={summary.suppressed} tone="muted" hint="silent hours" testId="tg-stat-suppressed" />
+              <SummaryStat label="Tier-1" value={summary.tier1Total} tone="amber" hint={`${summary.tier1Acked} acked`} testId="tg-stat-tier1" />
+              <SummaryStat label="Tier-2" value={summary.tier2Fired} tone={summary.tier2Fired > 0 ? 'red' : 'muted'} hint="fired" testId="tg-stat-tier2" />
+              <SummaryStat label="Auto-resolved" value={summary.autoResolved} tone="green" hint="task submitted" testId="tg-stat-resolved" />
+              <SummaryStat label="Linked users" value={summary.linkedUsers} tone="muted" hint="active" testId="tg-stat-linked" />
+            </CardContent>
+          </Card>
+        )}
 
         {/* Configuration */}
         <Card>

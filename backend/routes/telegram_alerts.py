@@ -168,6 +168,58 @@ async def list_deliveries(limit: int = 100, current_user: User = Depends(get_cur
     return docs
 
 
+@router.get('/summary')
+async def deliveries_summary(current_user: User = Depends(get_current_user)):
+    """24h health snapshot for the admin dashboard. Counts delivery outcomes +
+    escalation lifecycle so the admin can confirm the day's alerts went out
+    without scrolling the full log."""
+    require_admin(current_user)
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+
+    # Aggregate delivery outcomes (sent / failed / suppressed)
+    pipeline = [
+        {'$match': {'createdAt': {'$gte': cutoff}}},
+        {'$group': {
+            '_id': {
+                '$cond': [
+                    {'$eq': ['$status', 'sent']}, 'sent',
+                    {'$cond': [
+                        {'$regexMatch': {'input': '$status', 'regex': '^failed'}}, 'failed',
+                        'suppressed',
+                    ]},
+                ],
+            },
+            'count': {'$sum': 1},
+        }},
+    ]
+    buckets = {b['_id']: b['count'] async for b in db.telegram_deliveries.aggregate(pipeline)}
+
+    # Escalation lifecycle
+    tier1_total = await db.telegram_escalations.count_documents({'tier1SentAt': {'$gte': cutoff}})
+    tier1_acked = await db.telegram_escalations.count_documents(
+        {'tier1SentAt': {'$gte': cutoff}, 'tier1AckAt': {'$ne': None}},
+    )
+    tier2_fired = await db.telegram_escalations.count_documents({'tier2SentAt': {'$gte': cutoff}})
+    auto_resolved = await db.telegram_escalations.count_documents(
+        {'tier1SentAt': {'$gte': cutoff}, 'resolved': True},
+    )
+
+    # Active linked users (point-in-time, not 24h-bounded)
+    linked_users = await db.telegram_chats.count_documents({'active': True})
+
+    return {
+        'windowHours': 24,
+        'sent': buckets.get('sent', 0),
+        'failed': buckets.get('failed', 0),
+        'suppressed': buckets.get('suppressed', 0),
+        'tier1Total': tier1_total,
+        'tier1Acked': tier1_acked,
+        'tier2Fired': tier2_fired,
+        'autoResolved': auto_resolved,
+        'linkedUsers': linked_users,
+    }
+
+
 @router.post('/test')
 async def send_test_message(payload: dict, current_user: User = Depends(get_current_user)):
     """Send a test alert to a specific user or chat_id."""
