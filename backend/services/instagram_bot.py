@@ -210,55 +210,50 @@ class MessageSender:
         self.page = None
 
     @staticmethod
-    async def _ensure_chromium_installed() -> None:
-        """If Chromium isn't already cached for this Playwright version,
-        download it. Runs in a subprocess so we don't block the event loop.
+    async def _ensure_chromium_installed() -> tuple[bool, str]:
+        """Run `playwright install chromium` unconditionally — it's a no-op
+        when the binary is already cached (<50ms) and a one-time ~60s
+        download otherwise.
 
-        Safe to call repeatedly — Playwright's installer is idempotent and
-        returns immediately when the binary is already present (typically
-        <50ms after the first install).
+        Returns (success, log_tail). The log tail is captured so the bot can
+        surface the actual install error to the admin UI when something
+        fails (missing system libs, no outbound internet, disk quota, etc.).
         """
+        import sys
         try:
-            import glob
-            from playwright._impl._driver import compute_driver_executable
-            # Heuristic: if any chromium browser exists anywhere Playwright
-            # might look, skip the install attempt.
-            search_dirs = [
-                os.environ.get('PLAYWRIGHT_BROWSERS_PATH', ''),
-                os.path.expanduser('~/.cache/ms-playwright'),
-                '/pw-browsers',
-            ]
-            for d in search_dirs:
-                if d and glob.glob(os.path.join(d, 'chromium*headless_shell-*')):
-                    return
-                if d and glob.glob(os.path.join(d, 'chromium-*')):
-                    return
-            logger.info('Chromium not found in cache — installing (one-time, ~60s)…')
-            # Run the installer as a subprocess so its long-blocking IO
-            # doesn't stall the event loop.
             proc = await asyncio.create_subprocess_exec(
-                'python', '-m', 'playwright', 'install', 'chromium',
+                sys.executable, '-m', 'playwright', 'install', 'chromium',
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 env={**os.environ},
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=300)
-            logger.info(
-                'Chromium install exited %s: %s',
-                proc.returncode, (stdout or b'')[-400:].decode(errors='ignore'),
-            )
-            # _ used in next line to silence unused-variable linters in tooling
-            _ = compute_driver_executable
+            tail = (stdout or b'')[-1200:].decode(errors='ignore').strip()
+            ok = proc.returncode == 0
+            await db.ig_install_log.insert_one({
+                'kind': 'install_chromium',
+                'returnCode': proc.returncode,
+                'output': tail,
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            logger.info('Chromium install rc=%s output_tail=%s', proc.returncode, tail[-400:])
+            return ok, tail
         except Exception as e:
-            logger.error('Chromium auto-install failed (will rely on existing binary): %s', e)
+            err = f'install subprocess error: {e}'
+            logger.exception(err)
+            await db.ig_install_log.insert_one({
+                'kind': 'install_chromium',
+                'returnCode': -1,
+                'output': err,
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            return False, err
 
-    async def start(self) -> bool:
+    async def start(self) -> tuple[bool, str]:
         from playwright.async_api import async_playwright
-        # Production containers don't ship with Chromium installed. Auto-install
-        # on first run so admins don't have to SSH or wait for a maintenance
-        # window — subsequent starts skip this in <1ms since the binary lives
-        # in the local cache.
-        await self._ensure_chromium_installed()
+        install_ok, install_log = await self._ensure_chromium_installed()
+        if not install_ok:
+            return False, f'Chromium install failed:\n{install_log}'
         self.session_file = materialise_session_file(self.session_doc)
         self._pw = await async_playwright().start()
         try:
@@ -288,10 +283,10 @@ class MessageSender:
                 await asyncio.sleep(4)
                 await self._dismiss_overlays()
             logger.info('Browser sender ready (url=%s)', self.page.url)
-            return True
+            return True, 'ok'
         except Exception as e:
-            logger.error('Browser init error: %s', e)
-            return False
+            logger.exception('Browser init error: %s', e)
+            return False, f'{type(e).__name__}: {e}'
 
     async def _dismiss_overlays(self):
         for sel in [
@@ -471,10 +466,23 @@ class InstagramBot:
         self.stats['status'] = 'preparing browser (one-time install if needed, can take ~60s)'
         await self._save_state()
         await self._log('info', 'Preparing browser — first-time Chromium install if needed')
-        if not await self.sender.start():
-            await self._log('warn', 'Playwright browser failed to start')
-        else:
-            await self._log('info', 'Browser sender ready')
+        ok, err = await self.sender.start()
+        if not ok:
+            # Don't proceed if the sender failed — pause cleanly with the
+            # actual error so the admin can act instead of seeing a parade
+            # of "Send failed" entries for every inbox thread.
+            self.stats['status'] = 'browser_failed'
+            self.pause_reason = f'Browser failed to start. {err[:300]}'
+            self.paused = True
+            await self._save_state()
+            await self._log('error', f'Browser failed: {err[:200]}')
+            self.running = False
+            try:
+                await self.sender.close()
+            except Exception:
+                pass
+            return
+        await self._log('info', 'Browser sender ready')
 
         threads = await self.reader.get_inbox()
         if threads in ('rate_limited', 'session_expired', None):

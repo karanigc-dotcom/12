@@ -104,6 +104,26 @@ async def status(current_user: User = Depends(get_current_user)):
     return await bot.get_status()
 
 
+@router.post('/install-browser')
+async def install_browser(current_user: User = Depends(get_current_user)):
+    """Manually trigger `playwright install chromium`. Useful when the
+    automatic install on bot start failed and the admin wants to retry
+    without restarting the worker. Returns the install output so the admin
+    can see what went wrong (missing system libs, network, disk quota)."""
+    require_admin(current_user)
+    from services.instagram_bot import MessageSender
+    ok, output = await MessageSender._ensure_chromium_installed()
+    return {'ok': ok, 'output': output[-3000:]}
+
+
+@router.get('/install-log')
+async def install_log(current_user: User = Depends(get_current_user)):
+    """Last 10 chromium-install attempts (return codes + tail of output)."""
+    require_admin(current_user)
+    docs = await db.ig_install_log.find({}, {'_id': 0}).sort('createdAt', -1).limit(10).to_list(10)
+    return docs
+
+
 # ─── Activity feed + thread reply log + screenshot review ───────────────
 
 @router.get('/activity')

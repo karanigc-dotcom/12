@@ -103,6 +103,25 @@ const BotAutomation = () => {
     } finally { setActing(false); }
   };
 
+  const installBrowser = async () => {
+    setActing(true);
+    try {
+      const { data } = await axios.post(`${API}/bot/automation/install-browser`);
+      if (data.ok) {
+        toast.success('Chromium installed / already cached');
+      } else {
+        toast.error(`Install failed — see output below`, { duration: 8000 });
+      }
+      // Show output in an alert/console for the admin
+      // eslint-disable-next-line no-console
+      console.log('chromium install output:\n', data.output);
+      window.alert(`Chromium install ${data.ok ? 'OK' : 'FAILED'}:\n\n${data.output.slice(-1500)}`);
+      loadAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Install request failed');
+    } finally { setActing(false); }
+  };
+
   const stop = async () => {
     setActing(true);
     try {
@@ -135,9 +154,15 @@ const BotAutomation = () => {
             <div className="min-w-0">
               <p className="font-semibold text-sm">{running ? 'Running' : 'Stopped'}</p>
               <p className="text-xs text-muted-foreground truncate">{status.status}</p>
+              {status.pauseReason && (
+                <p className="text-xs text-red-700 mt-0.5">{status.pauseReason}</p>
+              )}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
+            <Button size="sm" variant="outline" onClick={installBrowser} disabled={acting} title="Reinstall Chromium" data-testid="bot-auto-install">
+              <Cookie className="w-3.5 h-3.5 mr-1" />Install browser
+            </Button>
             {running ? (
               <Button variant="destructive" onClick={stop} disabled={acting} data-testid="bot-auto-stop"><Square className="w-4 h-4 mr-1" />Stop</Button>
             ) : (
