@@ -521,25 +521,43 @@ async def export_stores_for_maps_links(current_user: User = Depends(get_current_
     How to get the link: open the store on Google Maps → tap Share → Copy
     Link. Paste it directly into the cell. The bot will use this URL
     verbatim in customer DMs (showing store photo + directions when tapped).
+
+    NOTE: kept defensive — never trips on production stores that may have
+    `name: None`, missing `storeId`, or unexpected `mapsLink` types. Any
+    server-side failure here would surface to the admin as a generic
+    "Failed to export" toast; this implementation logs the traceback to
+    backend logs to make any future regression debuggable.
     """
     require_admin(current_user)
-    stores = await db.stores.find({}, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
+    import logging
+    logger = logging.getLogger('admin_bulk')
 
-    headers = ['StoreId', 'MapsLink (paste full Google Maps URL)', 'StoreName (Reference)']
-    wb, ws = create_styled_workbook('Store Maps Links', headers)
-    for s in stores:
-        ws.append([
-            s.get('storeId', ''),
-            s.get('mapsLink', '') or '',
-            s.get('name', ''),
-        ])
-    # Highlight stores that don't have a maps link yet so admin can spot them
-    for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=2, max_col=2):
-        for cell in row:
-            if not cell.value:
-                cell.fill = GREEN_FILL
-    set_column_widths(ws, {'A': 14, 'B': 60, 'C': 30})
-    return workbook_to_response(wb, f'stores_maps_links_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')
+    try:
+        stores = await db.stores.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+        # Sort in Python rather than at the DB layer so a single doc with a
+        # non-string `name` (e.g. None) can't break the entire query in
+        # exotic Motor / MongoDB cluster combos.
+        stores.sort(key=lambda s: (s.get('name') or '').lower())
+
+        headers = ['StoreId', 'MapsLink (paste full Google Maps URL)', 'StoreName (Reference)']
+        wb, ws = create_styled_workbook('Store Maps Links', headers)
+        for s in stores:
+            ws.append([
+                str(s.get('storeId') or ''),
+                str(s.get('mapsLink') or ''),
+                str(s.get('name') or ''),
+            ])
+        # Highlight stores still missing a link so admin can spot them at a glance.
+        if ws.max_row >= 2:
+            for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=2, max_col=2):
+                for cell in row:
+                    if not cell.value:
+                        cell.fill = GREEN_FILL
+        set_column_widths(ws, {'A': 14, 'B': 60, 'C': 30})
+        return workbook_to_response(wb, f'stores_maps_links_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')
+    except Exception as e:
+        logger.exception('export-stores-for-maps-links failed')
+        raise HTTPException(status_code=500, detail=f'Failed to export stores: {type(e).__name__}: {e}')
 
 
 TEMPLATE_CONFIGS = {

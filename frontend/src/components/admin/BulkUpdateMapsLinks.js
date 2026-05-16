@@ -28,8 +28,21 @@ const BulkUpdateMapsLinks = ({ onUploadComplete }) => {
       link.click();
       link.remove();
       toast.success('Template downloaded — green cells are stores still missing a Maps link');
-    } catch {
-      toast.error('Failed to export stores');
+    } catch (error) {
+      // axios is configured with responseType: 'blob', so a JSON error body
+      // arrives as a Blob — surface the actual server message so admins can
+      // see what went wrong instead of a generic "Failed to export".
+      let detail = error.response?.statusText || error.message || 'Unknown error';
+      try {
+        if (error.response?.data instanceof Blob) {
+          const txt = await error.response.data.text();
+          const parsed = JSON.parse(txt);
+          detail = parsed.detail || txt;
+        }
+      } catch {
+        // Blob wasn't JSON — fall through to the statusText/message we already captured.
+      }
+      toast.error(`Export failed: ${detail}`);
     }
   };
 
