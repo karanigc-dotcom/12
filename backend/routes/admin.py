@@ -32,6 +32,10 @@ async def create_user(user_data: UserCreate, current_user: User = Depends(get_cu
 
     user_dict = user_data.model_dump()
     user_dict['password'] = hash_password(user_dict['password'])
+    # Normalize Indian mobile if provided (strip spaces/dashes/+91)
+    if user_dict.get('mobile'):
+        from routes.admin_bulk import _normalize_mobile
+        user_dict['mobile'] = _normalize_mobile(user_dict['mobile'])
     user_obj = User(**{k: v for k, v in user_dict.items() if k != 'password'})
 
     doc = user_obj.model_dump()
@@ -53,6 +57,9 @@ async def update_user(user_id: str, user_data: UserCreate, current_user: User = 
         user_dict['password'] = hash_password(user_dict['password'])
     else:
         user_dict.pop('password', None)
+    if 'mobile' in user_dict:
+        from routes.admin_bulk import _normalize_mobile
+        user_dict['mobile'] = _normalize_mobile(user_dict['mobile']) if user_dict['mobile'] else None
 
     update_dict = {k: v for k, v in user_dict.items() if k != 'password' or user_dict.get('password')}
 

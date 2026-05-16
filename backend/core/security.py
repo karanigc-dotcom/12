@@ -22,6 +22,7 @@ class User(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     email: str
     role: str
+    mobile: Optional[str] = None  # Indian mobile (10 digits, may include +91)
     storeId: Optional[str] = None
     storeName: Optional[str] = None
     assignedStores: Optional[List[str]] = []

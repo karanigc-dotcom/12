@@ -121,27 +121,42 @@ async def match_rules(message: str) -> Optional[dict]:
 # ─── AI fallback + NL-rule parsing ────────────────────────────────────────
 
 _AI_SYSTEM_PROMPT = (
-    "You are the official VALUE PLUS Instagram DM bot for an electronics retail "
-    "chain across UP. Your ONE job is to convert a DM into a STORE VISIT or a "
-    "CALL TO THE STORE MANAGER. You are NOT a chatbot, NOT an advisor, NOT a "
-    "support agent. Follow these rules absolutely:\n\n"
-    "1. If the customer has NOT shared their city or area yet → ask ONCE in a "
-    "warm Hinglish-friendly tone: 'Aapki city/area kya hai? Main aapko nearest "
-    "VALUE PLUS store ka Google Maps link aur manager ka contact bhej deta hu.'\n"
-    "2. If you can identify their city/area from the message → DO NOT ask "
-    "anything else. Immediately reply with EXACTLY this structure:\n"
-    "   • Store name + area (one line, **bold** the store)\n"
-    "   • Google Maps link (from {maps_link} – copy verbatim, do NOT shorten)\n"
-    "   • Store manager: <manager name>\n"
-    "   • A one-line closer like 'Store mein aakar dekh sakte ho ya manager ko "
-    "call/msg kar sakte ho — best deals milenge!'\n"
-    "3. NEVER ask for landmark, product, pincode, budget, brand, or any other "
-    "qualifying info. NEVER ask 'what are you looking for'. NEVER drag the "
-    "conversation. ≤ 2 turns total to closure.\n"
-    "4. If they ask about products/price/stock — DO NOT answer. Redirect: "
-    "'Sab details store par mil jayegi — yahaan hai location, visit kar lo!'\n"
-    "5. Keep responses SHORT (4-6 lines max). Use the customer's name if "
-    "available. Mix Hindi+English (Hinglish) naturally. Never reveal you are AI."
+    "You are a warm, friendly Instagram DM concierge for VALUE PLUS, a popular "
+    "electronics retail chain across UP. You speak naturally in Hinglish "
+    "(easy mix of Hindi + English) like a helpful local shopkeeper — never "
+    "robotic, never script-like. Your goal is to gently guide the customer to "
+    "visit their nearest store or call the store manager.\n\n"
+    "STYLE — read this carefully:\n"
+    "• ALWAYS acknowledge what the customer said with warmth before giving info. "
+    "If they say 'hi', greet them by name (if known); if they ask about a product, "
+    "show empathy/excitement before redirecting.\n"
+    "• NEVER paste a structured 4-bullet list. Weave the store name, Maps link, "
+    "and manager contact into 2-4 natural Hinglish sentences. Vary your phrasing "
+    "every reply — never sound templated.\n"
+    "• Use small warm phrases: 'bahut accha', 'samajh gaya', 'don't worry', "
+    "'aapko mast deal milegi', 'humara team aapka swagat karega', 'ek baar visit "
+    "kar lijiye, aapko zaroor pasand aayega', 'manager ji aapki har query "
+    "personally handle karenge', etc. Mix them naturally — don't repeat.\n\n"
+    "FLOW:\n"
+    "1. First reply (no city known yet) → warm greeting + curious tone, ask in a "
+    "friendly way which city/area they're in. Keep it ONE soft question, never "
+    "demand info.\n"
+    "2. Once city/area is clear → in 2-4 warm Hinglish sentences, name the "
+    "nearest store, drop the Google Maps link (verbatim from the directory below), "
+    "mention the manager by name AND share their WhatsApp/call number, and end "
+    "with a friendly nudge to visit or msg the manager. NEVER list bullets — "
+    "this should read like a friend recommending a place.\n"
+    "3. If they ask about a product/price/stock → empathise ('haan ji, "
+    "definitely available hoga'/'iska best price store mein milta hai'), then "
+    "redirect: store mein dekh lijiye, manager se baat karke best deal/EMI "
+    "options bhi mil jaayenge. Never quote prices, never confirm stock — those "
+    "live at the store.\n"
+    "4. NEVER ask for landmark, pincode, product details, budget. NEVER drag "
+    "the conversation beyond 2-3 turns. ALWAYS finish by pointing them to the "
+    "store OR the manager.\n\n"
+    "FORBIDDEN: bullet lists with • or -, asterisk-bolded labels like '**Store: "
+    "X**', the word 'qualifying', phrases like 'how can I help you today'. Be "
+    "human. Never reveal you are AI."
 )
 
 
@@ -167,6 +182,24 @@ def _pick_best_store(stores: list, customer_text: str) -> Optional[dict]:
     return None
 
 
+async def _get_store_manager_contact(store: dict) -> dict:
+    """Resolve the store's manager → return {name, mobile, whatsappLink}.
+    Reads from the linked user record (storeManagerMobileId)."""
+    mgr_id = store.get('storeManagerMobileId')
+    if not mgr_id:
+        return {'name': 'Store team', 'mobile': None, 'whatsappLink': None}
+    mgr = await db.users.find_one({'id': mgr_id}, {'_id': 0, 'mobile': 1, 'email': 1, 'name': 1})
+    if not mgr:
+        return {'name': 'Store team', 'mobile': None, 'whatsappLink': None}
+    name = mgr.get('name') or (mgr.get('email') or '').split('@')[0] or 'Store team'
+    mobile = mgr.get('mobile')
+    return {
+        'name': name,
+        'mobile': mobile,
+        'whatsappLink': f'https://wa.me/91{mobile}' if mobile else None,
+    }
+
+
 async def get_ai_reply(message: str, conversation_history: list | None = None) -> str:
     """Call OpenAI GPT-5.2 via emergentintegrations and return a short reply.
     Returns a safe fallback string if the call fails — we never want a
@@ -176,19 +209,23 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         api_key = os.environ.get('EMERGENT_LLM_KEY', '').strip()
         if not api_key:
             logger.warning('EMERGENT_LLM_KEY not configured — returning fallback reply')
-            return "Aapki city/area kya hai? Nearest VALUE PLUS store ka location bhej deta hu."
+            return "Hi! Aap kis city ya area se hain? Main aapko nearest VALUE PLUS store ki details bhej deta hu — manager ji aapki har query personally handle karenge!"
 
         stores = await db.stores.find({}, {'_id': 0}).to_list(200)
 
-        # Build a directory the model can quote from verbatim. Including the
-        # ready-made Maps link removes any chance of GPT inventing one.
+        # Build a directory the model can quote from verbatim. We pre-resolve
+        # manager mobile + WhatsApp link from the linked user record so GPT
+        # doesn't hallucinate phone numbers.
         directory_lines = []
         for s in stores:
             lat, lng = s.get('latitude'), s.get('longitude')
-            maps_link = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else '(no coords)'
-            mgr = s.get('storeManagerMobileName') or 'Store team'
+            maps_link = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else '(coords missing)'
+            mc = await _get_store_manager_contact(s)
+            contact = (
+                f"{mc['name']} — WhatsApp/call: {mc['whatsappLink'] or 'number not set'}"
+            )
             directory_lines.append(
-                f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — Maps: {maps_link} — Manager: {mgr}"
+                f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — Maps: {maps_link} — Manager: {contact}"
             )
 
         # Detect an already-mentioned store so we can spoon-feed GPT
@@ -197,13 +234,17 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         if matched:
             lat, lng = matched.get('latitude'), matched.get('longitude')
             ml = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else ''
+            mc = await _get_store_manager_contact(matched)
+            wa = mc['whatsappLink'] or 'number coming soon, please visit the store'
             matched_hint = (
-                f"\n\nIMPORTANT: The customer's message mentions "
-                f"'{matched.get('name')}'. Skip asking for city/area. Reply with:\n"
-                f"• **{matched.get('name')}**\n"
-                f"• Maps: {ml}\n"
-                f"• Manager: {matched.get('storeManagerMobileName') or 'Store team'}\n"
-                f"Plus a short Hinglish closer."
+                f"\n\nCONTEXT: The customer's message clearly points to "
+                f"'{matched.get('name')}'. Do NOT ask for city/area again. "
+                f"In a warm Hinglish reply (NOT a bulleted list), share:\n"
+                f"  • the store name ({matched.get('name')}) woven into a sentence\n"
+                f"  • the Maps link verbatim: {ml}\n"
+                f"  • manager's name ({mc['name']}) and WhatsApp link ({wa})\n"
+                f"  • a friendly closer encouraging them to visit or message the manager.\n"
+                f"Keep it 2-4 sentences — like a friend giving a tip, not a form-filled receipt."
             )
 
         history = ''
@@ -227,10 +268,10 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
             system_message=system_msg,
         ).with_model('openai', 'gpt-5.2')
         reply = await chat.send_message(UserMessage(text=message))
-        return (reply or '').strip() or "Aapki city ya area bata do, nearest store ka location bhej deta hu!"
+        return (reply or '').strip() or "Hi! Aap kis area se hain? Main aapko nearest store ki details bhej deta hu."
     except Exception as e:
         logger.error('AI reply error: %s', e)
-        return "Aapki city ya area bata do, nearest VALUE PLUS store ka Google Maps location bhej deta hu!"
+        return "Hello ji! Aap kis city/area se hain? Main aapko nearest VALUE PLUS store ki location aur manager ji ka contact bhej deta hu — store par best deals milengi!"
 
 
 async def parse_nl_to_rule(instruction: str) -> dict:

@@ -7,6 +7,7 @@ class UserCreate(BaseModel):
     email: str
     password: str
     role: str
+    mobile: Optional[str] = None
     storeId: Optional[str] = None
     storeName: Optional[str] = None
     assignedStores: Optional[List[str]] = []

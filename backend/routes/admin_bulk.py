@@ -1,6 +1,7 @@
 """Admin bulk operations - upload users, stores, coordinates."""
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from datetime import datetime, timezone
+from typing import Optional
 import io
 import uuid
 import openpyxl
@@ -26,6 +27,7 @@ def _parse_header_columns(ws) -> dict[str, int]:
         'password': lambda h: 'password' in h or 'pwd' in h,
         'role': lambda h: 'role' in h,
         'storeId': lambda h: 'store' in h and ('id' in h or 'code' in h),
+        'mobile': lambda h: 'mobile' in h or 'phone' in h or 'whatsapp' in h or 'contact' in h,
     }
     for i, h in enumerate(headers):
         for field, matcher in header_patterns.items():
@@ -58,13 +60,29 @@ def _validate_user_row(email: str, password: str, role: str, store_id: str, vali
     return None
 
 
-def _build_user_doc(email: str, password: str, role: str, store_id: str, store_names: dict, manager_roles: set) -> dict:
+def _normalize_mobile(raw: str) -> Optional[str]:
+    """Strip spaces, dashes, +91 prefix from a mobile number. Returns a clean
+    10-digit Indian mobile, or None if obviously invalid."""
+    if not raw:
+        return None
+    digits = ''.join(c for c in str(raw) if c.isdigit())
+    if len(digits) == 12 and digits.startswith('91'):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith('0'):
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] not in '6789':
+        return None
+    return digits
+
+
+def _build_user_doc(email: str, password: str, role: str, store_id: str, store_names: dict, manager_roles: set, mobile: str = '') -> dict:
     """Build a user document for insertion."""
     return {
         'id': str(uuid.uuid4()),
         'email': email,
         'password': hash_password(password),
         'role': role,
+        'mobile': _normalize_mobile(mobile) or None,
         'storeId': store_id if role in manager_roles else None,
         'storeName': store_names.get(store_id, '') if store_id else None,
         'assignedStores': [],
@@ -345,20 +363,20 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
 TEMPLATE_CONFIGS = {
     'users': {
         'title': 'Users Template',
-        'headers': ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Notes'],
+        'headers': ['Login ID / Email', 'Password', 'Role', 'StoreId (for managers)', 'Mobile (10-digit, optional)', 'Notes'],
         'rows': [
-            ['admin2@vp.com', 'pass123', 'admin', '', 'Admin — full access'],
-            ['power1@vp.com', 'pass123', 'power_user', '', 'Power User — read-only admin view'],
-            ['head1@vp.com', 'pass123', 'head', '', 'Retail Head — stores assigned separately'],
-            ['headmobile1@vp.com', 'pass123', 'head_mobile', '', 'Retail Head Mobile'],
-            ['headmktg1@vp.com', 'pass123', 'head_marketing', '', 'Marketing Head'],
-            ['headacc1@vp.com', 'pass123', 'head_accounts', '', 'Accounts Head'],
-            ['mgr1@vp.com', 'pass123', 'manager', 'STR001', 'Store Manager — needs StoreId'],
-            ['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', 'SM Mobile — needs StoreId'],
-            ['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', 'SM Accounts — needs StoreId'],
-            ['incharge1@vp.com', 'pass123', 'promoter_incharge', '', 'Promoter Incharge'],
+            ['admin2@vp.com', 'pass123', 'admin', '', '', 'Admin — full access'],
+            ['power1@vp.com', 'pass123', 'power_user', '', '', 'Power User — read-only admin view'],
+            ['head1@vp.com', 'pass123', 'head', '', '9876543210', 'Retail Head — stores assigned separately'],
+            ['headmobile1@vp.com', 'pass123', 'head_mobile', '', '', 'Retail Head Mobile'],
+            ['headmktg1@vp.com', 'pass123', 'head_marketing', '', '', 'Marketing Head'],
+            ['headacc1@vp.com', 'pass123', 'head_accounts', '', '', 'Accounts Head'],
+            ['mgr1@vp.com', 'pass123', 'manager', 'STR001', '9876543210', 'Store Manager — needs StoreId; mobile used by Instagram bot for WhatsApp link'],
+            ['mgrmob1@vp.com', 'pass123', 'manager_mobile', 'STR001', '9876543210', 'SM Mobile — needs StoreId'],
+            ['mgracc1@vp.com', 'pass123', 'manager_accounts', 'STR001', '', 'SM Accounts — needs StoreId'],
+            ['incharge1@vp.com', 'pass123', 'promoter_incharge', '', '', 'Promoter Incharge'],
         ],
-        'note': 'VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Use promoter module for promoter accounts.',
+        'note': 'VALID ROLES: admin, power_user, head, head_mobile, head_marketing, head_accounts, manager, manager_mobile, manager_accounts, promoter_incharge. StoreId required for manager roles only. Mobile is optional but recommended for store managers (used by the Instagram bot to share WhatsApp contact with customers). +91 / spaces / dashes are auto-stripped.',
     },
     'stores': {
         'title': 'Stores Template',
