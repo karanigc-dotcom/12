@@ -114,6 +114,7 @@ async def get_current_user(
 ADMIN_ROLES = {'admin'}
 HEAD_ROLES = {'head', 'head_mobile', 'head_marketing', 'head_accounts'}
 MANAGER_ROLES = {'manager', 'manager_mobile', 'manager_accounts'}
+BOT_ROLES = {'admin', 'vp_insta'}  # InstaReply DM-Automation module access
 
 
 def require_admin(user: User) -> None:
@@ -150,3 +151,11 @@ def require_po_manager(user: User) -> None:
     """Verify user is po_manager or admin. Raises 403 if not."""
     if user.role not in {'po_manager', 'admin'}:
         raise HTTPException(status_code=403, detail='PO Manager access required')
+
+
+
+def require_bot_access(user: User) -> None:
+    """Verify user can access the Instagram DM Automation module.
+    Allowed roles: admin, vp_insta. Raises 403 otherwise."""
+    if user.role not in BOT_ROLES:
+        raise HTTPException(status_code=403, detail='Bot access required (admin or vp_insta only)')

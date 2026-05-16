@@ -14,6 +14,7 @@ from services.background import start_background_tasks
 # Import all route modules
 from routes import auth, admin, admin_bulk, manager, head, audit, push, power, location, store_visit, promoter, incentive
 from routes import ai_assistant, newsflash, pdf_routes, leads, brands, attendance, po, telegram_alerts
+from routes import bot_rules, bot_connection, bot_automation
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -95,6 +96,9 @@ app.include_router(brands.router, prefix="/api")
 app.include_router(attendance.router, prefix="/api")
 app.include_router(po.router, prefix="/api")
 app.include_router(telegram_alerts.router, prefix="/api")
+app.include_router(bot_rules.router, prefix="/api")
+app.include_router(bot_connection.router, prefix="/api")
+app.include_router(bot_automation.router, prefix="/api")
 
 
 @app.get("/")
