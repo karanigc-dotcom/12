@@ -209,8 +209,56 @@ class MessageSender:
         self.context = None
         self.page = None
 
+    @staticmethod
+    async def _ensure_chromium_installed() -> None:
+        """If Chromium isn't already cached for this Playwright version,
+        download it. Runs in a subprocess so we don't block the event loop.
+
+        Safe to call repeatedly — Playwright's installer is idempotent and
+        returns immediately when the binary is already present (typically
+        <50ms after the first install).
+        """
+        try:
+            import glob
+            from playwright._impl._driver import compute_driver_executable
+            # Heuristic: if any chromium browser exists anywhere Playwright
+            # might look, skip the install attempt.
+            search_dirs = [
+                os.environ.get('PLAYWRIGHT_BROWSERS_PATH', ''),
+                os.path.expanduser('~/.cache/ms-playwright'),
+                '/pw-browsers',
+            ]
+            for d in search_dirs:
+                if d and glob.glob(os.path.join(d, 'chromium*headless_shell-*')):
+                    return
+                if d and glob.glob(os.path.join(d, 'chromium-*')):
+                    return
+            logger.info('Chromium not found in cache — installing (one-time, ~60s)…')
+            # Run the installer as a subprocess so its long-blocking IO
+            # doesn't stall the event loop.
+            proc = await asyncio.create_subprocess_exec(
+                'python', '-m', 'playwright', 'install', 'chromium',
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env={**os.environ},
+            )
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=300)
+            logger.info(
+                'Chromium install exited %s: %s',
+                proc.returncode, (stdout or b'')[-400:].decode(errors='ignore'),
+            )
+            # _ used in next line to silence unused-variable linters in tooling
+            _ = compute_driver_executable
+        except Exception as e:
+            logger.error('Chromium auto-install failed (will rely on existing binary): %s', e)
+
     async def start(self) -> bool:
         from playwright.async_api import async_playwright
+        # Production containers don't ship with Chromium installed. Auto-install
+        # on first run so admins don't have to SSH or wait for a maintenance
+        # window — subsequent starts skip this in <1ms since the binary lives
+        # in the local cache.
+        await self._ensure_chromium_installed()
         self.session_file = materialise_session_file(self.session_doc)
         self._pw = await async_playwright().start()
         try:
@@ -420,8 +468,9 @@ class InstagramBot:
 
         session = await load_session()
         self.sender = MessageSender(session)
-        self.stats['status'] = 'starting browser…'
+        self.stats['status'] = 'preparing browser (one-time install if needed, can take ~60s)'
         await self._save_state()
+        await self._log('info', 'Preparing browser — first-time Chromium install if needed')
         if not await self.sender.start():
             await self._log('warn', 'Playwright browser failed to start')
         else:
