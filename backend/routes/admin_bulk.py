@@ -92,13 +92,28 @@ def _build_user_doc(email: str, password: str, role: str, store_id: str, store_n
 
 
 @router.post('/bulk-upload-users')
-async def bulk_upload_users(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
-    """Bulk upload users — supports all 11 roles. Header-aware."""
+async def bulk_upload_users(
+    file: UploadFile = File(...),
+    mode: str = 'create',
+    current_user: User = Depends(get_current_user),
+):
+    """Bulk upload users — supports all 11 roles. Header-aware.
+
+    Modes:
+      - `create` (default): insert new users; skip rows whose email already exists
+      - `update`: for each row whose email matches an existing user, set any
+        provided columns (mobile, role, storeId). Rows whose email is NOT
+        found are reported as errors. Use this to backfill mobile numbers
+        without touching anything else.
+    """
     require_admin(current_user)
 
     VALID_ROLES = {'admin', 'power_user', 'crm', 'head', 'head_mobile', 'head_marketing', 'head_accounts',
-                   'manager', 'manager_mobile', 'manager_accounts', 'promoter_incharge', 'promoter'}
+                   'manager', 'manager_mobile', 'manager_accounts', 'promoter_incharge', 'promoter', 'vp_insta'}
     MANAGER_ROLES = {'manager', 'manager_mobile', 'manager_accounts'}
+
+    if mode not in ('create', 'update'):
+        raise HTTPException(status_code=400, detail="mode must be 'create' or 'update'")
 
     if not file.filename.endswith(('.xlsx', '.xls')):
         raise HTTPException(status_code=400, detail='Only Excel files are supported')
@@ -107,29 +122,38 @@ async def bulk_upload_users(file: UploadFile = File(...), current_user: User = D
         contents = await file.read()
         wb = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
         ws = wb.active
-        results = {'created': 0, 'skipped': 0, 'errors': [], 'total': 0}
+        results: dict = {'created': 0, 'updated': 0, 'skipped': 0, 'errors': [], 'total': 0, 'mode': mode}
 
         col_map = _parse_header_columns(ws)
 
-        existing_emails = {u['email'] for u in await db.users.find({}, {'_id': 0, 'email': 1}).to_list(MAX_PAGE_SIZE)}
+        # Map email -> existing user doc (for update mode + dupe-skip in create mode)
+        existing_users_list = await db.users.find({}, {'_id': 0}).to_list(MAX_PAGE_SIZE)
+        existing_users = {u['email'].lower(): u for u in existing_users_list if u.get('email')}
         store_names = {s['storeId']: s.get('name', '') for s in await db.stores.find({}, {'_id': 0, 'storeId': 1, 'name': 1}).to_list(5000)}
 
-        from pymongo import InsertOne
-        user_ops = []
+        from pymongo import InsertOne, UpdateOne
+        ops = []
 
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not any(row):
                 continue
             results['total'] += 1
-            op = await _process_user_row(row, row_idx, col_map, VALID_ROLES, MANAGER_ROLES, existing_emails, store_names, results)
-            if op:
-                user_ops.append(InsertOne(op))
+            if mode == 'create':
+                op = await _process_user_row(row, row_idx, col_map, VALID_ROLES, MANAGER_ROLES, set(existing_users.keys()), store_names, results)
+                if op:
+                    ops.append(InsertOne(op))
+            else:  # update
+                op = await _process_user_update_row(row, row_idx, col_map, VALID_ROLES, existing_users, results)
+                if op:
+                    ops.append(op)
 
-        if user_ops:
-            await db.users.bulk_write(user_ops, ordered=False)
+        if ops:
+            await db.users.bulk_write(ops, ordered=False)
 
         return results
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Failed to process file: {str(e)}')
 
@@ -169,6 +193,66 @@ async def _process_user_row(
     except Exception as e:
         results['errors'].append({'row': row_idx, 'email': _get_cell(row, col_map, 'email', 'N/A'), 'error': str(e)})
         return None
+
+
+async def _process_user_update_row(
+    row: tuple, row_idx: int, col_map: dict,
+    valid_roles: set, existing_users: dict, results: dict,
+):
+    """Update mode — match by email, set only the columns present in the
+    sheet. Skips users whose email isn't in the system. Never inserts.
+
+    Use case: filling in mobile numbers across 50+ existing managers
+    without re-uploading everyone's role + storeId."""
+    from pymongo import UpdateOne
+    try:
+        email = (_get_cell(row, col_map, 'email') or '').strip().lower()
+        if not email:
+            results['errors'].append({'row': row_idx, 'email': 'N/A', 'error': 'Email is required'})
+            return None
+        target = existing_users.get(email)
+        if not target:
+            results['errors'].append({'row': row_idx, 'email': email, 'error': 'User not found — update mode skips creation'})
+            return None
+
+        update_fields: dict = {}
+
+        mobile_raw = _get_cell(row, col_map, 'mobile')
+        if mobile_raw:
+            normalized = _normalize_mobile(mobile_raw)
+            if not normalized:
+                results['errors'].append({'row': row_idx, 'email': email, 'error': f'Invalid mobile number: {mobile_raw}'})
+                return None
+            update_fields['mobile'] = normalized
+
+        role = _get_cell(row, col_map, 'role')
+        if role:
+            role = role.lower()
+            if role not in valid_roles:
+                results['errors'].append({'row': row_idx, 'email': email, 'error': f'Invalid role: {role}'})
+                return None
+            update_fields['role'] = role
+
+        store_id = _get_cell(row, col_map, 'storeId')
+        if store_id:
+            update_fields['storeId'] = store_id
+
+        password = _get_cell(row, col_map, 'password')
+        if password:
+            update_fields['password'] = hash_password(password)
+
+        if not update_fields:
+            results['skipped'] += 1
+            return None  # No updatable columns in this row — silent skip
+
+        results['updated'] += 1
+        return UpdateOne({'email': target['email']}, {'$set': update_fields})
+
+    except Exception as e:
+        results['errors'].append({'row': row_idx, 'email': _get_cell(row, col_map, 'email', 'N/A'), 'error': str(e)})
+        return None
+
+
 
 
 STORE_ROLE_MAPPING = [

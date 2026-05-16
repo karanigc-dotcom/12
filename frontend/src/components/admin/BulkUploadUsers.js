@@ -14,6 +14,7 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState(null);
+  const [mode, setMode] = useState('create');
 
   const handleDownloadTemplate = async () => {
     try {
@@ -58,21 +59,25 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
     formData.append('file', file);
 
     try {
-      const response = await axios.post(`${API}/admin/bulk-upload-users`, formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      const response = await axios.post(
+        `${API}/admin/bulk-upload-users?mode=${mode}`,
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' } },
+      );
 
       setResults(response.data);
-      
-      if (response.data.created > 0) {
-        toast.success(`${response.data.created} created, ${response.data.skipped || 0} skipped`);
+      const created = response.data.created || 0;
+      const updated = response.data.updated || 0;
+      const errors = response.data.errors?.length || 0;
+      if (created || updated) {
+        const msg = mode === 'update'
+          ? `${updated} updated · ${response.data.skipped || 0} skipped · ${errors} errors`
+          : `${created} created · ${response.data.skipped || 0} skipped · ${errors} errors`;
+        toast.success(msg);
         onUploadComplete?.();
       }
-      
-      if (response.data.errors.length > 0) {
-        toast.error(`${response.data.errors.length} users failed to create`);
+      if (errors > 0 && !created && !updated) {
+        toast.error(`${errors} rows failed`);
       }
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to upload file');
@@ -104,13 +109,56 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
         </DialogHeader>
         
         <div className="space-y-4">
+          {/* Mode selector */}
+          <div className="border border-border rounded-lg p-4">
+            <h4 className="font-semibold text-sm mb-3">Step 1: Choose mode</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label
+                className={`flex items-start gap-2 p-3 border rounded-md cursor-pointer transition-colors ${mode === 'create' ? 'border-primary bg-primary/5' : 'border-border'}`}
+                data-testid="bulk-upload-mode-create"
+              >
+                <input
+                  type="radio"
+                  name="bulk-mode"
+                  value="create"
+                  checked={mode === 'create'}
+                  onChange={() => setMode('create')}
+                  className="mt-0.5"
+                />
+                <div>
+                  <p className="text-sm font-medium">Create new users</p>
+                  <p className="text-xs text-muted-foreground">Insert rows whose email doesn't exist yet. Skips dupes.</p>
+                </div>
+              </label>
+              <label
+                className={`flex items-start gap-2 p-3 border rounded-md cursor-pointer transition-colors ${mode === 'update' ? 'border-primary bg-primary/5' : 'border-border'}`}
+                data-testid="bulk-upload-mode-update"
+              >
+                <input
+                  type="radio"
+                  name="bulk-mode"
+                  value="update"
+                  checked={mode === 'update'}
+                  onChange={() => setMode('update')}
+                  className="mt-0.5"
+                />
+                <div>
+                  <p className="text-sm font-medium">Update existing users</p>
+                  <p className="text-xs text-muted-foreground">Match by email. Only the columns you fill (e.g. Mobile) are updated. NEVER creates new users.</p>
+                </div>
+              </label>
+            </div>
+          </div>
+
           {/* Download Template */}
           <div className="border border-border rounded-lg p-4 bg-secondary">
             <div className="flex items-start justify-between">
               <div className="flex-1">
-                <h4 className="font-semibold text-sm mb-1">Step 1: Download Template</h4>
+                <h4 className="font-semibold text-sm mb-1">Step 2: Download Template</h4>
                 <p className="text-xs text-muted-foreground">
-                  Download the Excel template with sample data and required columns
+                  {mode === 'update'
+                    ? 'For Update mode, only Email + the column(s) you want to change are required. Leave other cells blank.'
+                    : 'Download the Excel template with sample data and required columns.'}
                 </p>
               </div>
               <Button
@@ -127,7 +175,7 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
 
           {/* Upload File */}
           <div className="border border-border rounded-lg p-4">
-            <h4 className="font-semibold text-sm mb-3">Step 2: Upload Filled Template</h4>
+            <h4 className="font-semibold text-sm mb-3">Step 3: Upload Filled Template</h4>
             <div className="space-y-3">
               <div>
                 <Label htmlFor="file-upload" className="text-sm">
@@ -159,62 +207,45 @@ const BulkUploadUsers = ({ onUploadComplete }) => {
             className="w-full btn-primary"
             data-testid="upload-button"
           >
-            {uploading ? 'Uploading...' : 'Upload and Create Users'}
+            {uploading ? 'Uploading...' : (mode === 'update' ? 'Update Users' : 'Create Users')}
           </Button>
 
           {/* Results */}
           {results && (
             <div className="border border-border rounded-lg p-4 space-y-3">
-              <h4 className="font-semibold text-sm">Upload Results</h4>
-              
-              <div className="grid grid-cols-3 gap-3">
+              <h4 className="font-semibold text-sm">Upload Results ({results.mode || 'create'} mode)</h4>
+
+              <div className="grid grid-cols-4 gap-3">
                 <div className="text-center p-3 bg-secondary rounded-md">
-                  <div className="text-2xl font-bold">{results.total}</div>
+                  <div className="text-2xl font-bold">{results.total ?? 0}</div>
                   <div className="text-xs text-muted-foreground">Total Rows</div>
                 </div>
                 <div className="text-center p-3 bg-green-50 rounded-md">
-                  <div className="text-2xl font-bold text-green-600">{results.success.length}</div>
-                  <div className="text-xs text-muted-foreground">Success</div>
+                  <div className="text-2xl font-bold text-green-600">{(results.mode === 'update' ? results.updated : results.created) ?? 0}</div>
+                  <div className="text-xs text-muted-foreground">{results.mode === 'update' ? 'Updated' : 'Created'}</div>
+                </div>
+                <div className="text-center p-3 bg-amber-50 rounded-md">
+                  <div className="text-2xl font-bold text-amber-700">{results.skipped ?? 0}</div>
+                  <div className="text-xs text-muted-foreground">Skipped</div>
                 </div>
                 <div className="text-center p-3 bg-red-50 rounded-md">
-                  <div className="text-2xl font-bold text-red-600">{results.errors.length}</div>
+                  <div className="text-2xl font-bold text-red-600">{results.errors?.length ?? 0}</div>
                   <div className="text-xs text-muted-foreground">Errors</div>
                 </div>
               </div>
 
-              {results.errors.length > 0 && (
+              {results.errors?.length > 0 && (
                 <div className="max-h-48 overflow-y-auto">
-                  <h5 className="text-xs font-semibold mb-2 text-red-600">Error Details:</h5>
+                  <h5 className="text-xs font-semibold mb-2 text-red-600">Error details:</h5>
                   <div className="space-y-1">
                     {results.errors.map((error, idx) => (
                       <div key={`err-${error.row}-${idx}`} className="flex items-start space-x-2 text-xs p-2 bg-red-50 rounded">
                         <XCircle className="w-3 h-3 text-red-600 mt-0.5 flex-shrink-0" />
                         <div>
-                          <span className="font-medium">Row {error.row}:</span> {error.email} - {error.error}
+                          <span className="font-medium">Row {error.row}:</span> {error.email} — {error.error}
                         </div>
                       </div>
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {results.success.length > 0 && (
-                <div className="max-h-48 overflow-y-auto">
-                  <h5 className="text-xs font-semibold mb-2 text-green-600">Successfully Created:</h5>
-                  <div className="space-y-1">
-                    {results.success.slice(0, 5).map((success, idx) => (
-                      <div key={`ok-${success.row}-${idx}`} className="flex items-start space-x-2 text-xs p-2 bg-green-50 rounded">
-                        <CheckCircle className="w-3 h-3 text-green-600 mt-0.5 flex-shrink-0" />
-                        <div>
-                          <span className="font-medium">Row {success.row}:</span> {success.email} ({success.role})
-                        </div>
-                      </div>
-                    ))}
-                    {results.success.length > 5 && (
-                      <div className="text-xs text-muted-foreground text-center">
-                        ...and {results.success.length - 5} more
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
