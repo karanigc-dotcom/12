@@ -1,0 +1,639 @@
+"""Instagram DM Automation Bot — port of the InstaReply hybrid worker.
+
+Key adaptations from the source InstaReply app:
+- All persistent state moved from JSON files to MongoDB collections
+  (`ig_config` for cookies + settings, `ig_bot_state` for runtime stats,
+  `ig_activity` for the event feed, `ig_thread_replies` for per-thread
+  reply log).
+- Reply generation calls the in-process pipeline directly
+  (`services.bot_rule_engine.generate_reply`) instead of crossing an HTTP
+  boundary back to `/api/bot/simulate`.
+- Session-cookie storage state is materialised to a tmp file just-in-time
+  for Playwright (Playwright requires a path).
+
+The bot runs as a single asyncio task launched by /api/bot/automation/start.
+A second `Start` call returns 409. `Stop` cancels the task cleanly.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import random
+import tempfile
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+from core.database import db
+from services.bot_rule_engine import generate_reply
+
+logger = logging.getLogger('instagram_bot')
+
+IST = ZoneInfo('Asia/Kolkata')
+
+# ─── Constants ────────────────────────────────────────────────────────────
+
+DEFAULT_SETTINGS = {
+    'startHour': 10, 'startMinute': 0,
+    'endHour': 21, 'endMinute': 0,
+    'maxRepliesPerHour': 15,
+    'pollMin': 90, 'pollMax': 180,
+}
+
+HIGH_PRIORITY = ['price', 'cost', 'buy', 'purchase', 'order', 'rate', 'how much', 'payment', 'discount', 'offer']
+MEDIUM_PRIORITY = ['store', 'location', 'address', 'where', 'when', 'open', 'hours', 'delivery', 'available']
+
+ACTIVITY_MAX = 50
+THREAD_MAX_REPLIES = 10
+THREAD_MAX_THREADS = 50
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────────
+
+def now_ist() -> datetime:
+    return datetime.now(IST)
+
+
+def classify_priority(msg: str) -> str:
+    m = (msg or '').lower()
+    if any(kw in m for kw in HIGH_PRIORITY):
+        return 'high'
+    if any(kw in m for kw in MEDIUM_PRIORITY):
+        return 'medium'
+    return 'low'
+
+
+def reply_delay(priority: str) -> float:
+    if priority == 'high':
+        return random.uniform(3, 8)
+    if priority == 'medium':
+        return random.uniform(8, 20)
+    return random.uniform(15, 40)
+
+
+def typing_delay(text: str) -> float:
+    return min(len(text) / random.uniform(4, 6) + random.uniform(1, 3), 12)
+
+
+async def get_settings() -> dict:
+    doc = await db.ig_config.find_one({'_id': 'bot_settings'}, {'_id': 0})
+    return {**DEFAULT_SETTINGS, **(doc or {})}
+
+
+def is_active(settings: dict) -> bool:
+    t = now_ist()
+    start = settings['startHour'] * 60 + settings['startMinute']
+    end = settings['endHour'] * 60 + settings['endMinute']
+    cur = t.hour * 60 + t.minute
+    return start <= cur < end
+
+
+def is_wind_down(settings: dict) -> bool:
+    t = now_ist()
+    end = settings['endHour'] * 60 + settings['endMinute']
+    cur = t.hour * 60 + t.minute
+    return (end - 30) <= cur < end
+
+
+# ─── Cookie persistence (MongoDB instead of file) ────────────────────────
+
+async def save_cookies(cookies: list) -> dict:
+    """Persist IG cookies to MongoDB. Returns metadata (NOT the cookies)."""
+    cookie_map = {c.get('name'): c for c in cookies if c.get('name')}
+    has_session = bool(cookie_map.get('sessionid', {}).get('value'))
+    user_id = cookie_map.get('ds_user_id', {}).get('value', '')
+    await db.ig_config.update_one(
+        {'_id': 'session'},
+        {'$set': {
+            '_id': 'session',
+            'cookies': cookies,
+            'igUserId': user_id,
+            'hasSessionId': has_session,
+            'updatedAt': datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {'hasSessionId': has_session, 'igUserId': user_id, 'cookieCount': len(cookies)}
+
+
+async def load_session() -> Optional[dict]:
+    doc = await db.ig_config.find_one({'_id': 'session'}, {'_id': 0})
+    if not doc or not doc.get('cookies'):
+        return None
+    return doc
+
+
+def materialise_session_file(session_doc: dict) -> str:
+    """Write Playwright-compatible storage_state JSON to a tmp file, return
+    the path. Playwright doesn't accept dicts directly here."""
+    storage = {
+        'cookies': [
+            {
+                'name': c['name'], 'value': c['value'],
+                'domain': c.get('domain', '.instagram.com'),
+                'path': c.get('path', '/'),
+                'expires': int(c.get('expirationDate', -1)) if c.get('expirationDate') else -1,
+                'httpOnly': bool(c.get('httpOnly', False)),
+                'secure': bool(c.get('secure', True)),
+                'sameSite': (c.get('sameSite') or 'Lax').capitalize().replace('No_restriction', 'None'),
+            }
+            for c in (session_doc.get('cookies') or [])
+        ],
+        'origins': [],
+    }
+    fd, path = tempfile.mkstemp(suffix='.json', prefix='ig_session_')
+    with os.fdopen(fd, 'w') as f:
+        json.dump(storage, f)
+    return path
+
+
+# ─── Inbox reader (private API via aiohttp) ───────────────────────────────
+
+class InboxReader:
+    BASE = 'https://www.instagram.com/api/v1'
+
+    def __init__(self):
+        self.cookies: dict = {}
+        self.user_id: str = ''
+        self.headers: dict = {}
+
+    async def load(self) -> bool:
+        session = await load_session()
+        if not session:
+            return False
+        self.cookies = {c['name']: c['value'] for c in (session.get('cookies') or [])}
+        self.user_id = self.cookies.get('ds_user_id', '')
+        self.headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'X-CSRFToken': self.cookies.get('csrftoken', ''),
+            'X-IG-App-ID': '936619743392459',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': '*/*',
+            'Origin': 'https://www.instagram.com',
+            'Referer': 'https://www.instagram.com/direct/',
+        }
+        return bool(self.cookies.get('sessionid'))
+
+    async def get_inbox(self):
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            async with aiohttp.ClientSession(timeout=timeout, cookies=self.cookies, headers=self.headers) as s:
+                async with s.get(f'{self.BASE}/direct_v2/inbox/') as r:
+                    if r.status == 200:
+                        body = await r.json()
+                        return body.get('inbox', {}).get('threads', [])
+                    if r.status == 429:
+                        return 'rate_limited'
+                    if r.status in (401, 403):
+                        return 'session_expired'
+                    return None
+        except Exception as e:
+            logger.error('Inbox read error: %s', e)
+            return None
+
+
+# ─── Browser sender (Playwright) ──────────────────────────────────────────
+
+class MessageSender:
+    def __init__(self, session_doc: dict):
+        self.session_doc = session_doc
+        self.session_file: Optional[str] = None
+        self._pw = None
+        self.browser = None
+        self.context = None
+        self.page = None
+
+    async def start(self) -> bool:
+        from playwright.async_api import async_playwright
+        self.session_file = materialise_session_file(self.session_doc)
+        self._pw = await async_playwright().start()
+        try:
+            self.browser = await self._pw.chromium.launch(
+                headless=True,
+                args=[
+                    '--no-sandbox', '--disable-setuid-sandbox',
+                    '--disable-blink-features=AutomationControlled',
+                    '--disable-dev-shm-usage',
+                ],
+            )
+            self.context = await self.browser.new_context(
+                storage_state=self.session_file,
+                user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                viewport={'width': 420, 'height': 740},
+                locale='en-US', timezone_id='Asia/Kolkata',
+            )
+            await self.context.add_init_script(
+                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});window.chrome={runtime:{}};"
+            )
+            self.page = await self.context.new_page()
+            await self.page.goto('https://www.instagram.com/direct/inbox/', wait_until='domcontentloaded', timeout=30000)
+            await asyncio.sleep(5)
+            await self._dismiss_overlays()
+            if '/direct/' not in self.page.url:
+                await self.page.goto('https://www.instagram.com/direct/inbox/', wait_until='domcontentloaded', timeout=20000)
+                await asyncio.sleep(4)
+                await self._dismiss_overlays()
+            logger.info('Browser sender ready (url=%s)', self.page.url)
+            return True
+        except Exception as e:
+            logger.error('Browser init error: %s', e)
+            return False
+
+    async def _dismiss_overlays(self):
+        for sel in [
+            'button:has-text("Not Now")', 'button:has-text("Not now")',
+            'button:has-text("Continue")', 'div[role="button"]:has-text("Continue")',
+            'button[aria-label="Close"]', 'svg[aria-label="Close"]',
+        ]:
+            try:
+                btns = await self.page.query_selector_all(sel)
+                for b in btns:
+                    if await b.is_visible():
+                        await b.click(timeout=2000)
+                        await asyncio.sleep(0.6)
+            except Exception:
+                pass
+        try:
+            await self.page.keyboard.press('Escape')
+        except Exception:
+            pass
+
+    async def send(self, thread_id: str, text: str) -> bool:
+        try:
+            url = f'https://www.instagram.com/direct/t/{thread_id}/'
+            await self.page.goto(url, wait_until='domcontentloaded', timeout=20000)
+            await asyncio.sleep(random.uniform(3, 5))
+            try:
+                await self.page.wait_for_load_state('networkidle', timeout=8000)
+            except Exception:
+                pass
+            await self._dismiss_overlays()
+
+            from playwright.async_api import Error as PWError
+            input_loc = None
+            for sel in [
+                'div[role="textbox"][contenteditable="true"]',
+                'div[aria-label="Message"][contenteditable="true"]',
+                'div[aria-label*="Message"][contenteditable="true"]',
+                'div[contenteditable="true"][data-lexical-editor]',
+                'textarea[placeholder*="Message"]',
+                'div[contenteditable="true"]',
+            ]:
+                try:
+                    loc = self.page.locator(sel).first
+                    await loc.wait_for(state='visible', timeout=5000)
+                    input_loc = loc
+                    break
+                except Exception:
+                    continue
+            if not input_loc:
+                await self._screenshot('input_missing')
+                return False
+
+            clicked = False
+            for attempt in range(3):
+                try:
+                    await input_loc.click(timeout=8000)
+                    clicked = True
+                    break
+                except PWError:
+                    await self._dismiss_overlays()
+                    await asyncio.sleep(1)
+            if not clicked:
+                try:
+                    await input_loc.click(force=True, timeout=5000)
+                    clicked = True
+                except Exception:
+                    pass
+            if not clicked:
+                await self._screenshot('click_failed')
+                return False
+
+            await asyncio.sleep(random.uniform(0.5, 1.5))
+            await asyncio.sleep(typing_delay(text))
+            await self.page.keyboard.type(text, delay=random.randint(30, 70))
+            await asyncio.sleep(random.uniform(0.5, 1.5))
+            await self.page.keyboard.press('Enter')
+            await asyncio.sleep(random.uniform(2, 4))
+            return True
+        except Exception as e:
+            logger.error('Browser send error: %s', e)
+            await self._screenshot('send_exc')
+            return False
+
+    async def _screenshot(self, label: str):
+        try:
+            shot_id = f'{label}_{uuid.uuid4().hex[:6]}'
+            path = f'/tmp/ig_{shot_id}.png'
+            await self.page.screenshot(path=path, full_page=True)
+            # Persist the path so the admin UI can fetch it via /screenshot/<id>
+            await db.ig_screenshots.insert_one({
+                'id': shot_id, 'label': label, 'path': path,
+                'createdAt': datetime.now(timezone.utc).isoformat(),
+            })
+            logger.info('Debug screenshot saved: %s', path)
+        except Exception as e:
+            logger.error('Screenshot save failed: %s', e)
+
+    async def close(self):
+        try:
+            if self.browser:
+                await self.browser.close()
+            if self._pw:
+                await self._pw.stop()
+            if self.session_file and os.path.exists(self.session_file):
+                os.remove(self.session_file)
+        except Exception:
+            pass
+
+
+# ─── Bot orchestrator ─────────────────────────────────────────────────────
+
+class InstagramBot:
+    def __init__(self):
+        self.reader = InboxReader()
+        self.sender: Optional[MessageSender] = None
+        self.running = False
+        self.paused = False
+        self.pause_reason = ''
+        self.stats = {
+            'totalChecked': 0, 'totalReplied': 0, 'totalSkipped': 0,
+            'errors': 0, 'lastPoll': None, 'startedAt': None, 'status': 'stopped',
+        }
+        self.replies_this_hour = 0
+        self.hour_start = time.time()
+        self.replied_today: dict[str, str] = {}  # username → date string
+
+    async def _log(self, kind: str, message: str) -> None:
+        await db.ig_activity.insert_one({
+            'id': str(uuid.uuid4()),
+            'kind': kind,
+            'message': message,
+            'ts': now_ist().isoformat(),
+        })
+
+    async def _log_thread_reply(self, thread_id: str, username: str, incoming: str, reply: str, source: str) -> None:
+        await db.ig_thread_replies.update_one(
+            {'threadId': thread_id},
+            {
+                '$set': {'threadId': thread_id, 'username': username, 'lastTs': now_ist().isoformat()},
+                '$push': {'replies': {
+                    '$each': [{
+                        'ts': now_ist().isoformat(),
+                        'incoming': (incoming or '')[:500],
+                        'reply': (reply or '')[:500],
+                        'source': source or 'ai',
+                    }],
+                    '$slice': -THREAD_MAX_REPLIES,
+                }},
+            },
+            upsert=True,
+        )
+
+    async def _save_state(self) -> None:
+        await db.ig_config.update_one(
+            {'_id': 'bot_state'},
+            {'$set': {**self.stats, 'updatedAt': datetime.now(timezone.utc).isoformat()}},
+            upsert=True,
+        )
+
+    async def start(self) -> None:
+        self.running = True
+        self.stats['startedAt'] = now_ist().isoformat()
+        self.stats['status'] = 'starting'
+        await self._save_state()
+        await self._log('info', 'Bot starting…')
+
+        if not await self.reader.load():
+            self.stats['status'] = 'needs_login'
+            self.pause_reason = 'No session — import cookies first.'
+            self.paused = True
+            await self._save_state()
+            await self._log('error', 'No session found — import cookies first')
+            self.running = False
+            return
+
+        session = await load_session()
+        self.sender = MessageSender(session)
+        self.stats['status'] = 'starting browser…'
+        await self._save_state()
+        if not await self.sender.start():
+            await self._log('warn', 'Playwright browser failed to start')
+        else:
+            await self._log('info', 'Browser sender ready')
+
+        threads = await self.reader.get_inbox()
+        if threads in ('rate_limited', 'session_expired', None):
+            if threads == 'session_expired':
+                self.stats['status'] = 'session_expired'
+                self.pause_reason = 'Session expired — re-import cookies.'
+                self.paused = True
+                await self._save_state()
+                await self._log('error', 'Session expired — re-import cookies')
+                if self.sender:
+                    await self.sender.close()
+                self.running = False
+                return
+            await self._log('warn', f'Inbox check returned: {threads}')
+        else:
+            await self._log('info', f'Bot running — {len(threads)} threads in inbox')
+
+        self.stats['status'] = 'running'
+        await self._save_state()
+
+        try:
+            await self._loop()
+        finally:
+            self.running = False
+            self.stats['status'] = 'stopped'
+            await self._save_state()
+            await self._log('info', 'Bot stopped')
+            if self.sender:
+                await self.sender.close()
+
+    async def _loop(self) -> None:
+        while self.running:
+            try:
+                settings = await get_settings()
+                if not is_active(settings):
+                    self.stats['status'] = 'sleeping (outside active hours)'
+                    await self._save_state()
+                    await asyncio.sleep(random.randint(600, 900))
+                    continue
+
+                if time.time() - self.hour_start > 3600:
+                    self.replies_this_hour = 0
+                    self.hour_start = time.time()
+
+                if self.replies_this_hour >= settings['maxRepliesPerHour']:
+                    self.stats['status'] = 'hourly limit reached'
+                    await self._save_state()
+                    await asyncio.sleep(random.randint(180, 360))
+                    continue
+
+                self.stats['status'] = 'checking inbox'
+                self.stats['lastPoll'] = now_ist().isoformat()
+                await self._save_state()
+
+                threads = await self.reader.get_inbox()
+                if threads == 'rate_limited':
+                    self.stats['status'] = 'rate limited (waiting 10 min)'
+                    await self._save_state()
+                    await asyncio.sleep(600)
+                    continue
+                if threads == 'session_expired':
+                    self.pause_reason = 'Session expired — re-import cookies.'
+                    self.stats['status'] = 'session_expired'
+                    await self._save_state()
+                    self.running = False
+                    return
+                if threads is None:
+                    self.stats['errors'] += 1
+                    await asyncio.sleep(120)
+                    continue
+
+                try:
+                    threads.sort(key=lambda t: int(t.get('last_activity_at') or 0), reverse=True)
+                except Exception:
+                    pass
+
+                for thread in threads:
+                    if not self.running:
+                        break
+                    users = thread.get('users') or []
+                    username = users[0].get('username', 'unknown') if users else 'unknown'
+                    thread_id = thread.get('thread_id', '')
+                    last = thread.get('last_permanent_item') or {}
+                    text = last.get('text', '')
+                    uid = last.get('user_id', 0)
+                    if str(uid) == str(self.reader.user_id):
+                        continue
+                    if last.get('item_type') != 'text' or not text:
+                        continue
+                    self.stats['totalChecked'] += 1
+
+                    today = now_ist().strftime('%Y-%m-%d')
+                    if self.replied_today.get(username) == today:
+                        self.stats['totalSkipped'] += 1
+                        await self._log('skipped', f'@{username} — already replied today')
+                        continue
+
+                    priority = classify_priority(text)
+                    delay = reply_delay(priority)
+                    if is_wind_down(settings):
+                        delay += random.uniform(60, 180)
+                    if random.random() < 0.03:
+                        await asyncio.sleep(random.randint(300, 900))
+
+                    remaining = int(delay)
+                    while remaining > 0 and self.running:
+                        self.stats['status'] = f'replying to @{username} in {remaining}s'
+                        await self._save_state()
+                        step = min(2, remaining)
+                        await asyncio.sleep(step)
+                        remaining -= step
+
+                    reply = await generate_reply(text, customer_name=username)
+                    self.stats['status'] = f'sending to @{username}…'
+                    await self._save_state()
+                    success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                    if success:
+                        self.replied_today[username] = today
+                        self.replies_this_hour += 1
+                        self.stats['totalReplied'] += 1
+                        self.stats['status'] = f'sent to @{username} ✓'
+                        await self._save_state()
+                        await self._log('replied', f'Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                        await self._log_thread_reply(thread_id, username, text, reply['response'], reply['source'])
+                        await asyncio.sleep(random.uniform(8, 15))
+                    else:
+                        self.stats['errors'] += 1
+                        self.stats['status'] = f'send failed @{username}'
+                        await self._save_state()
+                        await self._log('error', f'Send failed @{username}')
+
+                interval = random.randint(settings['pollMin'], settings['pollMax'])
+                self.stats['status'] = f'next check in {interval}s'
+                await self._save_state()
+                await asyncio.sleep(interval)
+            except Exception as e:
+                logger.exception('Loop error: %s', e)
+                self.stats['errors'] += 1
+                self.stats['status'] = f'error: {str(e)[:80]}'
+                await self._save_state()
+                await asyncio.sleep(60)
+
+    async def stop(self) -> None:
+        self.running = False
+        self.stats['status'] = 'stopping'
+        await self._save_state()
+        if self.sender:
+            await self.sender.close()
+
+
+# ─── Singleton + lifecycle ────────────────────────────────────────────────
+
+_bot: Optional[InstagramBot] = None
+_task: Optional[asyncio.Task] = None
+
+
+async def start_bot() -> dict:
+    global _bot, _task
+    if _bot and _bot.running:
+        return {'error': 'Bot is already running'}
+    _bot = InstagramBot()
+    _task = asyncio.create_task(_bot.start())
+    return {'message': 'Bot started'}
+
+
+async def stop_bot() -> dict:
+    global _bot, _task
+    if _bot:
+        await _bot.stop()
+    if _task:
+        _task.cancel()
+        try:
+            await _task
+        except asyncio.CancelledError:
+            pass
+    _bot, _task = None, None
+    return {'message': 'Bot stopped'}
+
+
+async def get_status() -> dict:
+    settings = await get_settings()
+    if _bot:
+        return {
+            **_bot.stats,
+            'running': _bot.running,
+            'paused': _bot.paused,
+            'pauseReason': _bot.pause_reason,
+            'sessionExists': True,
+            'activeHours': is_active(settings),
+            'currentTimeIst': now_ist().strftime('%Y-%m-%d %H:%M:%S'),
+            'settings': settings,
+        }
+    state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0}) or {}
+    session_exists = await db.ig_config.count_documents({'_id': 'session'}) > 0
+    return {
+        'running': False,
+        'paused': False,
+        'pauseReason': '',
+        'sessionExists': session_exists,
+        'activeHours': is_active(settings),
+        'currentTimeIst': now_ist().strftime('%Y-%m-%d %H:%M:%S'),
+        'status': state.get('status', 'stopped'),
+        'totalChecked': state.get('totalChecked', 0),
+        'totalReplied': state.get('totalReplied', 0),
+        'totalSkipped': state.get('totalSkipped', 0),
+        'errors': state.get('errors', 0),
+        'lastPoll': state.get('lastPoll'),
+        'startedAt': state.get('startedAt'),
+        'settings': settings,
+    }

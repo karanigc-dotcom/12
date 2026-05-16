@@ -40,6 +40,7 @@ import BotRules from '@/components/bot/BotRules';
 import BotNLRules from '@/components/bot/BotNLRules';
 import BotSimulator from '@/components/bot/BotSimulator';
 import BotInstagram from '@/components/bot/BotInstagram';
+import BotAutomation from '@/components/bot/BotAutomation';
 import { Zap, MessageSquareText, FlaskConical, Instagram } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -66,6 +67,7 @@ const navGroups = [
       { path: '/admin/bot/rules', label: 'Bot · Reply Rules', icon: Zap, bot: true },
       { path: '/admin/bot/nl-rules', label: 'Bot · NL Builder', icon: MessageSquareText, bot: true },
       { path: '/admin/bot/simulator', label: 'Bot · Simulator', icon: FlaskConical, bot: true },
+      { path: '/admin/bot/automation', label: 'Bot · DM Automation', icon: Bot, bot: true, adminOnly: true },
       { path: '/admin/bot/instagram', label: 'Bot · Instagram', icon: Instagram, bot: true, adminOnly: true },
     ],
   },
@@ -234,6 +236,7 @@ const AdminDashboard = () => {
             <Route path="/bot/rules" element={<BotRules />} />
             <Route path="/bot/nl-rules" element={<BotNLRules />} />
             <Route path="/bot/simulator" element={<BotSimulator />} />
+            <Route path="/bot/automation" element={<BotAutomation />} />
             <Route path="/bot/instagram" element={<BotInstagram />} />
             <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
             <Route path="/attendance" element={<AttendanceReport />} />

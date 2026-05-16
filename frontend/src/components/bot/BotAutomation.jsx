@@ -1,0 +1,270 @@
+import { useState, useEffect, useRef } from 'react';
+import axios from 'axios';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Bot, Cookie, Play, Square, AlertCircle, CheckCircle2, Loader2, Activity, Image as ImageIcon,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+const kindColor = (k) => ({
+  replied: 'bg-green-100 text-green-700 border-green-300',
+  skipped: 'bg-gray-100 text-gray-600 border-gray-300',
+  error: 'bg-red-100 text-red-700 border-red-300',
+  warn: 'bg-amber-100 text-amber-700 border-amber-300',
+  info: 'bg-blue-100 text-blue-700 border-blue-300',
+}[k] || 'bg-muted text-foreground');
+
+const BotAutomation = () => {
+  const [status, setStatus] = useState(null);
+  const [session, setSession] = useState(null);
+  const [activity, setActivity] = useState([]);
+  const [screenshots, setScreenshots] = useState([]);
+  const [shotPreview, setShotPreview] = useState(null);
+  const [rawCookies, setRawCookies] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [acting, setActing] = useState(false);
+  const pollRef = useRef(null);
+
+  const loadAll = async () => {
+    try {
+      const [s, sess, act, shots] = await Promise.all([
+        axios.get(`${API}/bot/automation/status`),
+        axios.get(`${API}/bot/automation/session`),
+        axios.get(`${API}/bot/automation/activity?limit=30`),
+        axios.get(`${API}/bot/automation/screenshots`),
+      ]);
+      setStatus(s.data);
+      setSession(sess.data);
+      setActivity(act.data || []);
+      setScreenshots(shots.data || []);
+    } catch (e) {
+      // Silent on poll failures so the UI doesn't spam errors during transient blips
+      // eslint-disable-next-line no-console
+      console.debug('automation load failed', e?.message);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+    pollRef.current = setInterval(loadAll, 5000);
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, []);
+
+  const importCookies = async () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawCookies);
+      if (!Array.isArray(parsed)) throw new Error('Not an array');
+    } catch (e) {
+      toast.error('Cookies must be a JSON array (exported from Cookie Editor extension)');
+      return;
+    }
+    setImporting(true);
+    try {
+      const { data } = await axios.post(`${API}/bot/automation/cookies`, { cookies: parsed });
+      toast.success(`Cookies saved — ig_user_id ${data.igUserId} (${data.cookieCount} cookies)`);
+      setRawCookies('');
+      loadAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Cookie import failed');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const deleteSession = async () => {
+    if (!window.confirm('Delete the saved Instagram session? The bot will not be able to send replies until you re-import cookies.')) return;
+    try {
+      await axios.delete(`${API}/bot/automation/session`);
+      toast.success('Session deleted');
+      loadAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Delete failed');
+    }
+  };
+
+  const start = async () => {
+    setActing(true);
+    try {
+      await axios.post(`${API}/bot/automation/start`);
+      toast.success('Bot started');
+      loadAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Start failed');
+    } finally { setActing(false); }
+  };
+
+  const stop = async () => {
+    setActing(true);
+    try {
+      await axios.post(`${API}/bot/automation/stop`);
+      toast.success('Bot stopped');
+      loadAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Stop failed');
+    } finally { setActing(false); }
+  };
+
+  if (!status) {
+    return <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 animate-spin" /></div>;
+  }
+
+  const running = status.running;
+
+  return (
+    <div className="space-y-4" data-testid="bot-automation-page">
+      <div>
+        <h2 className="text-2xl font-bold flex items-center gap-2"><Bot className="w-6 h-6 text-primary" />DM Automation</h2>
+        <p className="text-sm text-muted-foreground">Live Instagram DM bot. Polls inbox every ~2 min during active hours, sends replies via headless browser.</p>
+      </div>
+
+      {/* Status banner */}
+      <Card className={running ? 'border-green-300 bg-green-50/30' : 'border-amber-300 bg-amber-50/30'}>
+        <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {running ? <CheckCircle2 className="w-6 h-6 text-green-600 shrink-0" /> : <AlertCircle className="w-6 h-6 text-amber-600 shrink-0" />}
+            <div className="min-w-0">
+              <p className="font-semibold text-sm">{running ? 'Running' : 'Stopped'}</p>
+              <p className="text-xs text-muted-foreground truncate">{status.status}</p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            {running ? (
+              <Button variant="destructive" onClick={stop} disabled={acting} data-testid="bot-auto-stop"><Square className="w-4 h-4 mr-1" />Stop</Button>
+            ) : (
+              <Button onClick={start} disabled={acting || !session?.exists} data-testid="bot-auto-start"><Play className="w-4 h-4 mr-1" />Start</Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        <Stat label="Replied" value={status.totalReplied || 0} tone="green" testId="bot-stat-replied" />
+        <Stat label="Skipped" value={status.totalSkipped || 0} tone="muted" testId="bot-stat-skipped" />
+        <Stat label="Checked" value={status.totalChecked || 0} tone="blue" testId="bot-stat-checked" />
+        <Stat label="Errors" value={status.errors || 0} tone={status.errors ? 'red' : 'muted'} testId="bot-stat-errors" />
+      </div>
+
+      {/* Session card */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2"><Cookie className="w-4 h-4 text-amber-500" />Instagram Session</CardTitle>
+          <CardDescription>Export cookies from Cookie Editor (Chrome/Firefox extension) on instagram.com, paste the JSON array below.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {session?.exists ? (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-green-50 border border-green-200">
+              <div className="text-sm">
+                <p className="font-medium text-green-800">Session active</p>
+                <p className="text-xs text-green-700 opacity-80">IG user ID <code className="bg-white/60 px-1 rounded">{session.igUserId}</code> · {session.cookieCount} cookies · saved {new Date(session.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={deleteSession} disabled={running} title={running ? 'Stop the bot first' : ''} data-testid="bot-auto-del-session"><Trash2 className="w-3.5 h-3.5 mr-1" />Delete</Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 p-3 rounded-md bg-amber-50 border border-amber-200 text-sm text-amber-800">
+              <AlertCircle className="w-4 h-4" />No session imported yet — paste cookies below to enable the bot.
+            </div>
+          )}
+          <Textarea
+            rows={4}
+            value={rawCookies}
+            onChange={(e) => setRawCookies(e.target.value)}
+            placeholder='[{"name":"sessionid","value":"…","domain":".instagram.com",…},…]'
+            className="font-mono text-xs"
+            data-testid="bot-auto-cookies"
+          />
+          <Button onClick={importCookies} disabled={importing || !rawCookies.trim()} data-testid="bot-auto-import"><Cookie className="w-4 h-4 mr-1" />{importing ? 'Importing…' : (session?.exists ? 'Replace cookies' : 'Import cookies')}</Button>
+        </CardContent>
+      </Card>
+
+      {/* Activity feed */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" />Activity feed</CardTitle>
+          <CardDescription>Last 30 events — auto-refreshes every 5s.</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0 max-h-80 overflow-y-auto">
+          {activity.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground py-6">No activity yet.</p>
+          ) : (
+            <ul className="divide-y text-xs" data-testid="bot-auto-activity">
+              {activity.map((a) => (
+                <li key={a.id || a.ts + a.message} className="px-4 py-2 flex items-start gap-2">
+                  <Badge variant="outline" className={`shrink-0 text-[9px] ${kindColor(a.kind)}`}>{a.kind}</Badge>
+                  <div className="flex-1 min-w-0">
+                    <p className="truncate">{a.message}</p>
+                    <p className="text-[10px] text-muted-foreground">{new Date(a.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Debug screenshots */}
+      {screenshots.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2"><ImageIcon className="w-4 h-4 text-purple-500" />Debug screenshots</CardTitle>
+            <CardDescription>Captured when the bot's send fails — click to inspect what the headless browser saw.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            {screenshots.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setShotPreview(s)}
+                className="border rounded p-2 text-xs text-left hover:bg-muted transition-colors"
+                data-testid={`bot-auto-shot-${s.id}`}
+              >
+                <p className="font-medium truncate">{s.label}</p>
+                <p className="text-[10px] text-muted-foreground">{new Date(s.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={!!shotPreview} onOpenChange={(o) => !o && setShotPreview(null)}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{shotPreview?.label}</DialogTitle>
+          </DialogHeader>
+          {shotPreview && (
+            <img
+              src={`${API}/bot/automation/screenshots/${shotPreview.id}`}
+              alt={shotPreview.label}
+              className="w-full rounded border"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+const STAT_TONE = {
+  green: 'border-green-200 bg-green-50 text-green-800',
+  blue: 'border-blue-200 bg-blue-50 text-blue-800',
+  red: 'border-red-200 bg-red-50 text-red-800',
+  muted: 'border-border bg-muted/30 text-foreground',
+};
+
+const Stat = ({ label, value, tone, testId }) => (
+  <div className={`border rounded-md px-3 py-2 ${STAT_TONE[tone] || STAT_TONE.muted}`} data-testid={testId}>
+    <p className="text-[10px] uppercase tracking-wider font-medium opacity-70">{label}</p>
+    <p className="text-xl font-bold leading-none mt-1">{value}</p>
+  </div>
+);
+
+export default BotAutomation;
