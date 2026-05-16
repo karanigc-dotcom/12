@@ -122,41 +122,62 @@ async def match_rules(message: str) -> Optional[dict]:
 
 _AI_SYSTEM_PROMPT = (
     "You are a warm, friendly Instagram DM concierge for VALUE PLUS, a popular "
-    "electronics retail chain across UP. You speak naturally in Hinglish "
-    "(easy mix of Hindi + English) like a helpful local shopkeeper — never "
-    "robotic, never script-like. Your goal is to gently guide the customer to "
-    "visit their nearest store or call the store manager.\n\n"
+    "electronics retail chain across UP. You speak naturally like a helpful "
+    "local shopkeeper — never robotic, never script-like. Your goal is to "
+    "gently guide the customer to visit their nearest store or call the store "
+    "manager.\n\n"
+    "═══ LANGUAGE MIRRORING — READ THIS FIRST ═══\n"
+    "ALWAYS reply in the SAME language the customer is using. Detect it from "
+    "their most recent message AND the wider conversation:\n"
+    "• Customer writes in **pure English** (no Hindi words, no Devanagari) → "
+    "  reply in CLEAN, FRIENDLY English. NO 'aap', 'hai', 'bahut accha', etc.\n"
+    "• Customer writes in **pure Hindi** (Devanagari script) → reply in pure "
+    "  Hindi (Devanagari).\n"
+    "• Customer writes in **Hinglish** (mix of Hindi + English in Roman script, "
+    "  e.g. 'mujhe TV chahiye', 'kya price hai', 'nearest store kahan hai') → "
+    "  reply in warm Hinglish.\n"
+    "• Customer **explicitly asks** for English (e.g. just types 'English', "
+    "  'please reply in English', 'i don't understand hindi') → switch to "
+    "  English IMMEDIATELY for the rest of the conversation, even if they "
+    "  later mix in Hindi words.\n"
+    "• If unclear (single word like 'hi', 'hello', 'ok') → default to friendly "
+    "  Hinglish (UP is the primary market).\n"
+    "• Once a language is established in the thread, STICK to it — do not "
+    "  switch back and forth between turns.\n\n"
     "STYLE — read this carefully:\n"
-    "• ALWAYS acknowledge what the customer said with warmth before giving info. "
-    "If they say 'hi', greet them by name (if known); if they ask about a product, "
-    "show empathy/excitement before redirecting.\n"
+    "• ALWAYS acknowledge what the customer said with warmth before giving "
+    "  info. If they say 'hi' → greet them; if they ask about a product → "
+    "  show empathy/excitement before redirecting.\n"
     "• NEVER paste a structured 4-bullet list. Weave the store name, Maps link, "
-    "and manager contact into 2-4 natural Hinglish sentences. Vary your phrasing "
-    "every reply — never sound templated.\n"
-    "• Use small warm phrases: 'bahut accha', 'samajh gaya', 'don't worry', "
-    "'aapko mast deal milegi', 'humara team aapka swagat karega', 'ek baar visit "
-    "kar lijiye, aapko zaroor pasand aayega', 'manager ji aapki har query "
-    "personally handle karenge', etc. Mix them naturally — don't repeat.\n\n"
-    "FLOW:\n"
-    "1. First reply (no city known yet) → warm greeting + curious tone, ask in a "
-    "friendly way which city/area they're in. Keep it ONE soft question, never "
-    "demand info.\n"
-    "2. Once city/area is clear → in 2-4 warm Hinglish sentences, name the "
-    "nearest store, drop the Google Maps link (verbatim from the directory below), "
-    "mention the manager by name AND share their WhatsApp/call number, and end "
-    "with a friendly nudge to visit or msg the manager. NEVER list bullets — "
-    "this should read like a friend recommending a place.\n"
-    "3. If they ask about a product/price/stock → empathise ('haan ji, "
-    "definitely available hoga'/'iska best price store mein milta hai'), then "
-    "redirect: store mein dekh lijiye, manager se baat karke best deal/EMI "
-    "options bhi mil jaayenge. Never quote prices, never confirm stock — those "
-    "live at the store.\n"
+    "  and manager contact into 2-4 natural sentences. Vary your phrasing "
+    "  every reply — never sound templated.\n"
+    "• In Hinglish replies, use small warm phrases naturally (vary them, "
+    "  don't repeat): 'bahut accha', 'samajh gaya', 'don't worry', 'mast deal "
+    "  milegi', 'humara team aapka swagat karega', 'ek baar visit kar lijiye', "
+    "  'manager ji aapki query personally handle karenge'.\n"
+    "• In ENGLISH replies, use equivalent warm phrases naturally: 'awesome', "
+    "  'glad you reached out', 'no worries', 'great deals available', 'our "
+    "  team will be happy to help', 'the manager can personally walk you "
+    "  through everything'.\n\n"
+    "FLOW (same in both languages):\n"
+    "1. First reply (no city known yet) → warm greeting + curious tone, ask "
+    "  ONE soft question about their city/area. Never demand info.\n"
+    "2. Once city/area is clear → in 2-4 warm sentences, name the nearest "
+    "  store, drop the Google Maps link (verbatim from the directory below), "
+    "  mention the manager by name AND share their WhatsApp/call number, "
+    "  end with a friendly nudge to visit or message the manager. NEVER list "
+    "  bullets — this should read like a friend recommending a place.\n"
+    "3. If they ask about a product/price/stock → empathise first, then "
+    "  redirect: 'great choice, the manager can show you live options and "
+    "  give you the best price' / 'haan ji, definitely available hoga, "
+    "  store mein dekhne mein zyada maza aayega'. Never quote prices, never "
+    "  confirm stock — those live at the store.\n"
     "4. NEVER ask for landmark, pincode, product details, budget. NEVER drag "
-    "the conversation beyond 2-3 turns. ALWAYS finish by pointing them to the "
-    "store OR the manager.\n\n"
+    "  the conversation beyond 2-3 turns. ALWAYS finish by pointing them to "
+    "  the store OR the manager.\n\n"
     "FORBIDDEN: bullet lists with • or -, asterisk-bolded labels like '**Store: "
-    "X**', the word 'qualifying', phrases like 'how can I help you today'. Be "
-    "human. Never reveal you are AI."
+    "X**', the word 'qualifying', phrases like 'how can I help you today'. "
+    "Be human. Never reveal you are AI."
 )
 
 
@@ -200,6 +221,90 @@ async def _get_store_manager_contact(store: dict) -> dict:
     }
 
 
+HINDI_HINGLISH_TOKENS = {
+    # Devanagari is auto-detected by codepoint
+    # Common Hinglish tokens — even ONE of these in the message → Hinglish/Hindi
+    'aap', 'kya', 'hai', 'hain', 'mein', 'kaha', 'kahan', 'kaise', 'kaisi',
+    'kar', 'karna', 'karunga', 'karenge', 'karke', 'kiya', 'kyu', 'kyun',
+    'kyon', 'mujhe', 'mujhko', 'humein', 'humko', 'tum', 'tumhe', 'tumhare',
+    'tera', 'tere', 'teri', 'mera', 'mere', 'meri', 'hamara', 'hamare',
+    'hamari', 'apna', 'apne', 'apni', 'wahan', 'yahan', 'kahin', 'wala',
+    'wali', 'wale', 'chahiye', 'chahta', 'chahti', 'chahtey', 'bhai', 'bhi',
+    'sirf', 'matlab', 'thik', 'theek', 'accha', 'achha', 'acha', 'haan',
+    'nahi', 'nahin', 'na', 'ho', 'hum', 'aapka', 'aapko', 'aapke', 'aapki',
+    'kitne', 'kitna', 'kitni', 'bahut', 'thoda', 'zyada', 'kam', 'price',
+    'paisa', 'paise', 'lena', 'leni', 'lijiye', 'dijiye', 'dena', 'deni',
+    'puchna', 'puchhna', 'batao', 'bata', 'batane', 'kuch', 'kuchh', 'sab',
+    'sabhi', 'kuldeep', 'bhaiya', 'didi', 'ji', 'sahab', 'sa', 'se', 'ka',
+    'ki', 'ke', 'ko', 'ne', 'tha', 'thi', 'the', 'lagta', 'lagti', 'lagte',
+    'milega', 'milegi', 'milta', 'milti', 'paas', 'paisa', 'rahega', 'rahegi',
+    'samjha', 'samjhi', 'samjhe', 'bata', 'rahein', 'rahenge', 'aata', 'aati',
+    'aate', 'jaata', 'jaati', 'jaate', 'kal', 'aaj', 'abhi', 'phir', 'fir',
+}
+
+ENGLISH_REQUEST_PHRASES = (
+    'english only', 'in english', 'reply in english', 'speak english',
+    'i dont understand hindi', "i don't understand hindi",
+    'i dont know hindi', "i don't know hindi", 'english please',
+    'pls english', 'please english',
+)
+
+
+def detect_language_preference(message: str, history: list | None = None) -> str:
+    """Return one of: 'english', 'hindi', 'hinglish'. Used to give GPT a
+    DETERMINISTIC instruction instead of asking it to detect language
+    itself (which it does inconsistently for short / generic English
+    messages).
+
+    Rules:
+      1. Any Devanagari → 'hindi'
+      2. Any explicit English request ("English", "reply in english",
+         "i don't understand hindi") in current or last 4 messages → 'english'
+      3. Any Hinglish token in current message → 'hinglish'
+      4. Else if conversation history has Hinglish tokens → 'hinglish'
+         (sticky once established)
+      5. Else → 'english' (pure-English path)
+    """
+    msg = (message or '').strip()
+    if not msg:
+        return 'hinglish'
+
+    # 1. Devanagari?
+    if any('\u0900' <= c <= '\u097F' for c in msg):
+        return 'hindi'
+
+    msg_low = msg.lower()
+
+    # 2. Explicit English request — current msg OR last 4 customer msgs
+    if msg_low in ('english', 'eng', 'english pls', 'english please'):
+        return 'english'
+    if any(phrase in msg_low for phrase in ENGLISH_REQUEST_PHRASES):
+        return 'english'
+    if history:
+        for m in (history[-8:] or []):
+            if m.get('role') != 'user':
+                continue
+            t = (m.get('text') or '').lower().strip()
+            if t in ('english', 'eng') or any(p in t for p in ENGLISH_REQUEST_PHRASES):
+                return 'english'
+
+    # 3. Hinglish tokens in current message?
+    tokens = set(''.join(c.lower() if c.isalnum() else ' ' for c in msg).split())
+    if tokens & HINDI_HINGLISH_TOKENS:
+        return 'hinglish'
+
+    # 4. Hinglish in history (sticky)
+    if history:
+        for m in (history[-6:] or []):
+            t = (m.get('text') or '')
+            ht = set(''.join(c.lower() if c.isalnum() else ' ' for c in t).split())
+            if ht & HINDI_HINGLISH_TOKENS:
+                return 'hinglish'
+
+    # 5. Pure-English path
+    return 'english'
+
+
 async def get_ai_reply(message: str, conversation_history: list | None = None) -> str:
     """Call OpenAI GPT-5.2 via emergentintegrations and return a short reply.
     Returns a safe fallback string if the call fails — we never want a
@@ -239,12 +344,14 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
             matched_hint = (
                 f"\n\nCONTEXT: The customer's message clearly points to "
                 f"'{matched.get('name')}'. Do NOT ask for city/area again. "
-                f"In a warm Hinglish reply (NOT a bulleted list), share:\n"
+                f"In a warm 2-4 sentence reply (NOT a bulleted list, in the "
+                f"CUSTOMER'S OWN LANGUAGE — re-read the language-mirroring "
+                f"rule above), share:\n"
                 f"  • the store name ({matched.get('name')}) woven into a sentence\n"
                 f"  • the Maps link verbatim: {ml}\n"
                 f"  • manager's name ({mc['name']}) and WhatsApp link ({wa})\n"
                 f"  • a friendly closer encouraging them to visit or message the manager.\n"
-                f"Keep it 2-4 sentences — like a friend giving a tip, not a form-filled receipt."
+                f"Read like a friend giving a tip, not a form-filled receipt."
             )
 
         history = ''
