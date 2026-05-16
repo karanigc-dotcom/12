@@ -305,15 +305,48 @@ def detect_language_preference(message: str, history: list | None = None) -> str
     return 'english'
 
 
+_LANGUAGE_OVERRIDE_PROMPTS = {
+    'english': (
+        "⚠️ LANGUAGE LOCK FOR THIS REPLY — NON-NEGOTIABLE:\n"
+        "The customer is communicating in ENGLISH. You MUST reply in CLEAN, "
+        "NATURAL ENGLISH only. ABSOLUTELY DO NOT use any Hindi/Hinglish words "
+        "such as: aap, hai, hain, kya, mein, kahan, accha, bahut, ji, bhai, "
+        "didi, mast, theek, chahiye, nahi, haan, sahab, milegi, lijiye, dijiye, "
+        "sahab. NO Devanagari. NO Hinglish slang. Reply EXACTLY as a polite "
+        "English-speaking shop concierge would. If you slip even one Hindi "
+        "word, the reply is wrong.\n\n"
+    ),
+    'hindi': (
+        "⚠️ LANGUAGE LOCK FOR THIS REPLY — NON-NEGOTIABLE:\n"
+        "The customer wrote in pure Hindi (Devanagari script). Reply in pure "
+        "Hindi using Devanagari script only. No English transliteration.\n\n"
+    ),
+    'hinglish': (
+        "⚠️ LANGUAGE LOCK FOR THIS REPLY — NON-NEGOTIABLE:\n"
+        "The customer is using Hinglish (mix of Hindi + English in Roman "
+        "script). Reply in warm, conversational Hinglish — sprinkle natural "
+        "Hindi words (aap, hai, accha, bahut, ji, mast, chahiye, milegi) "
+        "while keeping the structure friendly and clear.\n\n"
+    ),
+}
+
+
 async def get_ai_reply(message: str, conversation_history: list | None = None) -> str:
     """Call OpenAI GPT-5.2 via emergentintegrations and return a short reply.
     Returns a safe fallback string if the call fails — we never want a
-    runtime error to break the simulator or the live bot."""
+    runtime error to break the simulator or the live bot.
+
+    Uses `detect_language_preference()` to pin the reply language
+    deterministically — the LLM was inconsistent at detecting language
+    for short messages like 'hi' / 'hello' and would default to Hinglish."""
+    detected_lang = detect_language_preference(message, conversation_history)
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
         api_key = os.environ.get('EMERGENT_LLM_KEY', '').strip()
         if not api_key:
             logger.warning('EMERGENT_LLM_KEY not configured — returning fallback reply')
+            if detected_lang == 'english':
+                return "Hi! Which city or area are you in? I'll share the nearest VALUE PLUS store details and the manager's contact so they can help you personally."
             return "Hi! Aap kis city ya area se hain? Main aapko nearest VALUE PLUS store ki details bhej deta hu — manager ji aapki har query personally handle karenge!"
 
         stores = await db.stores.find({}, {'_id': 0}).to_list(200)
@@ -363,6 +396,7 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
             )
 
         system_msg = (
+            f"{_LANGUAGE_OVERRIDE_PROMPTS.get(detected_lang, '')}"
             f"{_AI_SYSTEM_PROMPT}\n\n"
             f"=== VALUE PLUS Store Directory ({len(stores)} stores) ===\n"
             f"{chr(10).join(directory_lines) if directory_lines else '(no stores configured)'}"
@@ -375,9 +409,16 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
             system_message=system_msg,
         ).with_model('openai', 'gpt-5.2')
         reply = await chat.send_message(UserMessage(text=message))
-        return (reply or '').strip() or "Hi! Aap kis area se hain? Main aapko nearest store ki details bhej deta hu."
+        cleaned = (reply or '').strip()
+        if cleaned:
+            return cleaned
+        if detected_lang == 'english':
+            return "Hi! Which area are you in? I'll share the nearest store details right away."
+        return "Hi! Aap kis area se hain? Main aapko nearest store ki details bhej deta hu."
     except Exception as e:
         logger.error('AI reply error: %s', e)
+        if detected_lang == 'english':
+            return "Hello! Which city/area are you in? I'll send you the nearest VALUE PLUS store's location and the manager's contact — they'll personally help you with anything you need."
         return "Hello ji! Aap kis city/area se hain? Main aapko nearest VALUE PLUS store ki location aur manager ji ka contact bhej deta hu — store par best deals milengi!"
 
 

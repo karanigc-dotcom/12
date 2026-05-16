@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **InstaReply Bot — Language Mirroring Hard-Fix** (Feb 21, 2026) ✅
+  - **Bug**: bot replied in Hinglish even when customer wrote in pure English or explicitly typed "English". The prompt-only approach was unreliable for short openers like "hi" / "hello" — GPT defaulted to Hinglish (UP market bias).
+  - **Root cause**: a Python-side `detect_language_preference()` function had been authored but was **never called** — dead code. The LLM was making language decisions on its own with no deterministic override.
+  - **Fix**: wired `detect_language_preference(message, history)` into `services/bot_rule_engine.py::get_ai_reply()`. Detector returns `english` / `hindi` / `hinglish` based on Devanagari codepoints, explicit "English" request phrases (`english`, `please reply in english`, `i don't understand hindi`), Hinglish-token set in current message, and sticky history (last 8 turns). Detection result is injected as a hard `⚠️ LANGUAGE LOCK FOR THIS REPLY` block at the **top** of the GPT-5.2 system message so the model can't ignore it.
+  - **Stickiness**: once "English" is requested in the thread, even ambiguous follow-ups like "ok" stay in English. Same for Hinglish.
+  - **Tests**: `backend/tests/test_bot_language.py` — 7 unit tests covering pure English / Hindi / Hinglish detection, explicit English request word + phrase, English-sticky history, Hinglish-sticky history. All pass.
+  - **E2E verification**: 6 live `/api/bot/simulate` curl tests — English input → English reply, Hinglish input → Hinglish reply, mid-thread "English please" switch → all subsequent replies (including short "ok") in English. All pass.
+
 - **InstaReply DM Automation Module ported in 5 phases — Feb 20, 2026** ✅ All 5 phases shipped & live-verified
 
   ### Overview
