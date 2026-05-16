@@ -1,0 +1,106 @@
+{
+  "summary": "Phase 5 E2E Testing Complete for InstaReply DM Automation Module. All 44 backend tests passed (1 skipped - manager account not seeded). Frontend verified: admin sees all 8 bot items, vp_insta sees exactly 6 items (no DM Automation/Instagram). Simulator correctly expands template variables. Live bot lifecycle tested successfully.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_bot_phase5.py",
+    "/app/test_reports/pytest/pytest_bot_phase5.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: All /api/bot/* endpoints require authentication (401 without token)",
+    "VERIFIED: vp_insta role can access bot module endpoints (dashboard, analytics, conversations, rules, nl-rules, simulate)",
+    "VERIFIED: vp_insta role is blocked from automation endpoints (status, session, settings, activity, start, stop, cookies)",
+    "VERIFIED: vp_insta role is blocked from instagram config endpoint",
+    "VERIFIED: head, power_user, po_manager roles are blocked from all bot endpoints (403)",
+    "VERIFIED: Rule CRUD works with camelCase fields (name, keywords, responseTemplate, priority, active)",
+    "VERIFIED: Rules are sorted by priority DESC",
+    "VERIFIED: Template variables ({store_count}, {store_name}) are expanded in /api/bot/simulate",
+    "VERIFIED: AI fallback (GPT-5.2) works when no keyword matches",
+    "VERIFIED: Conversations endpoint supports kind filter (simulation, live, all) and search",
+    "VERIFIED: Analytics endpoint returns correct shape for days=1,7,30 and rejects days=999 with 422",
+    "VERIFIED: Dashboard endpoint returns sessionExists=true (cookies pre-imported for IG user 5621425388)",
+    "VERIFIED: Cookie import requires sessionid, rejects non-array",
+    "VERIFIED: Session endpoint never leaks cookie values",
+    "VERIFIED: Webhook is publicly accessible (no auth required), echoes challenge, rejects bad verify token",
+    "VERIFIED: DM Automation lifecycle (start/stop) works for admin",
+    "VERIFIED: Frontend admin sidebar shows all 8 bot items",
+    "VERIFIED: Frontend vp_insta sidebar shows exactly 6 bot items (no DM Automation, no Instagram, no non-bot items)",
+    "VERIFIED: Frontend vp_insta auto-redirects to /admin/bot/dashboard on login",
+    "VERIFIED: Simulator UI shows source badge (rule/AI) and response time (ms)",
+    "VERIFIED: Simulator correctly expands template variables in response"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_bot_phase5.py"
+  ],
+  "success_rate": {
+    "backend": "100% (44/44 tests passed, 1 skipped)",
+    "frontend": "100% (all bot pages load correctly, role isolation verified)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"},
+    "vp_insta": {"email": "vpinsta@valueplus.com", "password": "insta123"},
+    "head": {"email": "head@retailflow.com", "password": "head123"},
+    "power_user": {"email": "power@retailflow.com", "password": "power123"},
+    "po_manager": {"email": "pomanager@retailflow.com", "password": "po123"}
+  },
+  "seed_data_creation": "None - used existing test data. Instagram session cookies for IG user 5621425388 already persisted in db.ig_config.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Phase 5 E2E testing of InstaReply DM Automation module is complete. All backend APIs verified: auth gating, role isolation (vp_insta vs admin vs other roles), rule CRUD, template variable expansion, AI fallback, conversations, analytics, dashboard, cookie import safety, webhook public access, and live bot lifecycle. Frontend verified: admin sees all 8 bot sidebar items, vp_insta sees exactly 6 items (Dashboard, Conversations, Analytics, Reply Rules, NL Builder, Simulator - NO DM Automation, NO Instagram). Simulator correctly expands template variables and shows source badge with response time. Live bot was started and stopped successfully during testing. Bot status is currently 'stopped' as requested.",
+  "features_tested": {
+    "auth_gating_401_without_token": "PASS - All /api/bot/* endpoints return 401 without auth",
+    "vp_insta_can_access_bot_endpoints": "PASS - dashboard, analytics, conversations, rules, nl-rules, simulate",
+    "vp_insta_blocked_from_automation": "PASS - status, session, settings, activity, start, stop, cookies all return 403",
+    "vp_insta_blocked_from_instagram_config": "PASS - POST /api/bot/instagram/config returns 403",
+    "other_roles_blocked": "PASS - head, power_user, po_manager all get 403 on bot endpoints",
+    "rule_crud_camelcase": "PASS - create, read, update, delete with camelCase fields",
+    "rules_sorted_priority_desc": "PASS - higher priority rules listed first",
+    "template_variable_expansion": "PASS - {store_count}, {store_name} expanded in simulate response",
+    "ai_fallback": "PASS - source='ai' when no keyword matches",
+    "conversations_kind_filter": "PASS - simulation, live, all filters work correctly",
+    "conversations_search": "PASS - search by senderId, createdByEmail, message text",
+    "analytics_shape_1_7_30_days": "PASS - all required fields present",
+    "analytics_rejects_999_days": "PASS - returns 422",
+    "dashboard_shape": "PASS - all required fields present",
+    "dashboard_session_exists": "PASS - sessionExists=true (cookies pre-imported)",
+    "cookie_import_requires_sessionid": "PASS - returns 400 without sessionid",
+    "cookie_import_rejects_non_array": "PASS - returns 400/422",
+    "session_never_leaks_cookies": "PASS - no cookie values in response",
+    "webhook_echoes_challenge": "PASS - returns challenge without auth",
+    "webhook_rejects_bad_token": "PASS - returns 403",
+    "dm_automation_lifecycle": "PASS - start returns 200, status shows running=true, stop returns 200, status shows running=false",
+    "frontend_admin_8_bot_items": "PASS - all 8 bot sidebar items visible",
+    "frontend_vp_insta_6_bot_items": "PASS - exactly 6 items, no DM Automation/Instagram/non-bot items",
+    "frontend_vp_insta_auto_redirect": "PASS - redirects to /admin/bot/dashboard on login",
+    "frontend_simulator_template_expansion": "PASS - response shows expanded variables, source badge, response time"
+  },
+  "api_response_verification": {
+    "dashboard": {
+      "sessionExists": true,
+      "botStatus": "running (during test) / stopped (after test)",
+      "activeRules": 1,
+      "totalRules": 1
+    },
+    "session": {
+      "exists": true,
+      "igUserId": "5621425388",
+      "hasSessionId": true,
+      "cookieCount": 11
+    },
+    "simulator_store_query": {
+      "message": "where is your nearest store",
+      "response": "We have 3 stores across UP! Nearest is Downtown Store — https://maps.google.com/?q=28.6139,77.209. Need directions?",
+      "source": "rule",
+      "ruleName": "Store Locations",
+      "responseTimeMs": 3
+    }
+  }
+}
