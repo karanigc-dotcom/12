@@ -25,6 +25,7 @@ const UsersManagement = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
+  const [missingMobileOnly, setMissingMobileOnly] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -242,8 +243,8 @@ const UsersManagement = () => {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="mb-4">
+      {/* Search + filter toolbar */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input
           placeholder="Search users by email..."
           value={searchTerm}
@@ -254,12 +255,43 @@ const UsersManagement = () => {
           className="max-w-sm"
           data-testid="search-users-input"
         />
+        <Button
+          variant={missingMobileOnly ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => { setMissingMobileOnly((v) => !v); setCurrentPage(1); }}
+          data-testid="filter-missing-mobile"
+        >
+          {missingMobileOnly ? '✓ ' : '⚠ '}Missing mobile
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            try {
+              const r = await axios.get(`${API}/admin/users/export-csv`, { responseType: 'blob' });
+              const url = window.URL.createObjectURL(new Blob([r.data], { type: 'text/csv' }));
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `value_plus_users_${new Date().toISOString().split('T')[0]}.csv`;
+              document.body.appendChild(a); a.click(); a.remove();
+              window.URL.revokeObjectURL(url);
+              toast.success('Users exported');
+            } catch {
+              toast.error('Export failed');
+            }
+          }}
+          data-testid="export-users-csv"
+        >
+          ⬇ Export CSV
+        </Button>
       </div>
 
       {(() => {
-        const filteredUsers = users.filter(user => 
-          user.email.toLowerCase().includes(searchTerm.toLowerCase())
-        );
+        const filteredUsers = users.filter(user => {
+          if (!user.email.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+          if (missingMobileOnly && user.mobile) return false;
+          return true;
+        });
         const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
         const paginatedUsers = filteredUsers.slice(
           (currentPage - 1) * ITEMS_PER_PAGE,

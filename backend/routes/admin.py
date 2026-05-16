@@ -81,6 +81,41 @@ async def get_users(
     return users
 
 
+@router.get('/users/export-csv')
+async def export_users_csv(current_user: User = Depends(get_current_user)):
+    """Export every user as CSV — email, role, mobile, storeId, mobile_status.
+    The `mobile_status` column makes it trivial to filter in Excel for managers
+    whose mobile number hasn't been filled in yet."""
+    require_admin(current_user)
+    import csv as _csv
+    import io as _io
+    from fastapi.responses import StreamingResponse
+
+    users = await db.users.find({}, {'_id': 0, 'password': 0}).sort('role', 1).to_list(10000)
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(['Email', 'Role', 'Mobile', 'Mobile Status', 'StoreId', 'StoreName', 'Created At'])
+    for u in users:
+        mob = (u.get('mobile') or '').strip()
+        w.writerow([
+            u.get('email', ''),
+            u.get('role', ''),
+            mob,
+            'set' if mob else 'missing',
+            u.get('storeId') or '',
+            u.get('storeName') or '',
+            u.get('createdAt', '')[:19] if isinstance(u.get('createdAt'), str) else u.get('createdAt', ''),
+        ])
+    buf.seek(0)
+    filename = f'value_plus_users_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.csv'
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type='text/csv',
+        headers={'Content-Disposition': f'attachment; filename={filename}'},
+    )
+
+
+
 @router.delete('/users/{user_id}')
 async def delete_user(user_id: str, current_user: User = Depends(get_current_user)):
     """Delete a user with cascade cleanup of store references."""

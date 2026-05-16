@@ -77,9 +77,18 @@ export const UserCard = ({ user, onEdit, onDelete }) => (
         </div>
       </div>
     </CardHeader>
-    {(user.storeName || user.assignedStores?.length > 0 || user.assignedRetailHeads?.length > 0) && (
+    {(user.storeName || user.mobile !== undefined || user.assignedStores?.length > 0 || user.assignedRetailHeads?.length > 0) && (
       <CardContent>
         {user.storeName && <p className="text-sm text-muted-foreground">Store: {user.storeName}</p>}
+        {user.mobile ? (
+          <p className="text-sm text-muted-foreground flex items-center gap-1">
+            📱 <span className="font-mono">+91 {user.mobile}</span>
+          </p>
+        ) : (
+          <p className="text-sm text-amber-600 flex items-center gap-1" data-testid={`user-no-mobile-${user.id}`}>
+            ⚠ Mobile not set
+          </p>
+        )}
         {user.assignedStores?.length > 0 && <p className="text-sm text-muted-foreground">Assigned Stores: {user.assignedStores.length}</p>}
         {user.assignedRetailHeads?.length > 0 && <p className="text-sm text-muted-foreground">Retail Heads: {user.assignedRetailHeads.length}</p>}
       </CardContent>
