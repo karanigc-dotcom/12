@@ -368,7 +368,6 @@ class InstagramBot:
         }
         self.replies_this_hour = 0
         self.hour_start = time.time()
-        self.replied_today: dict[str, str] = {}  # username → date string
 
     async def _log(self, kind: str, message: str) -> None:
         await db.ig_activity.insert_one({
@@ -518,12 +517,6 @@ class InstagramBot:
                         continue
                     self.stats['totalChecked'] += 1
 
-                    today = now_ist().strftime('%Y-%m-%d')
-                    if self.replied_today.get(username) == today:
-                        self.stats['totalSkipped'] += 1
-                        await self._log('skipped', f'@{username} — already replied today')
-                        continue
-
                     priority = classify_priority(text)
                     delay = reply_delay(priority)
                     if is_wind_down(settings):
@@ -544,7 +537,6 @@ class InstagramBot:
                     await self._save_state()
                     success = await self.sender.send(thread_id, reply['response']) if self.sender else False
                     if success:
-                        self.replied_today[username] = today
                         self.replies_this_hour += 1
                         self.stats['totalReplied'] += 1
                         self.stats['status'] = f'sent to @{username} ✓'
