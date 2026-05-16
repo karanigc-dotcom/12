@@ -29,8 +29,10 @@ TEMPLATE_VARIABLES = [
     {'name': '{store_id}', 'description': 'Best-matched store short code (e.g. "BL")'},
     {'name': '{store_lat}', 'description': 'Latitude of matched store'},
     {'name': '{store_long}', 'description': 'Longitude of matched store'},
-    {'name': '{maps_link}', 'description': 'Google Maps link for matched store'},
+    {'name': '{maps_link}', 'description': 'Verified Google Maps share-link for matched store (uploaded via Bulk Update Maps Links). Empty string if not yet uploaded.'},
     {'name': '{store_manager}', 'description': 'Store manager name'},
+    {'name': '{store_manager_mobile}', 'description': "Store manager's 10-digit mobile (e.g. 9876543210). Empty if not on file."},
+    {'name': '{store_manager_whatsapp}', 'description': "Direct WhatsApp link to the store manager (e.g. https://wa.me/919876543210). Empty if mobile not on file."},
     {'name': '{retail_head}', 'description': 'Retail head name'},
     {'name': '{accounts_head}', 'description': 'Accounts head name'},
     {'name': '{all_stores}', 'description': 'Comma-separated list of every store name'},
@@ -63,15 +65,23 @@ async def resolve_template_vars(text: str, customer_text: str = '', customer_nam
     if matched:
         lat = matched.get('latitude', '')
         lng = matched.get('longitude', '')
+        # Maps link for customer-facing replies MUST come from the verified
+        # `mapsLink` field — never auto-built from coords (those are stored
+        # primarily for geofencing employee logins and are often placeholders).
+        maps_link = (matched.get('mapsLink') or '').strip()
+        # Resolve manager contact through the same fallback chain the AI path
+        # uses, so keyword rule templates can include `{store_manager_mobile}`
+        # and `{store_manager_whatsapp}` and get the same answer.
+        mgr_contact = await _get_store_manager_contact(matched)
         replacements = {
             '{store_name}': matched.get('name', ''),
             '{store_id}': matched.get('storeId', ''),
             '{store_lat}': str(lat) if lat != '' else '',
             '{store_long}': str(lng) if lng != '' else '',
-            '{maps_link}': (
-                f'https://maps.google.com/?q={lat},{lng}' if lat != '' and lng != '' else ''
-            ),
-            '{store_manager}': matched.get('storeManagerMobileName', ''),
+            '{maps_link}': maps_link,
+            '{store_manager}': mgr_contact['name'] if mgr_contact['name'] != 'Store team' else matched.get('storeManagerMobileName', ''),
+            '{store_manager_mobile}': mgr_contact['mobile'] or '',
+            '{store_manager_whatsapp}': mgr_contact['whatsappLink'] or '',
             '{retail_head}': matched.get('retailHeadName', ''),
             '{accounts_head}': matched.get('accountsHeadName', ''),
         }
@@ -204,21 +214,55 @@ def _pick_best_store(stores: list, customer_text: str) -> Optional[dict]:
 
 
 async def _get_store_manager_contact(store: dict) -> dict:
-    """Resolve the store's manager → return {name, mobile, whatsappLink}.
-    Reads from the linked user record (storeManagerMobileId)."""
+    """Resolve a store manager → return {name, mobile, whatsappLink}.
+
+    Fallback chain (used by the Instagram bot to share a WhatsApp link with
+    the customer):
+      1. Direct link: `store.storeManagerMobileId` → user with that exact id
+         (legacy path; only works if bulk upload re-used the same user IDs).
+      2. Same store + manager role + non-empty mobile — finds ANY manager at
+         the store who has a phone number uploaded, regardless of which
+         specific manager_* role they hold. This is the resilient path that
+         covers the common case: admin uploaded mobiles in bulk against the
+         users collection by email, but the store record still points to an
+         older user ID via `storeManagerMobileId`.
+      3. None — report "number not set".
+    """
+    blank = {'name': 'Store team', 'mobile': None, 'whatsappLink': None}
     mgr_id = store.get('storeManagerMobileId')
-    if not mgr_id:
-        return {'name': 'Store team', 'mobile': None, 'whatsappLink': None}
-    mgr = await db.users.find_one({'id': mgr_id}, {'_id': 0, 'mobile': 1, 'email': 1, 'name': 1})
-    if not mgr:
-        return {'name': 'Store team', 'mobile': None, 'whatsappLink': None}
-    name = mgr.get('name') or (mgr.get('email') or '').split('@')[0] or 'Store team'
-    mobile = mgr.get('mobile')
-    return {
-        'name': name,
-        'mobile': mobile,
-        'whatsappLink': f'https://wa.me/91{mobile}' if mobile else None,
-    }
+    if mgr_id:
+        mgr = await db.users.find_one(
+            {'id': mgr_id},
+            {'_id': 0, 'mobile': 1, 'email': 1, 'name': 1},
+        )
+        if mgr and (mgr.get('mobile') or '').strip():
+            mobile = mgr['mobile']
+            name = mgr.get('name') or (mgr.get('email') or '').split('@')[0] or 'Store team'
+            return {
+                'name': name,
+                'mobile': mobile,
+                'whatsappLink': f'https://wa.me/91{mobile}',
+            }
+    store_id = store.get('storeId')
+    if store_id:
+        fallback = await db.users.find_one(
+            {
+                'storeId': store_id,
+                'role': {'$in': ['manager', 'manager_mobile', 'manager_accounts']},
+                'mobile': {'$exists': True, '$nin': [None, '']},
+            },
+            {'_id': 0, 'mobile': 1, 'email': 1, 'name': 1},
+            sort=[('role', 1)],  # manager < manager_accounts < manager_mobile → prefer base 'manager'
+        )
+        if fallback:
+            mobile = fallback['mobile']
+            name = fallback.get('name') or (fallback.get('email') or '').split('@')[0] or 'Store team'
+            return {
+                'name': name,
+                'mobile': mobile,
+                'whatsappLink': f'https://wa.me/91{mobile}',
+            }
+    return blank
 
 
 HINDI_HINGLISH_TOKENS = {
@@ -354,26 +398,36 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         # Build a directory the model can quote from verbatim. We pre-resolve
         # manager mobile + WhatsApp link from the linked user record so GPT
         # doesn't hallucinate phone numbers.
+        # Maps link is taken VERBATIM from `store.mapsLink` only — never
+        # auto-built from coordinates (coords are reserved for employee
+        # geofencing and many are placeholders). If a store has no maps link
+        # uploaded yet, we surface that to the model so it can omit it
+        # gracefully instead of sharing a junk URL.
         directory_lines = []
         for s in stores:
-            lat, lng = s.get('latitude'), s.get('longitude')
-            maps_link = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else '(coords missing)'
+            maps_link = (s.get('mapsLink') or '').strip()
+            maps_part = f'Maps: {maps_link}' if maps_link else 'Maps: (link not uploaded yet — do NOT invent a URL)'
             mc = await _get_store_manager_contact(s)
             contact = (
                 f"{mc['name']} — WhatsApp/call: {mc['whatsappLink'] or 'number not set'}"
             )
             directory_lines.append(
-                f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — Maps: {maps_link} — Manager: {contact}"
+                f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — {maps_part} — Manager: {contact}"
             )
 
         # Detect an already-mentioned store so we can spoon-feed GPT
         matched = _pick_best_store(stores, message)
         matched_hint = ''
         if matched:
-            lat, lng = matched.get('latitude'), matched.get('longitude')
-            ml = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else ''
+            ml = (matched.get('mapsLink') or '').strip()
             mc = await _get_store_manager_contact(matched)
             wa = mc['whatsappLink'] or 'number coming soon, please visit the store'
+            maps_clause = (
+                f"  • the Maps link verbatim: {ml}\n"
+                if ml else
+                "  • DO NOT share a Maps URL — none is on file for this store yet. "
+                "Mention the store name and area only, and let the customer call the manager for directions.\n"
+            )
             matched_hint = (
                 f"\n\nCONTEXT: The customer's message clearly points to "
                 f"'{matched.get('name')}'. Do NOT ask for city/area again. "
@@ -381,10 +435,11 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
                 f"CUSTOMER'S OWN LANGUAGE — re-read the language-mirroring "
                 f"rule above), share:\n"
                 f"  • the store name ({matched.get('name')}) woven into a sentence\n"
-                f"  • the Maps link verbatim: {ml}\n"
+                f"{maps_clause}"
                 f"  • manager's name ({mc['name']}) and WhatsApp link ({wa})\n"
                 f"  • a friendly closer encouraging them to visit or message the manager.\n"
-                f"Read like a friend giving a tip, not a form-filled receipt."
+                f"Read like a friend giving a tip, not a form-filled receipt. "
+                f"NEVER invent a Maps URL; only use the one provided above (if any)."
             )
 
         history = ''

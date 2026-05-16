@@ -444,6 +444,104 @@ async def export_stores_for_coordinates(current_user: User = Depends(get_current
     return workbook_to_response(wb, 'stores_coordinates.xlsx')
 
 
+def _validate_maps_link_row(row: tuple, row_idx: int) -> tuple[str | None, str | None, dict | None]:
+    """Validate a single Maps-link row. Returns (store_id, maps_link, error_or_None)."""
+    store_id = str(row[0]).strip() if row[0] else None
+    if not store_id:
+        return None, None, {'row': row_idx, 'storeId': 'N/A', 'error': 'StoreId is required'}
+    maps_link = str(row[1]).strip() if len(row) > 1 and row[1] else ''
+    if not maps_link:
+        return store_id, None, {'row': row_idx, 'storeId': store_id, 'error': 'MapsLink is empty — use the Clear button if you want to remove it'}
+    # Accept any common Google Maps share variant — full URLs only.
+    low = maps_link.lower()
+    if not (low.startswith('http://') or low.startswith('https://')):
+        return store_id, maps_link, {'row': row_idx, 'storeId': store_id, 'error': 'MapsLink must be a full URL starting with https://'}
+    valid_hosts = ('maps.google.', 'maps.app.goo.gl', 'goo.gl/maps', 'g.co/kgs', 'google.com/maps', 'www.google.com/maps')
+    if not any(h in low for h in valid_hosts):
+        return store_id, maps_link, {'row': row_idx, 'storeId': store_id, 'error': 'MapsLink must be a Google Maps URL (maps.app.goo.gl / goo.gl/maps / google.com/maps)'}
+    return store_id, maps_link, None
+
+
+@router.post('/bulk-update-maps-links')
+async def bulk_update_maps_links(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    """Bulk update store Google Maps share-links from Excel file.
+
+    These links are what the Instagram bot shares with customers (so when
+    they tap, they see the store photo + directions). Coordinates are kept
+    separately for employee geofencing only — they are NOT used for the
+    customer-facing chat URL.
+
+    Excel columns: [StoreId, MapsLink, StoreName (reference, optional)]
+    """
+    require_admin(current_user)
+
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail='Only Excel files are supported')
+
+    try:
+        contents = await file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(contents))
+        ws = wb.active
+        results: dict = {'success': [], 'errors': [], 'total': 0}
+
+        for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+            if not any(row):
+                continue
+            results['total'] += 1
+            try:
+                store_id, maps_link, error = _validate_maps_link_row(row, row_idx)
+                if error:
+                    results['errors'].append(error)
+                    continue
+                result = await db.stores.update_one(
+                    {'storeId': store_id},
+                    {'$set': {'mapsLink': maps_link}},
+                )
+                if result.matched_count == 0:
+                    results['errors'].append({'row': row_idx, 'storeId': store_id, 'error': f'Store with ID {store_id} not found'})
+                    continue
+                results['success'].append({'row': row_idx, 'storeId': store_id, 'mapsLink': maps_link})
+            except Exception as e:
+                results['errors'].append({'row': row_idx, 'storeId': str(row[0]) if row[0] else 'N/A', 'error': str(e)})
+
+        return results
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f'Failed to process Excel file: {str(e)}')
+
+
+@router.get('/export-stores-for-maps-links')
+async def export_stores_for_maps_links(current_user: User = Depends(get_current_user)):
+    """Export stores template pre-filled with existing maps links (or blank
+    rows for stores that haven't been mapped yet). Admin fills in the
+    `MapsLink` column with each store's verified Google Maps share URL.
+
+    How to get the link: open the store on Google Maps → tap Share → Copy
+    Link. Paste it directly into the cell. The bot will use this URL
+    verbatim in customer DMs (showing store photo + directions when tapped).
+    """
+    require_admin(current_user)
+    stores = await db.stores.find({}, {'_id': 0}).sort('name', 1).to_list(MAX_PAGE_SIZE)
+
+    headers = ['StoreId', 'MapsLink (paste full Google Maps URL)', 'StoreName (Reference)']
+    wb, ws = create_styled_workbook('Store Maps Links', headers)
+    for s in stores:
+        ws.append([
+            s.get('storeId', ''),
+            s.get('mapsLink', '') or '',
+            s.get('name', ''),
+        ])
+    # Highlight stores that don't have a maps link yet so admin can spot them
+    for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=2, max_col=2):
+        for cell in row:
+            if not cell.value:
+                cell.fill = GREEN_FILL
+    set_column_widths(ws, {'A': 14, 'B': 60, 'C': 30})
+    return workbook_to_response(wb, f'stores_maps_links_{datetime.now(timezone.utc).strftime("%Y%m%d")}.xlsx')
+
+
 TEMPLATE_CONFIGS = {
     'users': {
         'title': 'Users Template',

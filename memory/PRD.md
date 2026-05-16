@@ -19,6 +19,20 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **InstaReply Bot — Verified Maps Links + Robust Manager Mobile Lookup** (Feb 21, 2026) ✅
+  - **Problem 1 (junk Maps URLs)**: bot was constructing URLs like `https://maps.google.com/?q=11.0,11.0` from `store.latitude/longitude`. Many coords were placeholders (used only for employee geofencing), so the customer-facing link was useless / showed a random spot.
+  - **Problem 2 (manager mobile "not set")**: bot resolved manager mobile by a single brittle path — `store.storeManagerMobileId` → `db.users.find_one({id: ...})`. If bulk-upload created new user IDs or admin uploaded mobiles only against `manager` role (not `manager_mobile`), the chain broke.
+  - **Fix 1 — Verified Maps Links**:
+    - Added `mapsLink` field on `db.stores`. Bot now uses this VERBATIM and NEVER builds Maps URLs from coords (coords reserved for geofencing only).
+    - Two new admin endpoints: `GET /api/admin/export-stores-for-maps-links` (Excel template with current links; green cells = missing) and `POST /api/admin/bulk-update-maps-links` (validates each row is a real Google Maps URL — accepts maps.app.goo.gl / goo.gl/maps / google.com/maps).
+    - New UI: `<BulkUpdateMapsLinks>` dialog wired into Admin → Stores page next to Bulk Update Coordinates.
+    - System prompt updated: if a store has no `mapsLink`, GPT is explicitly told NOT to invent a URL — it shares store name + manager contact only.
+  - **Fix 2 — Robust Manager Mobile Lookup**:
+    - `_get_store_manager_contact()` now has a fallback chain: (1) direct `storeManagerMobileId` lookup, (2) ANY user with `storeId == matched.storeId` AND role in `[manager, manager_mobile, manager_accounts]` AND non-empty `mobile`. Prefers `manager` role over specialized variants.
+    - Whatever the bulk-upload path, as long as a manager at the store has a `mobile` set on the users record, the bot finds it.
+  - **Two new rule template variables** (so the keyword-based Store Locations rule can include the contact too): `{store_manager_mobile}`, `{store_manager_whatsapp}`. Existing `{store_manager}` now also resolves through the fallback chain.
+  - **E2E verified**: AI path returns "Maps: https://maps.app.goo.gl/... — Manager Ramesh Singh: https://wa.me/919876543210"; rule path with updated template returns same. No junk coords URLs surface.
+
 - **InstaReply Bot — Language Mirroring Hard-Fix** (Feb 21, 2026) ✅
   - **Bug**: bot replied in Hinglish even when customer wrote in pure English or explicitly typed "English". The prompt-only approach was unreliable for short openers like "hi" / "hello" — GPT defaulted to Hinglish (UP market bias).
   - **Root cause**: a Python-side `detect_language_preference()` function had been authored but was **never called** — dead code. The LLM was making language decisions on its own with no deterministic override.

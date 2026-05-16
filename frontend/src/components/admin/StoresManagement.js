@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Plus, Trash2, Store as StoreIcon, Edit, MapPin } from 'lucide-react';
 import BulkUploadStores from '@/components/admin/BulkUploadStores';
 import BulkUpdateCoordinates from '@/components/admin/BulkUpdateCoordinates';
+import BulkUpdateMapsLinks from '@/components/admin/BulkUpdateMapsLinks';
 import Pagination from '@/components/ui/pagination-custom';
 import StoreFormDialog from './StoreFormDialog';
 import { devLog } from '@/utils/logger';
@@ -84,6 +85,7 @@ const StoresManagement = () => {
         <h2 className="text-2xl font-semibold">Store Management</h2>
         <div className="flex space-x-2">
           <BulkUpdateCoordinates onUploadComplete={refetchStores} />
+          <BulkUpdateMapsLinks onUploadComplete={refetchStores} />
           <BulkUploadStores onUploadComplete={refetchStores} />
           <Button className="btn-primary" onClick={() => setOpen(true)} data-testid="create-store-button">
             <StoreIcon className="w-4 h-4 mr-2" />Create Store
