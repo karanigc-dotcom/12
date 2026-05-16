@@ -124,6 +124,84 @@ async def install_log(current_user: User = Depends(get_current_user)):
     return docs
 
 
+@router.post('/backfill-conversations')
+async def backfill_conversations(current_user: User = Depends(get_current_user)):
+    """One-shot: replay every `ig_thread_replies` row into `ig_messages` +
+    `ig_conversations` (kind='live') so the Bot Dashboard / Analytics /
+    Conversations pages show data that was sent by the bot before those
+    collections started being populated.
+
+    Idempotent — skips threads that already have a `live` conversation
+    with the same senderId so re-runs don't duplicate."""
+    require_admin(current_user)
+    import uuid as _uuid
+    from datetime import datetime as _dt, timezone as _tz
+
+    threads = await db.ig_thread_replies.find({}, {'_id': 0}).to_list(2000)
+    new_convs = 0
+    new_msgs = 0
+    for t in threads:
+        username = t.get('username') or 'unknown'
+        thread_id = t.get('threadId')
+        replies = t.get('replies') or []
+        existing = await db.ig_conversations.find_one(
+            {'kind': 'live', 'senderId': username}, {'_id': 0, 'id': 1},
+        )
+        if existing:
+            conv_id = existing['id']
+        else:
+            conv_id = str(_uuid.uuid4())
+            now = _dt.now(_tz.utc).isoformat()
+            await db.ig_conversations.insert_one({
+                'id': conv_id, 'kind': 'live', 'senderId': username,
+                'threadId': thread_id, 'messages': [],
+                'createdAt': replies[0].get('ts') if replies else now,
+                'updatedAt': replies[-1].get('ts') if replies else now,
+            })
+            new_convs += 1
+
+        # Build the message list from replies and append (skip duplicates by ts)
+        existing_doc = await db.ig_conversations.find_one({'id': conv_id}, {'_id': 0, 'messages': 1})
+        existing_ts = {(m.get('ts'), m.get('role')) for m in (existing_doc.get('messages') or [])}
+        to_push = []
+        for r in replies:
+            in_ts = r.get('ts')
+            if (in_ts, 'user') not in existing_ts:
+                to_push.append({'role': 'user', 'text': r.get('incoming', ''), 'ts': in_ts})
+            if (in_ts, 'bot') not in existing_ts:
+                to_push.append({'role': 'bot', 'text': r.get('reply', ''), 'source': r.get('source', 'ai'), 'ts': in_ts})
+            # Also seed ig_messages so Analytics has data
+            exists = await db.ig_messages.find_one(
+                {'senderId': username, 'createdAt': in_ts}, {'_id': 0, 'id': 1},
+            )
+            if not exists and in_ts:
+                await db.ig_messages.insert_one({
+                    'id': str(_uuid.uuid4()),
+                    'senderId': username,
+                    'threadId': thread_id,
+                    'conversationId': conv_id,
+                    'inboundText': r.get('incoming', ''),
+                    'replyText': r.get('reply', ''),
+                    'source': r.get('source', 'ai'),
+                    'ruleName': None,
+                    'status': 'replied',
+                    'responseTimeMs': 0,
+                    'createdAt': in_ts,
+                })
+                new_msgs += 1
+        if to_push:
+            await db.ig_conversations.update_one(
+                {'id': conv_id},
+                {'$push': {'messages': {'$each': to_push}}, '$set': {'updatedAt': replies[-1].get('ts')}},
+            )
+
+    return {
+        'threadsScanned': len(threads),
+        'newConversations': new_convs,
+        'newMessages': new_msgs,
+    }
+
+
 # ─── Activity feed + thread reply log + screenshot review ───────────────
 
 @router.get('/activity')

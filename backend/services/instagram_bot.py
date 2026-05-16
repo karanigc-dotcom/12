@@ -438,6 +438,59 @@ class InstagramBot:
             upsert=True,
         )
 
+    async def _persist_message_and_conversation(
+        self, thread_id: str, username: str, incoming: str,
+        reply: dict, response_ms: int,
+    ) -> None:
+        """Mirror the webhook path: every successful Playwright send also
+        goes into `ig_messages` + `ig_conversations` (kind='live') so the
+        Bot Dashboard / Analytics / Conversations pages have data to show.
+
+        Without this, the Playwright bot was only writing to ig_activity
+        and ig_thread_replies, which the Phase-4 UI pages don't query."""
+        now = datetime.now(timezone.utc).isoformat()
+        now_str_ist = now_ist().isoformat()
+        conv = await db.ig_conversations.find_one(
+            {'kind': 'live', 'senderId': username}, {'_id': 0, 'id': 1},
+        )
+        if not conv:
+            conv_id = str(uuid.uuid4())
+            await db.ig_conversations.insert_one({
+                'id': conv_id,
+                'kind': 'live',
+                'senderId': username,
+                'threadId': thread_id,
+                'messages': [],
+                'createdAt': now,
+                'updatedAt': now,
+            })
+        else:
+            conv_id = conv['id']
+
+        await db.ig_messages.insert_one({
+            'id': str(uuid.uuid4()),
+            'senderId': username,
+            'threadId': thread_id,
+            'conversationId': conv_id,
+            'inboundText': incoming,
+            'replyText': reply['response'],
+            'source': reply['source'],
+            'ruleName': reply.get('ruleName'),
+            'status': 'replied',
+            'responseTimeMs': response_ms,
+            'createdAt': now,
+        })
+        await db.ig_conversations.update_one(
+            {'id': conv_id},
+            {
+                '$push': {'messages': {'$each': [
+                    {'role': 'user', 'text': incoming, 'ts': now_str_ist},
+                    {'role': 'bot', 'text': reply['response'], 'source': reply['source'], 'ts': now_str_ist},
+                ]}},
+                '$set': {'updatedAt': now},
+            },
+        )
+
     async def _save_state(self) -> None:
         await db.ig_config.update_one(
             {'_id': 'bot_state'},
@@ -589,10 +642,12 @@ class InstagramBot:
                         await asyncio.sleep(step)
                         remaining -= step
 
+                    reply_start = time.time()
                     reply = await generate_reply(text, customer_name=username)
                     self.stats['status'] = f'sending to @{username}…'
                     await self._save_state()
                     success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                    response_ms = int((time.time() - reply_start) * 1000)
                     if success:
                         self.replies_this_hour += 1
                         self.stats['totalReplied'] += 1
@@ -600,6 +655,7 @@ class InstagramBot:
                         await self._save_state()
                         await self._log('replied', f'Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
                         await self._log_thread_reply(thread_id, username, text, reply['response'], reply['source'])
+                        await self._persist_message_and_conversation(thread_id, username, text, reply, response_ms)
                         await asyncio.sleep(random.uniform(8, 15))
                     else:
                         self.stats['errors'] += 1
