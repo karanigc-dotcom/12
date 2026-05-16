@@ -19,6 +19,41 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **InstaReply DM Automation Module ported in 5 phases — Feb 20, 2026** ✅ All 5 phases shipped & live-verified
+
+  ### Overview
+  Full Instagram-DM auto-reply bot integrated as a sub-module of VALUE PLUS, ported from the standalone InstaReply Emergent app (GitHub `karanigc-dotcom/11`). Single-account bot serves both admins and a new `vp_insta` operator role. Zero collisions with existing VALUE PLUS routes / collections / auth.
+
+  ### New role
+  - `vp_insta` — creatable via Admin → Users dropdown ("VP Insta (Instagram Bot)"). Auto-redirects to `/admin/bot/dashboard`. Sees exactly 6 bot sidebar items (Dashboard / Conversations / Analytics / Reply Rules / NL Builder / Simulator). Cannot access `Bot · DM Automation` or `Bot · Instagram` (admin-only).
+
+  ### Backend (4 new routers, all under `/api/bot/`)
+  | Router | Endpoints | Gate |
+  |---|---|---|
+  | `routes/bot_rules.py` | `/rules` CRUD · `/nl-rules` CRUD · `/simulate` · `/template-variables` | `require_bot_access` (admin + vp_insta) |
+  | `routes/bot_connection.py` | `/instagram/config` CRUD · `/instagram/webhook-url` · `/instagram/webhook` (public) · `/instagram/app-config` | `require_admin` (config); webhook public |
+  | `routes/bot_automation.py` | `/automation/cookies` · `/automation/session` · `/automation/start` · `/automation/stop` · `/automation/status` · `/automation/activity` · `/automation/thread-replies` · `/automation/screenshots/{id}` · `/automation/settings` | `require_admin` only |
+  | `routes/bot_analytics.py` | `/dashboard` · `/conversations` · `/conversations/{id}` · `/analytics` | `require_bot_access` |
+
+  ### New collections (all prefixed `ig_`, never touch existing data)
+  `ig_rules`, `ig_nl_rules`, `ig_config` (3 docs: `session`, `bot_state`, `bot_settings`), `ig_messages`, `ig_conversations`, `ig_activity`, `ig_thread_replies`, `ig_screenshots`.
+
+  ### Services
+  - `services/bot_rule_engine.py` — keyword matcher (priority sorted), NL→rule parser via GPT-5.2, AI fallback (OpenAI GPT-5.2 via Emergent LLM Key), **template-variable resolver reading live from existing `db.stores` collection** (camelCase). 11 placeholders supported.
+  - `services/instagram_bot.py` — hybrid Playwright + aiohttp bot. Reads inbox via Instagram private API + cookies. Sends DMs via headless Chromium with anti-detection (random typing 30-70ms, priority-based 3-40s delays, max 15 replies/hr, active hours 10am-9pm IST, one reply per user per day). Runs as asyncio task; full state in MongoDB (no JSON files).
+
+  ### Frontend (8 new pages under `/admin/bot/*`)
+  BotDashboard · BotConversations · BotAnalytics · BotRules · BotNLRules · BotSimulator · BotAutomation · BotInstagram
+
+  ### Phase 5 QA results (testing_agent_v3_fork, iteration 52)
+  44/44 backend tests passed. All frontend pages verified for both admin and vp_insta. Role-isolation matrix proven across admin / vp_insta / head / power_user / po_manager. Live bot start → run → stop lifecycle tested on real IG account 5621425388. Bot stopped before handoff.
+
+  ### Production readiness
+  - Cookies are NOT carried across deploys. After production deploy, admin must re-import cookies via the UI on `k1.valueplusretail.com/admin/bot/automation`.
+  - Playwright + Chromium pre-installed in backend container (`PLAYWRIGHT_BROWSERS_PATH=/pw-browsers` in `.env`).
+  - All regression test files under `/app/backend/tests/test_bot_phase[1,3,4,5].py`.
+
+
 - **Telegram Phase-1.5 — Mobile audit alerts + IST bug fix + "Send me a test alert"** (Feb 19, 2026)
   - **Instant dual-tier mobile-audit failure alert**: when AI verification flags an audit (`failed`/`needs_review`) the manager + retail head (Tier-1) AND admins + power retailers (Tier-2) all receive a critical Telegram alert **immediately** — no waiting for acknowledgement, no escalation timer. Triggered from `routes/audit.py` inside the existing failed-audit-resolution flow.
   - **6 PM IST incomplete-audit sweep**: new scheduled job (`mobile_audit_6pm`, CronTrigger 12:30 UTC = 18:00 IST) scans `db.mobile_audit_tasks` for today's entries that are not `completed` and fires the same dual-tier alert per store. Idempotent via `dedupe_suffix=6pm:<date>`.

@@ -6,6 +6,7 @@
 - Head: head@retailflow.com / head123
 - Manager: manager@retailflow.com / manager123
 - PO Manager: pomanager@retailflow.com / po123
+- VP Insta (Instagram Bot operator): vpinsta@valueplus.com / insta123
 
 ## Production Environment
 - Admin: karan.igc@gmail.com / KKMpass123
