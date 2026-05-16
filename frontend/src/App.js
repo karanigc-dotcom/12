@@ -15,7 +15,7 @@ import { Toaster } from 'sonner';
 import '@/App.css';
 
 // Role constants extracted to avoid re-renders from inline arrays
-const ADMIN_ROLES = ['admin'];
+const ADMIN_ROLES = ['admin', 'vp_insta'];
 const MANAGER_ROLES = ['manager', 'manager_mobile', 'manager_accounts'];
 const HEAD_ROLES = ['head', 'head_mobile', 'head_marketing', 'head_accounts'];
 const POWER_ROLES = ['power_user'];
@@ -60,6 +60,7 @@ const ROLE_REDIRECT_MAP = {
   head_marketing: '/head',
   head_accounts: '/head',
   po_manager: '/po',
+  vp_insta: '/admin/bot/rules',
 };
 
 const AppRoutes = () => {

@@ -171,6 +171,7 @@ const UsersManagement = () => {
                     <SelectItem value="head_marketing">Marketing Head</SelectItem>
                     <SelectItem value="head_accounts">Accounts Head</SelectItem>
                     <SelectItem value="po_manager">PO Manager</SelectItem>
+                    <SelectItem value="vp_insta">VP Insta (Instagram Bot)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

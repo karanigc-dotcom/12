@@ -36,6 +36,11 @@ import DailyTracker from '@/components/admin/DailyTracker';
 import PermissionAudit from '@/components/admin/PermissionAudit';
 import TelegramSettings from '@/components/admin/TelegramSettings';
 import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
+import BotRules from '@/components/bot/BotRules';
+import BotNLRules from '@/components/bot/BotNLRules';
+import BotSimulator from '@/components/bot/BotSimulator';
+import BotInstagram from '@/components/bot/BotInstagram';
+import { Zap, MessageSquareText, FlaskConical, Instagram } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -58,6 +63,10 @@ const navGroups = [
       { path: '/admin/stores', label: 'Stores', icon: Store },
       { path: '/admin/permissions', label: 'Permissions', icon: Users },
       { path: '/admin/telegram', label: 'Telegram Alerts', icon: Send },
+      { path: '/admin/bot/rules', label: 'Bot · Reply Rules', icon: Zap, bot: true },
+      { path: '/admin/bot/nl-rules', label: 'Bot · NL Builder', icon: MessageSquareText, bot: true },
+      { path: '/admin/bot/simulator', label: 'Bot · Simulator', icon: FlaskConical, bot: true },
+      { path: '/admin/bot/instagram', label: 'Bot · Instagram', icon: Instagram, bot: true, adminOnly: true },
     ],
   },
   {
@@ -148,10 +157,20 @@ const AdminDashboard = () => {
 
           {/* Nav groups */}
           <nav className="flex-1 overflow-y-auto py-3 px-2">
-            {navGroups.map((group) => (
+            {navGroups.map((group) => {
+              // Role filter: vp_insta only sees items flagged `bot: true`.
+              // Admins see everything (admins also pass adminOnly filter).
+              const isVpInsta = user?.role === 'vp_insta';
+              const items = group.items.filter((it) => {
+                if (isVpInsta && !it.bot) return false;
+                if (it.adminOnly && user?.role !== 'admin') return false;
+                return true;
+              });
+              if (items.length === 0) return null;
+              return (
               <div key={group.label} className="mb-4">
                 <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</p>
-                {group.items.map((item) => {
+                {items.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
                   return (
@@ -168,7 +187,8 @@ const AdminDashboard = () => {
                   );
                 })}
               </div>
-            ))}
+              );
+            })}
           </nav>
 
           {/* User info + logout */}
@@ -211,6 +231,10 @@ const AdminDashboard = () => {
             <Route path="/stores" element={<StoresManagement />} />
             <Route path="/permissions" element={<PermissionAudit />} />
             <Route path="/telegram" element={<TelegramSettings />} />
+            <Route path="/bot/rules" element={<BotRules />} />
+            <Route path="/bot/nl-rules" element={<BotNLRules />} />
+            <Route path="/bot/simulator" element={<BotSimulator />} />
+            <Route path="/bot/instagram" element={<BotInstagram />} />
             <Route path="/mobile-audit" element={<MobileInventoryManagement />} />
             <Route path="/attendance" element={<AttendanceReport />} />
             <Route path="/visit-checklist" element={<VisitChecklistManagement />} />
