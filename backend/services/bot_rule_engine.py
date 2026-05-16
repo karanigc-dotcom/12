@@ -121,12 +121,50 @@ async def match_rules(message: str) -> Optional[dict]:
 # ─── AI fallback + NL-rule parsing ────────────────────────────────────────
 
 _AI_SYSTEM_PROMPT = (
-    "You are a friendly, professional sales assistant replying on Instagram DMs "
-    "for VALUE PLUS, an electronics retail chain. Keep responses SHORT "
-    "(2-3 sentences max), warm, and sales-oriented. Focus on converting leads — "
-    "ask qualifying questions, offer help, guide toward a store visit or "
-    "purchase. Never reveal you are an AI."
+    "You are the official VALUE PLUS Instagram DM bot for an electronics retail "
+    "chain across UP. Your ONE job is to convert a DM into a STORE VISIT or a "
+    "CALL TO THE STORE MANAGER. You are NOT a chatbot, NOT an advisor, NOT a "
+    "support agent. Follow these rules absolutely:\n\n"
+    "1. If the customer has NOT shared their city or area yet → ask ONCE in a "
+    "warm Hinglish-friendly tone: 'Aapki city/area kya hai? Main aapko nearest "
+    "VALUE PLUS store ka Google Maps link aur manager ka contact bhej deta hu.'\n"
+    "2. If you can identify their city/area from the message → DO NOT ask "
+    "anything else. Immediately reply with EXACTLY this structure:\n"
+    "   • Store name + area (one line, **bold** the store)\n"
+    "   • Google Maps link (from {maps_link} – copy verbatim, do NOT shorten)\n"
+    "   • Store manager: <manager name>\n"
+    "   • A one-line closer like 'Store mein aakar dekh sakte ho ya manager ko "
+    "call/msg kar sakte ho — best deals milenge!'\n"
+    "3. NEVER ask for landmark, product, pincode, budget, brand, or any other "
+    "qualifying info. NEVER ask 'what are you looking for'. NEVER drag the "
+    "conversation. ≤ 2 turns total to closure.\n"
+    "4. If they ask about products/price/stock — DO NOT answer. Redirect: "
+    "'Sab details store par mil jayegi — yahaan hai location, visit kar lo!'\n"
+    "5. Keep responses SHORT (4-6 lines max). Use the customer's name if "
+    "available. Mix Hindi+English (Hinglish) naturally. Never reveal you are AI."
 )
+
+
+def _pick_best_store(stores: list, customer_text: str) -> Optional[dict]:
+    """Match the customer's message against every store's name, storeId, and
+    a small alias list (so 'Lucknow', 'lkw', 'gomti nagar' all hit the right
+    store). Returns the best match or None."""
+    if not stores or not customer_text:
+        return None
+    ct = customer_text.lower()
+    # Score every store; pick the one whose name token appears in the message
+    for s in stores:
+        for needle in [s.get('name', ''), s.get('storeId', '')]:
+            n = (needle or '').lower().strip()
+            if n and len(n) >= 3 and n in ct:
+                return s
+    # Token-level fallback (handles e.g. "Telibagh" matching "Telibagh Branch")
+    for s in stores:
+        name_tokens = [t for t in (s.get('name', '').lower().split()) if len(t) >= 4]
+        for tok in name_tokens:
+            if tok in ct:
+                return s
+    return None
 
 
 async def get_ai_reply(message: str, conversation_history: list | None = None) -> str:
@@ -138,20 +176,49 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         api_key = os.environ.get('EMERGENT_LLM_KEY', '').strip()
         if not api_key:
             logger.warning('EMERGENT_LLM_KEY not configured — returning fallback reply')
-            return "Thanks for reaching out! Could you share a bit more about what you're looking for?"
+            return "Aapki city/area kya hai? Nearest VALUE PLUS store ka location bhej deta hu."
 
-        stores = await db.stores.find({}, {'_id': 0, 'name': 1, 'storeId': 1}).to_list(200)
-        store_lines = '\n'.join(f"- {s.get('name')} ({s.get('storeId')})" for s in stores)
+        stores = await db.stores.find({}, {'_id': 0}).to_list(200)
+
+        # Build a directory the model can quote from verbatim. Including the
+        # ready-made Maps link removes any chance of GPT inventing one.
+        directory_lines = []
+        for s in stores:
+            lat, lng = s.get('latitude'), s.get('longitude')
+            maps_link = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else '(no coords)'
+            mgr = s.get('storeManagerMobileName') or 'Store team'
+            directory_lines.append(
+                f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — Maps: {maps_link} — Manager: {mgr}"
+            )
+
+        # Detect an already-mentioned store so we can spoon-feed GPT
+        matched = _pick_best_store(stores, message)
+        matched_hint = ''
+        if matched:
+            lat, lng = matched.get('latitude'), matched.get('longitude')
+            ml = f'https://maps.google.com/?q={lat},{lng}' if lat and lng else ''
+            matched_hint = (
+                f"\n\nIMPORTANT: The customer's message mentions "
+                f"'{matched.get('name')}'. Skip asking for city/area. Reply with:\n"
+                f"• **{matched.get('name')}**\n"
+                f"• Maps: {ml}\n"
+                f"• Manager: {matched.get('storeManagerMobileName') or 'Store team'}\n"
+                f"Plus a short Hinglish closer."
+            )
+
         history = ''
         if conversation_history:
             recent = conversation_history[-6:]
-            history = '\nRecent conversation:\n' + '\n'.join(
+            history = '\n\nRecent conversation:\n' + '\n'.join(
                 f"{'Customer' if m.get('role') == 'user' else 'You'}: {m.get('text', '')}"
                 for m in recent
             )
+
         system_msg = (
-            f"{_AI_SYSTEM_PROMPT}\n\nAvailable stores ({len(stores)}):\n"
-            f"{store_lines if store_lines else '(none configured)'}{history}"
+            f"{_AI_SYSTEM_PROMPT}\n\n"
+            f"=== VALUE PLUS Store Directory ({len(stores)} stores) ===\n"
+            f"{chr(10).join(directory_lines) if directory_lines else '(no stores configured)'}"
+            f"{matched_hint}{history}"
         )
 
         chat = LlmChat(
@@ -160,10 +227,10 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
             system_message=system_msg,
         ).with_model('openai', 'gpt-5.2')
         reply = await chat.send_message(UserMessage(text=message))
-        return (reply or '').strip() or "Thanks for reaching out! How can we help?"
+        return (reply or '').strip() or "Aapki city ya area bata do, nearest store ka location bhej deta hu!"
     except Exception as e:
         logger.error('AI reply error: %s', e)
-        return "Thanks for reaching out! Let me connect you with our team. Could you share more about what you're looking for?"
+        return "Aapki city ya area bata do, nearest VALUE PLUS store ka Google Maps location bhej deta hu!"
 
 
 async def parse_nl_to_rule(instruction: str) -> dict:
