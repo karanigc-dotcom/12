@@ -4,8 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 import {
-  MessagesSquare, Search, Bot, User as UserIcon, RefreshCw,
+  MessagesSquare, Search, Bot, User as UserIcon, RefreshCw, Send,
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -58,6 +59,27 @@ const BotConversations = () => {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.debug('conv detail failed', e?.message);
+    }
+  };
+
+  const [sending, setSending] = useState(false);
+  const sendNow = async () => {
+    if (!selectedDoc?.id) return;
+    setSending(true);
+    try {
+      const { data } = await axios.post(`${API}/bot/conversations/${selectedDoc.id}/send-now`);
+      if (data.sent) {
+        toast.success(`Sent (${data.source}, ${data.responseMs}ms): ${data.reply.slice(0, 80)}`);
+        // Refresh the detail view to show the new reply
+        await openConv(selectedDoc.id);
+        loadList();
+      } else {
+        toast.error('Send failed — check the activity feed on DM Automation');
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Manual send failed');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -131,9 +153,23 @@ const BotConversations = () => {
                 <p className="text-center text-sm text-muted-foreground py-12">Select a conversation to view messages.</p>
               ) : (
                 <div className="space-y-2">
-                  <div className="text-xs text-muted-foreground mb-3">
-                    <Badge variant="outline" className="mr-2">{selectedDoc.kind}</Badge>
-                    {selectedDoc.kind === 'live' ? `@${selectedDoc.senderId}` : selectedDoc.createdByEmail}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="text-xs text-muted-foreground">
+                      <Badge variant="outline" className="mr-2">{selectedDoc.kind}</Badge>
+                      {selectedDoc.kind === 'live' ? `@${selectedDoc.senderId}` : selectedDoc.createdByEmail}
+                    </div>
+                    {selectedDoc.kind === 'live' && (
+                      <Button
+                        size="sm"
+                        onClick={sendNow}
+                        disabled={sending}
+                        title="Generate the bot's next AI reply and send immediately, bypassing all delay rules"
+                        data-testid="bot-conv-send-now"
+                      >
+                        <Send className="w-3.5 h-3.5 mr-1" />
+                        {sending ? 'Sending…' : 'Send AI reply now'}
+                      </Button>
+                    )}
                   </div>
                   {(selectedDoc.messages || []).map((m, i) => (
                     <div key={i} className={`flex gap-2 ${m.role === 'user' ? 'justify-end' : ''}`}>

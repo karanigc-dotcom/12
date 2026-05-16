@@ -72,6 +72,42 @@ async def get_conversation(conv_id: str, current_user: User = Depends(get_curren
     return doc
 
 
+@router.post('/conversations/{conv_id}/send-now')
+async def send_now(conv_id: str, current_user: User = Depends(get_current_user)):
+    """Admin override — send the bot's AI reply for this conversation right
+    away, bypassing the priority delay / hourly cap / active hours guards.
+
+    Only works on live IG threads (not simulator) and only when the bot is
+    running so we can reuse its Playwright session."""
+    require_bot_access(current_user)
+    from services.instagram_bot import manual_send_to_thread
+
+    conv = await db.ig_conversations.find_one({'id': conv_id}, {'_id': 0})
+    if not conv:
+        raise HTTPException(404, 'Conversation not found')
+    if conv.get('kind') != 'live':
+        raise HTTPException(400, 'Manual send is only available for live Instagram conversations')
+
+    thread_id = conv.get('threadId')
+    username = conv.get('senderId') or 'unknown'
+    if not thread_id:
+        raise HTTPException(400, "This conversation doesn't have a threadId — can't send")
+
+    messages = conv.get('messages') or []
+    last_incoming = ''
+    for m in reversed(messages):
+        if m.get('role') == 'user' and m.get('text'):
+            last_incoming = m['text']
+            break
+    if not last_incoming:
+        raise HTTPException(400, 'No customer message found in this conversation to reply to')
+
+    result = await manual_send_to_thread(thread_id, username, last_incoming, messages[-6:])
+    if not result.get('sent') and result.get('error'):
+        raise HTTPException(409, result['error'])
+    return result
+
+
 # ─── Analytics ────────────────────────────────────────────────────────────
 
 def _cutoff_iso(days: int) -> str:

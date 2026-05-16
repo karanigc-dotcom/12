@@ -742,3 +742,43 @@ async def get_status() -> dict:
         'startedAt': state.get('startedAt'),
         'settings': settings,
     }
+
+
+
+async def manual_send_to_thread(thread_id: str, username: str, last_incoming: str, conv_history: list) -> dict:
+    """Bypass all guardrails (delay / hourly cap / active hours) and send the
+    bot's AI reply RIGHT NOW for a specific thread. Used by the admin
+    "Send AI reply now" button in the Conversations UI.
+
+    Requires the live bot to be running so we can reuse its existing
+    Playwright sender. Returns a dict with `sent`, `reply`, `source`."""
+    global _bot
+    if not _bot or not _bot.running or not _bot.sender:
+        return {
+            'sent': False,
+            'error': 'Bot must be running to send manually. Click Start on Bot · DM Automation first.',
+        }
+
+    start = time.time()
+    reply = await generate_reply(last_incoming, conversation_history=conv_history, customer_name=username)
+    success = await _bot.sender.send(thread_id, reply['response'])
+    elapsed_ms = int((time.time() - start) * 1000)
+
+    if success:
+        # Log clearly as a manual send so analytics distinguish admin pushes
+        # from autonomous replies — useful for after-action review.
+        _bot.stats['totalReplied'] += 1
+        await _bot._save_state()
+        await _bot._log('replied', f'[MANUAL] Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+        await _bot._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+        await _bot._persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
+    else:
+        await _bot._log('error', f'[MANUAL] Send failed @{username}')
+
+    return {
+        'sent': bool(success),
+        'reply': reply['response'],
+        'source': reply['source'],
+        'ruleName': reply.get('ruleName'),
+        'responseMs': elapsed_ms,
+    }
