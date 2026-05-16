@@ -41,7 +41,10 @@ import BotNLRules from '@/components/bot/BotNLRules';
 import BotSimulator from '@/components/bot/BotSimulator';
 import BotInstagram from '@/components/bot/BotInstagram';
 import BotAutomation from '@/components/bot/BotAutomation';
-import { Zap, MessageSquareText, FlaskConical, Instagram } from 'lucide-react';
+import BotDashboard from '@/components/bot/BotDashboard';
+import BotConversations from '@/components/bot/BotConversations';
+import BotAnalytics from '@/components/bot/BotAnalytics';
+import { Zap, MessageSquareText, FlaskConical, Instagram, LayoutDashboard, MessagesSquare } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -64,6 +67,9 @@ const navGroups = [
       { path: '/admin/stores', label: 'Stores', icon: Store },
       { path: '/admin/permissions', label: 'Permissions', icon: Users },
       { path: '/admin/telegram', label: 'Telegram Alerts', icon: Send },
+      { path: '/admin/bot/dashboard', label: 'Bot · Dashboard', icon: LayoutDashboard, bot: true },
+      { path: '/admin/bot/conversations', label: 'Bot · Conversations', icon: MessagesSquare, bot: true },
+      { path: '/admin/bot/analytics', label: 'Bot · Analytics', icon: BarChart3, bot: true },
       { path: '/admin/bot/rules', label: 'Bot · Reply Rules', icon: Zap, bot: true },
       { path: '/admin/bot/nl-rules', label: 'Bot · NL Builder', icon: MessageSquareText, bot: true },
       { path: '/admin/bot/simulator', label: 'Bot · Simulator', icon: FlaskConical, bot: true },
@@ -233,6 +239,9 @@ const AdminDashboard = () => {
             <Route path="/stores" element={<StoresManagement />} />
             <Route path="/permissions" element={<PermissionAudit />} />
             <Route path="/telegram" element={<TelegramSettings />} />
+            <Route path="/bot/dashboard" element={<BotDashboard />} />
+            <Route path="/bot/conversations" element={<BotConversations />} />
+            <Route path="/bot/analytics" element={<BotAnalytics />} />
             <Route path="/bot/rules" element={<BotRules />} />
             <Route path="/bot/nl-rules" element={<BotNLRules />} />
             <Route path="/bot/simulator" element={<BotSimulator />} />

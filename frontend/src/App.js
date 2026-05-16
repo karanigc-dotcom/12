@@ -60,7 +60,7 @@ const ROLE_REDIRECT_MAP = {
   head_marketing: '/head',
   head_accounts: '/head',
   po_manager: '/po',
-  vp_insta: '/admin/bot/rules',
+  vp_insta: '/admin/bot/dashboard',
 };
 
 const AppRoutes = () => {
