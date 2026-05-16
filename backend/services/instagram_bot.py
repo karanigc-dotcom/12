@@ -44,6 +44,10 @@ DEFAULT_SETTINGS = {
     'endHour': 21, 'endMinute': 0,
     'maxRepliesPerHour': 15,
     'pollMin': 90, 'pollMax': 180,
+    # Priority-based reply delays (seconds) — keep the bot from looking robotic
+    'highPriorityDelayMin': 3, 'highPriorityDelayMax': 8,
+    'mediumPriorityDelayMin': 8, 'mediumPriorityDelayMax': 20,
+    'lowPriorityDelayMin': 15, 'lowPriorityDelayMax': 40,
 }
 
 HIGH_PRIORITY = ['price', 'cost', 'buy', 'purchase', 'order', 'rate', 'how much', 'payment', 'discount', 'offer']
@@ -69,12 +73,15 @@ def classify_priority(msg: str) -> str:
     return 'low'
 
 
-def reply_delay(priority: str) -> float:
+def reply_delay(priority: str, settings: dict) -> float:
+    """Return a randomised wait time before the bot replies. Configurable
+    per-priority via admin settings so the team can dial the bot up/down
+    without a code change."""
     if priority == 'high':
-        return random.uniform(3, 8)
+        return random.uniform(settings['highPriorityDelayMin'], settings['highPriorityDelayMax'])
     if priority == 'medium':
-        return random.uniform(8, 20)
-    return random.uniform(15, 40)
+        return random.uniform(settings['mediumPriorityDelayMin'], settings['mediumPriorityDelayMax'])
+    return random.uniform(settings['lowPriorityDelayMin'], settings['lowPriorityDelayMax'])
 
 
 def typing_delay(text: str) -> float:
@@ -628,7 +635,7 @@ class InstagramBot:
                     self.stats['totalChecked'] += 1
 
                     priority = classify_priority(text)
-                    delay = reply_delay(priority)
+                    delay = reply_delay(priority, settings)
                     if is_wind_down(settings):
                         delay += random.uniform(60, 180)
                     if random.random() < 0.03:

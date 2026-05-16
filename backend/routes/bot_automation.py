@@ -36,6 +36,12 @@ class SettingsInput(BaseModel):
     maxRepliesPerHour: int = 15
     pollMin: int = 90
     pollMax: int = 180
+    highPriorityDelayMin: int = 3
+    highPriorityDelayMax: int = 8
+    mediumPriorityDelayMin: int = 8
+    mediumPriorityDelayMax: int = 20
+    lowPriorityDelayMin: int = 15
+    lowPriorityDelayMax: int = 40
 
 
 # ─── Cookie + session management ─────────────────────────────────────────

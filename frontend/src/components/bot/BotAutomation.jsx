@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import BotGuardrailSettings from './BotGuardrailSettings';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -179,6 +180,9 @@ const BotAutomation = () => {
         <Stat label="Checked" value={status.totalChecked || 0} tone="blue" testId="bot-stat-checked" />
         <Stat label="Errors" value={status.errors || 0} tone={status.errors ? 'red' : 'muted'} testId="bot-stat-errors" />
       </div>
+
+      {/* Guardrail settings */}
+      <BotGuardrailSettings />
 
       {/* Session card */}
       <Card>
