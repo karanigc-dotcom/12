@@ -98,6 +98,16 @@ async def start(current_user: User = Depends(get_current_user)):
     return result
 
 
+@router.post('/catchup-now')
+async def catchup_now(dry_run: bool = False, current_user: User = Depends(get_current_user)):
+    """Admin-triggered on-demand catch-up sweep. Works whether the live bot
+    is running (reuses its sender) or stopped (spins up an ephemeral
+    Playwright sender). Set `?dry_run=true` to preview targets without
+    sending."""
+    require_admin(current_user)
+    return await bot.run_catchup_now(dry_run=dry_run)
+
+
 @router.post('/stop')
 async def stop(current_user: User = Depends(get_current_user)):
     require_admin(current_user)

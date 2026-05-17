@@ -983,6 +983,195 @@ async def get_status() -> dict:
 
 
 
+async def run_catchup_now(dry_run: bool = False) -> dict:
+    """On-demand catch-up sweep — works whether the live bot is running or
+    stopped (uses an ephemeral Playwright sender in the stopped case).
+
+    Returns {scanned, queued, sent, errors, dryRun, details: [...]}. When
+    `dry_run=True`, returns the list of threads catch-up WOULD nudge
+    without actually sending anything.
+    """
+    global _bot
+    session = await load_session()
+    if not session:
+        return {
+            'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
+            'dryRun': dry_run,
+            'error': 'No Instagram session — import cookies first.',
+            'details': [],
+        }
+
+    now_utc = datetime.now(timezone.utc)
+    cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
+    candidates = await db.ig_conversations.find(
+        {
+            'kind': 'live',
+            'updatedAt': {'$gte': cutoff_iso},
+            'threadId': {'$nin': [None, '']},
+        },
+        {'_id': 0},
+    ).sort('updatedAt', -1).to_list(200)
+
+    to_handle: list[dict] = []
+    skipped_closed = skipped_recent = skipped_cooldown = 0
+    for conv in candidates:
+        msgs = conv.get('messages') or []
+        if not msgs:
+            continue
+        last = msgs[-1]
+        last_text = (last.get('text') or '').strip()
+        if not last_text:
+            continue
+        if await is_thread_closed(conv.get('threadId') or ''):
+            skipped_closed += 1
+            continue
+        last_nudge_iso = conv.get('lastCatchupNudgeAt')
+        if last_nudge_iso:
+            try:
+                last_nudge_dt = datetime.fromisoformat(last_nudge_iso.replace('Z', '+00:00'))
+                if (now_utc - last_nudge_dt) < timedelta(hours=24):
+                    skipped_cooldown += 1
+                    continue
+            except ValueError:
+                pass
+        last_role = (last.get('role') or '')
+        force_close = False
+        if last_role == 'user':
+            pass
+        else:
+            if _reply_is_closing(last_text):
+                continue
+            ts_iso = last.get('ts') or conv.get('updatedAt') or ''
+            age_hours = float('inf')
+            try:
+                ts_dt = datetime.fromisoformat(ts_iso.replace('Z', '+00:00'))
+                if ts_dt.tzinfo is None:
+                    ts_dt = ts_dt.replace(tzinfo=IST)
+                age_hours = (now_utc - ts_dt.astimezone(timezone.utc)).total_seconds() / 3600
+            except ValueError:
+                pass
+            if age_hours < 2:
+                skipped_recent += 1
+                continue
+            force_close = True
+        conv['_forceClose'] = force_close
+        conv['_lastRole'] = last_role
+        to_handle.append(conv)
+
+    if dry_run:
+        return {
+            'scanned': len(candidates),
+            'queued': len(to_handle),
+            'sent': 0, 'errors': 0,
+            'skipped': {
+                'alreadyClosed': skipped_closed,
+                'tooRecent': skipped_recent,
+                'cooldown24h': skipped_cooldown,
+            },
+            'dryRun': True,
+            'details': [
+                {
+                    'username': c.get('senderId'),
+                    'threadId': c.get('threadId'),
+                    'lastRole': c.get('_lastRole'),
+                    'forceClose': c.get('_forceClose'),
+                    'lastText': (c.get('messages') or [{}])[-1].get('text', '')[:120],
+                }
+                for c in to_handle
+            ],
+        }
+
+    if not to_handle:
+        return {
+            'scanned': len(candidates), 'queued': 0, 'sent': 0, 'errors': 0,
+            'skipped': {
+                'alreadyClosed': skipped_closed,
+                'tooRecent': skipped_recent,
+                'cooldown24h': skipped_cooldown,
+            },
+            'dryRun': False, 'details': [],
+        }
+
+    # Acquire a sender — borrow the live bot's if running, else ephemeral.
+    use_existing = bool(_bot and _bot.running and _bot.sender)
+    sender = _bot.sender if use_existing else MessageSender(session)
+    started_ephemeral = False
+    if not use_existing:
+        ok, err = await sender.start()
+        if not ok:
+            return {
+                'scanned': len(candidates), 'queued': len(to_handle),
+                'sent': 0, 'errors': 1, 'dryRun': False,
+                'error': f'Browser failed to start: {err[:200]}',
+                'details': [],
+            }
+        started_ephemeral = True
+
+    sent = errors = 0
+    details: list[dict] = []
+    try:
+        await _log_activity('info', f'Manual catch-up triggered: {len(to_handle)} thread(s) to nudge')
+        for conv in to_handle:
+            thread_id = conv['threadId']
+            username = conv.get('senderId') or 'unknown'
+            msgs = conv.get('messages') or []
+            last_incoming = msgs[-1].get('text', '')
+            history = msgs[-6:]
+            force_close = bool(conv.get('_forceClose'))
+            label = '[CATCHUP-MANUAL-FORCE]' if force_close else '[CATCHUP-MANUAL]'
+
+            t0 = time.time()
+            reply = await generate_reply(
+                last_incoming,
+                conversation_history=history,
+                customer_name=username,
+                force_close=force_close,
+            )
+            success = await sender.send(thread_id, reply['response'])
+            elapsed_ms = int((time.time() - t0) * 1000)
+            if success:
+                sent += 1
+                if use_existing:
+                    _bot.stats['totalReplied'] += 1
+                    await _bot._save_state()
+                await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+                await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
+                await db.ig_conversations.update_one(
+                    {'id': conv.get('id')},
+                    {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
+                )
+                details.append({'username': username, 'forceClose': force_close, 'sent': True})
+                # Cooldown between sends to avoid IG rate flags
+                await asyncio.sleep(random.uniform(5, 12))
+            else:
+                errors += 1
+                await _log_activity('error', f'{label} Send failed @{username}')
+                details.append({'username': username, 'forceClose': force_close, 'sent': False})
+        await _log_activity('info', f'Manual catch-up complete: sent={sent}, errors={errors}')
+    finally:
+        if started_ephemeral:
+            try:
+                await sender.close()
+            except Exception:
+                pass
+
+    return {
+        'scanned': len(candidates),
+        'queued': len(to_handle),
+        'sent': sent,
+        'errors': errors,
+        'skipped': {
+            'alreadyClosed': skipped_closed,
+            'tooRecent': skipped_recent,
+            'cooldown24h': skipped_cooldown,
+        },
+        'dryRun': False,
+        'usedEphemeralSender': started_ephemeral,
+        'details': details,
+    }
+
+
 async def manual_send_to_thread(thread_id: str, username: str, last_incoming: str, conv_history: list) -> dict:
     """Bypass ALL guardrails (delay / hourly cap / active hours / running
     state) and send the bot's AI reply RIGHT NOW for a specific thread.

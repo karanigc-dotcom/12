@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   Bot, Cookie, Play, Square, AlertCircle, CheckCircle2, Loader2, Activity, Image as ImageIcon,
-  Trash2,
+  Trash2, RefreshCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import BotGuardrailSettings from './BotGuardrailSettings';
@@ -150,6 +150,35 @@ const BotAutomation = () => {
     } finally { setActing(false); }
   };
 
+  const runCatchupNow = async (dryRun) => {
+    setActing(true);
+    const slow = toast.loading(dryRun ? 'Previewing catch-up targets…' : 'Running catch-up sweep… this can take 1-3 min if the browser needs to start');
+    try {
+      const { data } = await axios.post(
+        `${API}/bot/automation/catchup-now?dry_run=${dryRun ? 'true' : 'false'}`,
+        {},
+        { timeout: 5 * 60_000 },
+      );
+      toast.dismiss(slow);
+      if (data.error) {
+        toast.error(`Catch-up: ${data.error}`);
+        return;
+      }
+      if (dryRun) {
+        const lines = (data.details || []).map((d) => `  • @${d.username}${d.forceClose ? ' (force-close)' : ''} — ${d.lastText}`).join('\n');
+        const summary = `Scan complete:\n  scanned ${data.scanned}\n  queued ${data.queued}\n  already closed: ${data.skipped?.alreadyClosed || 0}\n  too recent: ${data.skipped?.tooRecent || 0}\n  on 24h cooldown: ${data.skipped?.cooldown24h || 0}\n\nWould nudge:\n${lines || '  (none)'}`;
+        window.alert(summary);
+        toast.success(`Dry-run: ${data.queued} thread(s) would be nudged`);
+      } else {
+        toast.success(`Catch-up complete: sent ${data.sent}, errors ${data.errors} (scanned ${data.scanned})`);
+        loadAll();
+      }
+    } catch (e) {
+      toast.dismiss(slow);
+      toast.error(e.response?.data?.detail || e.message || 'Catch-up failed');
+    } finally { setActing(false); }
+  };
+
   if (!status) {
     return <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   }
@@ -185,6 +214,26 @@ const BotAutomation = () => {
             </div>
           </div>
           <div className="flex gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => runCatchupNow(true)}
+              disabled={acting || !session?.exists}
+              title="Preview which threads would receive a catch-up nudge (no messages sent)"
+              data-testid="bot-catchup-dryrun"
+            >
+              <RefreshCcw className="w-3.5 h-3.5 mr-1" />Catch-up preview
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => runCatchupNow(false)}
+              disabled={acting || !session?.exists}
+              title="Re-engage every stuck thread from the last 7 days now (24h per-thread cooldown applies)"
+              data-testid="bot-catchup-run"
+            >
+              <RefreshCcw className="w-3.5 h-3.5 mr-1" />Run catch-up now
+            </Button>
             <Button size="sm" variant="outline" onClick={installBrowser} disabled={acting} title="Reinstall Chromium" data-testid="bot-auto-install">
               <Cookie className="w-3.5 h-3.5 mr-1" />Install browser
             </Button>
