@@ -12,6 +12,7 @@ import CrmLeadList from '@/components/crm/CrmLeadList';
 import CrmDashboardView from '@/components/crm/CrmDashboardView';
 import LeadCreateForm from '@/components/crm/LeadCreateForm';
 import LeadReporting from '@/components/crm/LeadReporting';
+import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
