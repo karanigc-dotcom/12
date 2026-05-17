@@ -485,3 +485,110 @@ async def run_mobile_audit_6pm_check() -> dict:
 
     logger.info("6PM mobile audit check: %d pending, %d alerted", len(pending), alerted)
     return {'checked': len(pending), 'alerted': alerted}
+
+
+
+# ─── Lead Management — new lead notifications ────────────────────────────
+
+PRIORITY_EMOJI = {'High': '🔥', 'Medium': '⚡', 'Low': '🟢'}
+
+
+def _lead_alert_block(lead: dict, store: dict, kind: str = 'new') -> str:
+    """HTML block for a lead Telegram alert. `kind` controls the header
+    ('new' vs 'reassigned')."""
+    header = '🆕 <b>New Lead Assigned</b>' if kind == 'new' else '🔁 <b>Lead Reassigned to Your Store</b>'
+    pri = PRIORITY_EMOJI.get(lead.get('priority') or 'Medium', '⚡')
+    parts = [
+        header,
+        '',
+        f"<b>Customer:</b> {lead.get('customerName', '?')}",
+        f"<b>Mobile:</b> {lead.get('mobileNumber') or '—'}",
+    ]
+    if lead.get('alternateNumber'):
+        parts.append(f"<b>Alt:</b> {lead['alternateNumber']}")
+    if lead.get('productInterested'):
+        parts.append(f"<b>Interested in:</b> {lead['productInterested']}")
+    parts.extend([
+        f"<b>Priority:</b> {pri} {lead.get('priority') or 'Medium'}",
+        f"<b>Source:</b> {lead.get('leadSource') or '—'}",
+        f"<b>Store:</b> {store.get('name', store.get('storeId', '?'))}",
+    ])
+    loc_parts = [p for p in [lead.get('area'), lead.get('city')] if p]
+    if loc_parts:
+        parts.append(f"<b>Location:</b> {', '.join(loc_parts)}")
+    if lead.get('expectedClosureDate'):
+        parts.append(f"<b>Expected closure:</b> {_fmt_ist(lead['expectedClosureDate'])}")
+    if lead.get('notes'):
+        parts.append(f"<b>Notes:</b> {lead['notes'][:300]}")
+    return '\n'.join(parts)
+
+
+async def _lead_recipient_ids(store_id: str) -> list[str]:
+    """Resolve the four lead-notification recipients for a store:
+      • role=manager           (store manager)
+      • role=manager_mobile    (store manager mobile)
+      • store.retailHeadId     (retail head)
+      • store.retailHeadMobileId (retail head mobile — if populated)
+
+    Returns a deduped list of user ids. Any role/field not present in the
+    DB is silently skipped — the actual Telegram delivery filter
+    (`telegram_chats` linkage) drops users who haven't linked their
+    Telegram yet, so this returns the broadest possible target set."""
+    store = await db.stores.find_one({'storeId': store_id}, {'_id': 0})
+    if not store:
+        return []
+    ids: list[str] = []
+    # (a) + (b) store-level managers — pick whoever has these roles linked
+    # by storeId, regardless of how many there are.
+    cur = db.users.find(
+        {'storeId': store_id, 'role': {'$in': ['manager', 'manager_mobile']}},
+        {'_id': 0, 'id': 1},
+    )
+    async for u in cur:
+        if u.get('id'):
+            ids.append(u['id'])
+    # (c) + (d) heads — direct ids stored on the store doc
+    for field in ('retailHeadId', 'retailHeadMobileId'):
+        v = store.get(field)
+        if v:
+            ids.append(v)
+    # Dedupe but preserve order so logs read the same way every time
+    seen: set[str] = set()
+    unique: list[str] = []
+    for x in ids:
+        if x not in seen:
+            seen.add(x)
+            unique.append(x)
+    return unique
+
+
+async def notify_lead_assigned(lead_id: str, kind: str = 'new') -> dict:
+    """Fire Telegram alerts to the four lead-notification recipients for
+    the store this lead is assigned to. `kind` ∈ {'new', 'reassigned'}.
+
+    Never raises — returns {'sent': int, 'targets': int} so callers can
+    log without try/except. The lead-creation API must NOT fail just
+    because Telegram is unreachable. Silent-hours suppression is handled
+    per-message by `services.telegram.send_to_chat` based on severity."""
+    try:
+        lead = await db.leads.find_one({'id': lead_id}, {'_id': 0})
+        if not lead:
+            return {'sent': 0, 'targets': 0}
+        store_id = lead.get('assignedStoreId') or ''
+        if not store_id:
+            return {'sent': 0, 'targets': 0}
+        store = await db.stores.find_one({'storeId': store_id}, {'_id': 0}) or {}
+        targets = await _lead_recipient_ids(store_id)
+        if not targets:
+            return {'sent': 0, 'targets': 0}
+        text = _lead_alert_block(lead, store, kind=kind)
+        dedupe = f'lead:{lead_id}:{kind}'
+        sent = await tg.send_to_users(
+            targets, text,
+            severity='lead',
+            dedupe_key=dedupe,
+        )
+        return {'sent': sent, 'targets': len(targets)}
+    except Exception as e:
+        logger.warning('notify_lead_assigned failed for %s: %s', lead_id, e)
+        return {'sent': 0, 'targets': 0, 'error': str(e)[:200]}

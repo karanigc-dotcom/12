@@ -328,6 +328,21 @@ async def create_lead(data: LeadCreate, current_user: User = Depends(get_current
         except Exception as e:
             logger.warning(f"Push notification to manager failed: {e}")
 
+    # Telegram fan-out — store manager + store manager mobile + retail head
+    # + retail head mobile. Silently skips users who haven't linked
+    # Telegram. Wrapped in try/except so a Telegram outage never breaks
+    # lead creation.
+    try:
+        from services.telegram_alerts import notify_lead_assigned
+        result = await notify_lead_assigned(lead['id'], kind='new')
+        if result.get('sent'):
+            logger.info(
+                "Telegram lead alert: lead=%s sent=%d/%d",
+                lead['id'], result['sent'], result['targets'],
+            )
+    except Exception as e:
+        logger.warning(f"Telegram lead notification failed: {e}")
+
     return {'success': True, 'lead': await _enrich_lead(lead)}
 
 
@@ -829,6 +844,14 @@ async def reassign_lead(lead_id: str, data: LeadReassign, current_user: User = D
         },
         '$push': {'timeline': event},
     })
+
+    # Telegram fan-out to the NEW store's team (managers + heads).
+    try:
+        from services.telegram_alerts import notify_lead_assigned
+        await notify_lead_assigned(lead_id, kind='reassigned')
+    except Exception as e:
+        logger.warning(f"Telegram reassign notification failed: {e}")
+
     return {'success': True, 'newManager': assignment['managerEmail']}
 
 
