@@ -731,6 +731,13 @@ async def get_status() -> dict:
             'currentTimeIst': now_ist().strftime('%Y-%m-%d %H:%M:%S'),
             'settings': settings,
         }
+    # Bot is NOT running. We still pull the cumulative counters from the
+    # persisted state doc so historical stats survive a restart, but we
+    # NEVER surface its `status` text — that field is set by the live loop
+    # (e.g. "sleeping (outside active hours)", "checking inbox", etc.) and
+    # whatever value was last persisted is stale and misleading once the
+    # bot has been stopped. The UI should simply read "stopped" until the
+    # admin presses Start again.
     state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0}) or {}
     session_exists = await db.ig_config.count_documents({'_id': 'session'}) > 0
     return {
@@ -740,7 +747,7 @@ async def get_status() -> dict:
         'sessionExists': session_exists,
         'activeHours': is_active(settings),
         'currentTimeIst': now_ist().strftime('%Y-%m-%d %H:%M:%S'),
-        'status': state.get('status', 'stopped'),
+        'status': 'stopped',
         'totalChecked': state.get('totalChecked', 0),
         'totalReplied': state.get('totalReplied', 0),
         'totalSkipped': state.get('totalSkipped', 0),
