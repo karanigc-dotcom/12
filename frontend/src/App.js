@@ -11,6 +11,7 @@ import PromoterDashboardPage from '@/pages/PromoterDashboard';
 import PromoterInchargeDashboard from '@/pages/PromoterInchargeDashboard';
 import CrmDashboard from '@/pages/CrmDashboard';
 import POManagerDashboard from '@/pages/POManagerDashboard';
+import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import { Toaster } from 'sonner';
 import '@/App.css';
 
@@ -148,7 +149,9 @@ function App() {
       <BrowserRouter>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <AppRoutes />
+            <ErrorBoundary>
+              <AppRoutes />
+            </ErrorBoundary>
             <Toaster position="top-right" richColors />
           </AuthProvider>
         </QueryClientProvider>
