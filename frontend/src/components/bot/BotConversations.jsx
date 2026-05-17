@@ -135,11 +135,21 @@ const BotConversations = () => {
               {list.length === 0 && !loading && (
                 <li className="px-4 py-8 text-center text-sm text-muted-foreground">No conversations match.</li>
               )}
-              {list.map((c) => (
+              {list.map((c) => {
+                // "Awaiting reply" = live IG thread where the most recent
+                // message is from the customer and it's been waiting >5 min.
+                // Surfaces missed/stuck threads at a glance so admins can
+                // hit "Send AI reply now" without scanning every row.
+                const awaitingMs = c.kind === 'live' && c.lastRole === 'user' && c.lastTs
+                  ? Math.max(0, Date.now() - new Date(c.lastTs).getTime())
+                  : 0;
+                const isAwaiting = awaitingMs > 5 * 60 * 1000;
+                const awaitingMin = Math.floor(awaitingMs / 60000);
+                return (
                 <li
                   key={c.id}
                   onClick={() => openConv(c.id)}
-                  className={`px-3 py-2 cursor-pointer hover:bg-muted/50 ${selectedId === c.id ? 'bg-muted' : ''}`}
+                  className={`px-3 py-2 cursor-pointer hover:bg-muted/50 ${selectedId === c.id ? 'bg-muted' : ''} ${isAwaiting ? 'border-l-2 border-amber-400' : ''}`}
                   data-testid={`bot-conv-row-${c.id}`}
                 >
                   <div className="flex items-center gap-2 mb-0.5">
@@ -149,12 +159,18 @@ const BotConversations = () => {
                     <span className="text-xs font-medium truncate flex-1">
                       {c.kind === 'live' ? `@${c.senderId || '?'}` : (c.createdByEmail || 'simulator')}
                     </span>
+                    {isAwaiting && (
+                      <Badge className="text-[9px] bg-amber-100 text-amber-800 border border-amber-300" data-testid={`bot-conv-awaiting-${c.id}`}>
+                        {awaitingMin >= 1440 ? `${Math.floor(awaitingMin/1440)}d` : awaitingMin >= 60 ? `${Math.floor(awaitingMin/60)}h` : `${awaitingMin}m`} waiting
+                      </Badge>
+                    )}
                     <span className="text-[10px] text-muted-foreground shrink-0">{c.messageCount} msg</span>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">{c.lastText}</p>
                   {c.lastTs && <p className="text-[10px] text-muted-foreground/70">{new Date(c.lastTs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>}
                 </li>
-              ))}
+                );
+              })}
             </ul>
 
             {/* Right: detail */}

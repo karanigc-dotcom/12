@@ -21,10 +21,11 @@ import json
 import logging
 import os
 import random
+import re
 import tempfile
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -48,6 +49,11 @@ DEFAULT_SETTINGS = {
     'highPriorityDelayMin': 3, 'highPriorityDelayMax': 8,
     'mediumPriorityDelayMin': 8, 'mediumPriorityDelayMax': 20,
     'lowPriorityDelayMin': 15, 'lowPriorityDelayMax': 40,
+    # Active-conversation acceleration — when a thread has NOT yet received
+    # the closing concierge reply (Maps link + WhatsApp number), the bot
+    # replies with this snappy delay regardless of priority. Goal: close
+    # the loop with store details before the customer gets bored.
+    'activeFastDelayMin': 2, 'activeFastDelayMax': 5,
 }
 
 HIGH_PRIORITY = ['price', 'cost', 'buy', 'purchase', 'order', 'rate', 'how much', 'payment', 'discount', 'offer']
@@ -56,6 +62,40 @@ MEDIUM_PRIORITY = ['store', 'location', 'address', 'where', 'when', 'open', 'hou
 ACTIVITY_MAX = 50
 THREAD_MAX_REPLIES = 10
 THREAD_MAX_THREADS = 50
+
+# A thread is considered "closed" once the bot has already delivered the
+# concierge handoff: a Google Maps URL AND a WhatsApp link. These regexes
+# match the URL forms we generate in `bot_rule_engine.get_ai_reply` /
+# `resolve_template_vars`.
+_MAPS_URL_RE = re.compile(
+    r'(maps\.app\.goo\.gl|goo\.gl/maps|maps\.google\.com|google\.com/maps)',
+    re.IGNORECASE,
+)
+_WHATSAPP_URL_RE = re.compile(r'wa\.me/\d', re.IGNORECASE)
+
+
+def _reply_is_closing(text: str) -> bool:
+    """True if a bot reply contains both a Maps URL and a WhatsApp link —
+    our marker that the concierge handoff has been delivered."""
+    if not text:
+        return False
+    return bool(_MAPS_URL_RE.search(text) and _WHATSAPP_URL_RE.search(text))
+
+
+async def is_thread_closed(thread_id: str) -> bool:
+    """Has the bot ALREADY delivered the store + manager handoff in this
+    thread? If yes, normal pacing; if no, we accelerate to close it."""
+    if not thread_id:
+        return False
+    doc = await db.ig_thread_replies.find_one(
+        {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+    )
+    if not doc:
+        return False
+    for r in (doc.get('replies') or []):
+        if _reply_is_closing(r.get('reply') or ''):
+            return True
+    return False
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────
@@ -578,6 +618,15 @@ class InstagramBot:
         self.stats['status'] = 'running'
         await self._save_state()
 
+        # Catch up on any threads that went unanswered while the bot was
+        # offline. Bounded by `lastCatchupAt` so admins toggling Start/Stop
+        # don't keep re-firing it. See `_catchup_missed_threads` for details.
+        try:
+            await self._catchup_missed_threads()
+        except Exception as e:
+            logger.exception('catchup error: %s', e)
+            await self._log('warn', f'Catch-up sweep failed: {str(e)[:120]}')
+
         try:
             await self._loop()
         finally:
@@ -587,6 +636,107 @@ class InstagramBot:
             await self._log('info', 'Bot stopped')
             if self.sender:
                 await self.sender.close()
+
+    async def _catchup_missed_threads(self) -> None:
+        """One-shot sweep at bot start: walk `ig_conversations` updated in
+        the last 7 days where the LAST message is from the customer (so the
+        bot never got to reply) AND the thread hasn't yet received the
+        concierge closing handoff. Send the AI reply right away — bounded
+        rate, in priority order.
+
+        Skips re-running if the previous sweep finished < 6 hours ago, so
+        repeated Start/Stop cycles don't drown the bot in catch-up loops.
+        """
+        now_utc = datetime.now(timezone.utc)
+        state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0, 'lastCatchupAt': 1}) or {}
+        last_iso = state.get('lastCatchupAt')
+        if last_iso:
+            try:
+                last_dt = datetime.fromisoformat(last_iso.replace('Z', '+00:00'))
+                if (now_utc - last_dt) < timedelta(hours=6):
+                    await self._log('info', f'Catch-up skipped (ran {(now_utc - last_dt).seconds // 60}m ago)')
+                    return
+            except ValueError:
+                pass
+
+        cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
+        candidates = await db.ig_conversations.find(
+            {
+                'kind': 'live',
+                'updatedAt': {'$gte': cutoff_iso},
+                'threadId': {'$nin': [None, '']},
+            },
+            {'_id': 0},
+        ).sort('updatedAt', -1).to_list(200)
+
+        # Filter: last message must be from the customer (role=user) AND
+        # thread must not already be "closed".
+        to_handle: list[dict] = []
+        for conv in candidates:
+            msgs = conv.get('messages') or []
+            if not msgs:
+                continue
+            last = msgs[-1]
+            if (last.get('role') or '') != 'user':
+                continue
+            if not (last.get('text') or '').strip():
+                continue
+            if await is_thread_closed(conv.get('threadId') or ''):
+                continue
+            to_handle.append(conv)
+
+        if not to_handle:
+            await db.ig_config.update_one(
+                {'_id': 'bot_state'},
+                {'$set': {'lastCatchupAt': now_utc.isoformat()}},
+                upsert=True,
+            )
+            await self._log('info', 'Catch-up: nothing to do (no missed threads in last 7 days)')
+            return
+
+        await self._log('info', f'Catch-up: replying to {len(to_handle)} missed thread(s) from the last 7 days')
+        self.stats['status'] = f'catch-up: 0/{len(to_handle)} missed threads'
+        await self._save_state()
+
+        handled = 0
+        for idx, conv in enumerate(to_handle, start=1):
+            if not self.running:
+                break
+            thread_id = conv['threadId']
+            username = conv.get('senderId') or 'unknown'
+            msgs = conv.get('messages') or []
+            last_incoming = msgs[-1].get('text', '')
+            history = msgs[-6:]
+
+            self.stats['status'] = f'catch-up: {idx}/{len(to_handle)} → @{username}'
+            await self._save_state()
+
+            reply_start = time.time()
+            reply = await generate_reply(last_incoming, conversation_history=history, customer_name=username)
+            success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+            response_ms = int((time.time() - reply_start) * 1000)
+            if success:
+                handled += 1
+                self.replies_this_hour += 1
+                self.stats['totalReplied'] += 1
+                await self._save_state()
+                await self._log('replied', f'[CATCHUP] Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                await self._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+                await self._persist_message_and_conversation(thread_id, username, last_incoming, reply, response_ms)
+                # Short cooldown between catch-up sends — fast enough to clear
+                # a backlog but staggered enough to avoid IG rate-limit flags.
+                await asyncio.sleep(random.uniform(5, 12))
+            else:
+                self.stats['errors'] += 1
+                await self._save_state()
+                await self._log('error', f'[CATCHUP] Send failed @{username}')
+
+        await db.ig_config.update_one(
+            {'_id': 'bot_state'},
+            {'$set': {'lastCatchupAt': now_utc.isoformat()}},
+            upsert=True,
+        )
+        await self._log('info', f'Catch-up complete: replied to {handled}/{len(to_handle)} missed thread(s)')
 
     async def _loop(self) -> None:
         while self.running:
@@ -649,16 +799,32 @@ class InstagramBot:
                         continue
                     self.stats['totalChecked'] += 1
 
-                    priority = classify_priority(text)
-                    delay = reply_delay(priority, settings)
-                    if is_wind_down(settings):
-                        delay += random.uniform(60, 180)
-                    if random.random() < 0.03:
-                        await asyncio.sleep(random.randint(300, 900))
+                    # ── Active-conversation acceleration ──────────────────
+                    # If the bot has NOT yet delivered the store + manager
+                    # handoff for this thread, we treat it as "open" and use
+                    # a snappy 2-5s delay regardless of priority. Customers
+                    # keep typing while waiting — we want to close the loop
+                    # with store details ASAP. Once the bot has sent the
+                    # closing reply (Maps + WhatsApp), normal pacing resumes.
+                    closed = await is_thread_closed(thread_id)
+                    if not closed:
+                        delay = random.uniform(
+                            settings['activeFastDelayMin'],
+                            settings['activeFastDelayMax'],
+                        )
+                        accel = ' ⚡ accelerated'
+                    else:
+                        priority = classify_priority(text)
+                        delay = reply_delay(priority, settings)
+                        if is_wind_down(settings):
+                            delay += random.uniform(60, 180)
+                        if random.random() < 0.03:
+                            await asyncio.sleep(random.randint(300, 900))
+                        accel = ''
 
                     remaining = int(delay)
                     while remaining > 0 and self.running:
-                        self.stats['status'] = f'replying to @{username} in {remaining}s'
+                        self.stats['status'] = f'replying to @{username} in {remaining}s{accel}'
                         await self._save_state()
                         step = min(2, remaining)
                         await asyncio.sleep(step)

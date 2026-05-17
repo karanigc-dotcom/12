@@ -19,6 +19,13 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **InstaReply Bot — Conversation Closing Logic + 7-Day Catch-Up + Awaiting-Reply UI** (Feb 22, 2026) ✅
+  - **Closing detection**: a thread is "closed" once the bot has sent a reply containing BOTH a Google Maps URL (`maps.app.goo.gl` / `goo.gl/maps` / `google.com/maps`) AND a WhatsApp link (`wa.me/`). New helpers `_reply_is_closing()` and `is_thread_closed()` in `services/instagram_bot.py`.
+  - **Acceleration rule**: while a thread is still "open", the bot overrides its priority delay to a configurable fast window (`activeFastDelayMin=2 .. activeFastDelayMax=5` seconds) regardless of message priority. Goal: close every active customer thread with the store handoff before they get bored. Once the closing reply is sent, normal pacing resumes for any follow-ups.
+  - **7-day catch-up at startup**: new `InstagramBot._catchup_missed_threads()` runs once after the browser warms up. Walks `ig_conversations` updated in the last 7 days where the LAST message is from the customer (role=user) AND no closing reply exists. Sends an AI reply for each with a short 5-12s cooldown between sends. Bounded by `lastCatchupAt` (6h cooldown) so repeated Start/Stop cycles don't drown the bot in repeat sweeps.
+  - **Awaiting-reply UI** in `BotConversations.jsx`: every live conversation whose last message is from the customer and >5min old now shows an amber "Xm waiting" badge + amber left-edge border. Lets admins scan and pick the most-overdue threads at a glance.
+  - **Manual send works when bot is stopped** (carried over from prior change): "Send AI reply now" spins up an ephemeral Playwright sender if the live bot isn't running. ~5-15s cold start but completely independent of bot lifecycle.
+
 - **InstaReply Bot — Verified Maps Links + Robust Manager Mobile Lookup** (Feb 21, 2026) ✅
   - **Problem 1 (junk Maps URLs)**: bot was constructing URLs like `https://maps.google.com/?q=11.0,11.0` from `store.latitude/longitude`. Many coords were placeholders (used only for employee geofencing), so the customer-facing link was useless / showed a random spot.
   - **Problem 2 (manager mobile "not set")**: bot resolved manager mobile by a single brittle path — `store.storeManagerMobileId` → `db.users.find_one({id: ...})`. If bulk-upload created new user IDs or admin uploaded mobiles only against `manager` role (not `manager_mobile`), the chain broke.
