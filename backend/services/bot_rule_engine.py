@@ -31,7 +31,8 @@ TEMPLATE_VARIABLES = [
     {'name': '{store_long}', 'description': 'Longitude of matched store'},
     {'name': '{maps_link}', 'description': 'Verified Google Maps share-link for matched store (uploaded via Bulk Update Maps Links). Empty string if not yet uploaded.'},
     {'name': '{store_manager}', 'description': 'Store manager name'},
-    {'name': '{store_manager_mobile}', 'description': "Store manager's 10-digit mobile (e.g. 9876543210). Empty if not on file."},
+    {'name': '{store_manager_mobile}', 'description': "Store manager's raw 10-digit mobile (e.g. 9876543210). Use this if you want to format the number yourself."},
+    {'name': '{store_manager_call}', 'description': "Store manager's mobile pretty-formatted for dialing (e.g. '98765 43210'). Use this for 'Call: {store_manager_call}' in templates."},
     {'name': '{store_manager_whatsapp}', 'description': "Direct WhatsApp link to the store manager (e.g. https://wa.me/919876543210). Empty if mobile not on file."},
     {'name': '{retail_head}', 'description': 'Retail head name'},
     {'name': '{accounts_head}', 'description': 'Accounts head name'},
@@ -71,8 +72,12 @@ async def resolve_template_vars(text: str, customer_text: str = '', customer_nam
         maps_link = (matched.get('mapsLink') or '').strip()
         # Resolve manager contact through the same fallback chain the AI path
         # uses, so keyword rule templates can include `{store_manager_mobile}`
-        # and `{store_manager_whatsapp}` and get the same answer.
+        # / `{store_manager_call}` / `{store_manager_whatsapp}` and get the
+        # same answer.
         mgr_contact = await _get_store_manager_contact(matched)
+        mobile_raw = mgr_contact.get('mobile') or ''
+        # Pretty-formatted dial string e.g. "98765 43210"
+        mobile_call = f'{mobile_raw[:5]} {mobile_raw[5:]}' if len(mobile_raw) == 10 else mobile_raw
         replacements = {
             '{store_name}': matched.get('name', ''),
             '{store_id}': matched.get('storeId', ''),
@@ -80,7 +85,8 @@ async def resolve_template_vars(text: str, customer_text: str = '', customer_nam
             '{store_long}': str(lng) if lng != '' else '',
             '{maps_link}': maps_link,
             '{store_manager}': mgr_contact['name'] if mgr_contact['name'] != 'Store team' else matched.get('storeManagerMobileName', ''),
-            '{store_manager_mobile}': mgr_contact['mobile'] or '',
+            '{store_manager_mobile}': mobile_raw,
+            '{store_manager_call}': mobile_call,
             '{store_manager_whatsapp}': mgr_contact['whatsappLink'] or '',
             '{retail_head}': matched.get('retailHeadName', ''),
             '{accounts_head}': matched.get('accountsHeadName', ''),
@@ -172,11 +178,20 @@ _AI_SYSTEM_PROMPT = (
     "FLOW (same in both languages):\n"
     "1. First reply (no city known yet) → warm greeting + curious tone, ask "
     "  ONE soft question about their city/area. Never demand info.\n"
-    "2. Once city/area is clear → in 2-4 warm sentences, name the nearest "
-    "  store, drop the Google Maps link (verbatim from the directory below), "
-    "  mention the manager by name AND share their WhatsApp/call number, "
-    "  end with a friendly nudge to visit or message the manager. NEVER list "
-    "  bullets — this should read like a friend recommending a place.\n"
+    "2. Once city/area is clear → in 2-5 warm sentences, name the nearest "
+    "  store, drop the Google Maps link, AND give the manager's contact as "
+    "  THREE DISTINCT references — woven naturally into the prose, never as "
+    "  bullet points:\n"
+    "    a. the Google Maps link (verbatim from the directory below)\n"
+    "    b. the manager's 10-digit MOBILE NUMBER explicitly written out — "
+    "       e.g. 'call Ramesh on 98765 43210' or 'aap Ramesh ji ko 98765 "
+    "       43210 par seedha call kar sakte ho'. Format the digits with a "
+    "       space after the 5th digit for readability.\n"
+    "    c. the WhatsApp link as a separate clickable reference — e.g. "
+    "       'or WhatsApp directly: https://wa.me/919876543210'.\n"
+    "  End with a friendly nudge to visit or message. The customer must be "
+    "  able to: (i) tap the maps link, (ii) call the number, (iii) tap the "
+    "  WhatsApp link — three independent paths.\n"
     "3. If they ask about a product/price/stock → empathise first, then "
     "  redirect: 'great choice, the manager can show you live options and "
     "  give you the best price' / 'haan ji, definitely available hoga, "
@@ -187,7 +202,9 @@ _AI_SYSTEM_PROMPT = (
     "  the store OR the manager.\n\n"
     "FORBIDDEN: bullet lists with • or -, asterisk-bolded labels like '**Store: "
     "X**', the word 'qualifying', phrases like 'how can I help you today'. "
-    "Be human. Never reveal you are AI."
+    "Never write the WhatsApp link without ALSO writing the plain call "
+    "number — they are different touchpoints (some customers prefer voice "
+    "call, some prefer WhatsApp text). Be human. Never reveal you are AI."
 )
 
 
@@ -403,13 +420,23 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         # geofencing and many are placeholders). If a store has no maps link
         # uploaded yet, we surface that to the model so it can omit it
         # gracefully instead of sharing a junk URL.
+        # Call number and WhatsApp link are listed AS SEPARATE FIELDS so the
+        # model can offer the customer both touchpoints (voice call vs chat).
+        def _format_mobile(m: str) -> str:
+            """5+5 split for readability — '98765 43210' is easier to dial."""
+            if not m or len(m) != 10:
+                return m or 'number not set'
+            return f'{m[:5]} {m[5:]}'
+
         directory_lines = []
         for s in stores:
             maps_link = (s.get('mapsLink') or '').strip()
             maps_part = f'Maps: {maps_link}' if maps_link else 'Maps: (link not uploaded yet — do NOT invent a URL)'
             mc = await _get_store_manager_contact(s)
+            mobile_str = _format_mobile(mc.get('mobile') or '')
+            wa_str = mc['whatsappLink'] or 'WhatsApp not set'
             contact = (
-                f"{mc['name']} — WhatsApp/call: {mc['whatsappLink'] or 'number not set'}"
+                f"{mc['name']} — Call: {mobile_str} — WhatsApp: {wa_str}"
             )
             directory_lines.append(
                 f"- {s.get('name', '?')} ({s.get('storeId', '?')}) — {maps_part} — Manager: {contact}"
@@ -421,25 +448,47 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
         if matched:
             ml = (matched.get('mapsLink') or '').strip()
             mc = await _get_store_manager_contact(matched)
-            wa = mc['whatsappLink'] or 'number coming soon, please visit the store'
+            mobile_raw = mc.get('mobile') or ''
+            mobile_str = _format_mobile(mobile_raw)
+            wa = mc['whatsappLink'] or ''
             maps_clause = (
-                f"  • the Maps link verbatim: {ml}\n"
+                f"  • Google Maps link (paste verbatim): {ml}\n"
                 if ml else
                 "  • DO NOT share a Maps URL — none is on file for this store yet. "
-                "Mention the store name and area only, and let the customer call the manager for directions.\n"
+                "Mention the store name and area only, and let the customer reach the manager for directions.\n"
             )
+            if mobile_raw and wa:
+                contact_clause = (
+                    f"  • Manager's name: {mc['name']}\n"
+                    f"  • Manager's CALL number (write it out exactly as shown — "
+                    f"customer should be able to dial it): {mobile_str}\n"
+                    f"  • Manager's WHATSAPP link (separate from the call number, "
+                    f"paste verbatim as a clickable URL): {wa}\n"
+                    f"  • Frame these as THREE different touchpoints: 'visit the "
+                    f"store via the Maps link, call {mobile_str}, or WhatsApp on "
+                    f"{wa}'. Never omit the call number when including the "
+                    f"WhatsApp link.\n"
+                )
+            else:
+                contact_clause = (
+                    f"  • Manager's name: {mc['name']} — direct number not on "
+                    f"file yet, so encourage the customer to visit the store "
+                    f"or DM us back for the latest contact.\n"
+                )
             matched_hint = (
                 f"\n\nCONTEXT: The customer's message clearly points to "
                 f"'{matched.get('name')}'. Do NOT ask for city/area again. "
-                f"In a warm 2-4 sentence reply (NOT a bulleted list, in the "
-                f"CUSTOMER'S OWN LANGUAGE — re-read the language-mirroring "
+                f"In a warm 3-5 sentence reply (flowing prose, NOT bullet points, "
+                f"in the CUSTOMER'S OWN LANGUAGE — re-read the language-mirroring "
                 f"rule above), share:\n"
                 f"  • the store name ({matched.get('name')}) woven into a sentence\n"
                 f"{maps_clause}"
-                f"  • manager's name ({mc['name']}) and WhatsApp link ({wa})\n"
-                f"  • a friendly closer encouraging them to visit or message the manager.\n"
-                f"Read like a friend giving a tip, not a form-filled receipt. "
-                f"NEVER invent a Maps URL; only use the one provided above (if any)."
+                f"{contact_clause}"
+                f"  • a friendly closer encouraging them to visit, call, or "
+                f"WhatsApp the manager.\n"
+                f"Read like a friend giving a tip — three independent reachable "
+                f"options. NEVER invent a Maps URL or phone number; only use the "
+                f"ones provided above."
             )
 
         history = ''
