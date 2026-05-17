@@ -24,6 +24,22 @@ const kindColor = (k) => ({
   info: 'bg-blue-100 text-blue-700 border-blue-300',
 }[k] || 'bg-muted text-foreground');
 
+const formatRelative = (iso) => {
+  if (!iso) return 'never';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return 'never';
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) {
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    return m ? `${h}h ${m}m ago` : `${h}h ago`;
+  }
+  const days = Math.floor(diffSec / 86400);
+  return `${days}d ago`;
+};
+
 const BotAutomation = () => {
   const [status, setStatus] = useState(null);
   const [session, setSession] = useState(null);
@@ -155,6 +171,14 @@ const BotAutomation = () => {
             <div className="min-w-0">
               <p className="font-semibold text-sm">{running ? 'Running' : 'Stopped'}</p>
               <p className="text-xs text-muted-foreground truncate">{status.status}</p>
+              {!running && (status.lastPoll || status.startedAt) && (
+                <p className="text-xs text-muted-foreground mt-0.5" data-testid="bot-last-active-badge">
+                  Last active <span className="font-medium text-foreground/80">{formatRelative(status.lastPoll || status.startedAt)}</span>
+                  {' · '}{status.totalChecked || 0} checked
+                  {' · '}{status.totalReplied || 0} replied
+                  {status.errors ? <> · <span className="text-red-600">{status.errors} errors</span></> : null}
+                </p>
+              )}
               {status.pauseReason && (
                 <p className="text-xs text-red-700 mt-0.5">{status.pauseReason}</p>
               )}
