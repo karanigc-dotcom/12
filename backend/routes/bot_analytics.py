@@ -77,8 +77,11 @@ async def send_now(conv_id: str, current_user: User = Depends(get_current_user))
     """Admin override — send the bot's AI reply for this conversation right
     away, bypassing the priority delay / hourly cap / active hours guards.
 
-    Only works on live IG threads (not simulator) and only when the bot is
-    running so we can reuse its Playwright session."""
+    Works regardless of whether the live bot is running:
+      • If running, reuses its Playwright sender (fast).
+      • If stopped, spins up an ephemeral Playwright session just for this
+        send and tears it down after (~5-15s cold start).
+    Only valid on live IG threads (not the in-app simulator)."""
     require_bot_access(current_user)
     from services.instagram_bot import manual_send_to_thread
 

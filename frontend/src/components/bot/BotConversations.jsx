@@ -66,10 +66,19 @@ const BotConversations = () => {
   const sendNow = async () => {
     if (!selectedDoc?.id) return;
     setSending(true);
+    // A cold-start ephemeral send (bot not running) can take ~30s for
+    // Chromium to launch + navigate. Override the global axios timeout.
+    const slowToast = toast.loading('Sending… (warming the browser if the bot is stopped — up to ~30s)');
     try {
-      const { data } = await axios.post(`${API}/bot/conversations/${selectedDoc.id}/send-now`);
+      const { data } = await axios.post(
+        `${API}/bot/conversations/${selectedDoc.id}/send-now`,
+        {},
+        { timeout: 120_000 },
+      );
+      toast.dismiss(slowToast);
       if (data.sent) {
-        toast.success(`Sent (${data.source}, ${data.responseMs}ms): ${data.reply.slice(0, 80)}`);
+        const tag = data.ephemeral ? ' · one-shot' : '';
+        toast.success(`Sent (${data.source}, ${data.responseMs}ms${tag}): ${data.reply.slice(0, 80)}`);
         // Refresh the detail view to show the new reply
         await openConv(selectedDoc.id);
         loadList();
@@ -77,7 +86,8 @@ const BotConversations = () => {
         toast.error('Send failed — check the activity feed on DM Automation');
       }
     } catch (e) {
-      toast.error(e.response?.data?.detail || 'Manual send failed');
+      toast.dismiss(slowToast);
+      toast.error(e.response?.data?.detail || e.message || 'Manual send failed');
     } finally {
       setSending(false);
     }

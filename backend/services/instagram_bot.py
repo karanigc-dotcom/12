@@ -403,6 +403,88 @@ class MessageSender:
             pass
 
 
+# ─── Persistence helpers (module-level so `manual_send_to_thread` can reuse
+#     them even when the live bot instance isn't running) ──────────────────
+
+async def _log_activity(kind: str, message: str) -> None:
+    await db.ig_activity.insert_one({
+        'id': str(uuid.uuid4()),
+        'kind': kind,
+        'message': message,
+        'ts': now_ist().isoformat(),
+    })
+
+
+async def _log_thread_reply(thread_id: str, username: str, incoming: str, reply: str, source: str) -> None:
+    await db.ig_thread_replies.update_one(
+        {'threadId': thread_id},
+        {
+            '$set': {'threadId': thread_id, 'username': username, 'lastTs': now_ist().isoformat()},
+            '$push': {'replies': {
+                '$each': [{
+                    'ts': now_ist().isoformat(),
+                    'incoming': (incoming or '')[:500],
+                    'reply': (reply or '')[:500],
+                    'source': source or 'ai',
+                }],
+                '$slice': -THREAD_MAX_REPLIES,
+            }},
+        },
+        upsert=True,
+    )
+
+
+async def _persist_message_and_conversation(
+    thread_id: str, username: str, incoming: str,
+    reply: dict, response_ms: int,
+) -> None:
+    """Mirror the webhook path: every successful Playwright send also
+    goes into `ig_messages` + `ig_conversations` (kind='live') so the
+    Bot Dashboard / Analytics / Conversations pages have data to show."""
+    now = datetime.now(timezone.utc).isoformat()
+    now_str_ist = now_ist().isoformat()
+    conv = await db.ig_conversations.find_one(
+        {'kind': 'live', 'senderId': username}, {'_id': 0, 'id': 1},
+    )
+    if not conv:
+        conv_id = str(uuid.uuid4())
+        await db.ig_conversations.insert_one({
+            'id': conv_id,
+            'kind': 'live',
+            'senderId': username,
+            'threadId': thread_id,
+            'messages': [],
+            'createdAt': now,
+            'updatedAt': now,
+        })
+    else:
+        conv_id = conv['id']
+
+    await db.ig_messages.insert_one({
+        'id': str(uuid.uuid4()),
+        'senderId': username,
+        'threadId': thread_id,
+        'conversationId': conv_id,
+        'inboundText': incoming,
+        'replyText': reply['response'],
+        'source': reply['source'],
+        'ruleName': reply.get('ruleName'),
+        'status': 'replied',
+        'responseTimeMs': response_ms,
+        'createdAt': now,
+    })
+    await db.ig_conversations.update_one(
+        {'id': conv_id},
+        {
+            '$push': {'messages': {'$each': [
+                {'role': 'user', 'text': incoming, 'ts': now_str_ist},
+                {'role': 'bot', 'text': reply['response'], 'source': reply['source'], 'ts': now_str_ist},
+            ]}},
+            '$set': {'updatedAt': now},
+        },
+    )
+
+
 # ─── Bot orchestrator ─────────────────────────────────────────────────────
 
 class InstagramBot:
@@ -420,83 +502,16 @@ class InstagramBot:
         self.hour_start = time.time()
 
     async def _log(self, kind: str, message: str) -> None:
-        await db.ig_activity.insert_one({
-            'id': str(uuid.uuid4()),
-            'kind': kind,
-            'message': message,
-            'ts': now_ist().isoformat(),
-        })
+        await _log_activity(kind, message)
 
     async def _log_thread_reply(self, thread_id: str, username: str, incoming: str, reply: str, source: str) -> None:
-        await db.ig_thread_replies.update_one(
-            {'threadId': thread_id},
-            {
-                '$set': {'threadId': thread_id, 'username': username, 'lastTs': now_ist().isoformat()},
-                '$push': {'replies': {
-                    '$each': [{
-                        'ts': now_ist().isoformat(),
-                        'incoming': (incoming or '')[:500],
-                        'reply': (reply or '')[:500],
-                        'source': source or 'ai',
-                    }],
-                    '$slice': -THREAD_MAX_REPLIES,
-                }},
-            },
-            upsert=True,
-        )
+        await _log_thread_reply(thread_id, username, incoming, reply, source)
 
     async def _persist_message_and_conversation(
         self, thread_id: str, username: str, incoming: str,
         reply: dict, response_ms: int,
     ) -> None:
-        """Mirror the webhook path: every successful Playwright send also
-        goes into `ig_messages` + `ig_conversations` (kind='live') so the
-        Bot Dashboard / Analytics / Conversations pages have data to show.
-
-        Without this, the Playwright bot was only writing to ig_activity
-        and ig_thread_replies, which the Phase-4 UI pages don't query."""
-        now = datetime.now(timezone.utc).isoformat()
-        now_str_ist = now_ist().isoformat()
-        conv = await db.ig_conversations.find_one(
-            {'kind': 'live', 'senderId': username}, {'_id': 0, 'id': 1},
-        )
-        if not conv:
-            conv_id = str(uuid.uuid4())
-            await db.ig_conversations.insert_one({
-                'id': conv_id,
-                'kind': 'live',
-                'senderId': username,
-                'threadId': thread_id,
-                'messages': [],
-                'createdAt': now,
-                'updatedAt': now,
-            })
-        else:
-            conv_id = conv['id']
-
-        await db.ig_messages.insert_one({
-            'id': str(uuid.uuid4()),
-            'senderId': username,
-            'threadId': thread_id,
-            'conversationId': conv_id,
-            'inboundText': incoming,
-            'replyText': reply['response'],
-            'source': reply['source'],
-            'ruleName': reply.get('ruleName'),
-            'status': 'replied',
-            'responseTimeMs': response_ms,
-            'createdAt': now,
-        })
-        await db.ig_conversations.update_one(
-            {'id': conv_id},
-            {
-                '$push': {'messages': {'$each': [
-                    {'role': 'user', 'text': incoming, 'ts': now_str_ist},
-                    {'role': 'bot', 'text': reply['response'], 'source': reply['source'], 'ts': now_str_ist},
-                ]}},
-                '$set': {'updatedAt': now},
-            },
-        )
+        await _persist_message_and_conversation(thread_id, username, incoming, reply, response_ms)
 
     async def _save_state(self) -> None:
         await db.ig_config.update_one(
@@ -760,39 +775,74 @@ async def get_status() -> dict:
 
 
 async def manual_send_to_thread(thread_id: str, username: str, last_incoming: str, conv_history: list) -> dict:
-    """Bypass all guardrails (delay / hourly cap / active hours) and send the
-    bot's AI reply RIGHT NOW for a specific thread. Used by the admin
-    "Send AI reply now" button in the Conversations UI.
+    """Bypass ALL guardrails (delay / hourly cap / active hours / running
+    state) and send the bot's AI reply RIGHT NOW for a specific thread.
+    Used by the admin "Send AI reply now" button in the Conversations UI.
 
-    Requires the live bot to be running so we can reuse its existing
-    Playwright sender. Returns a dict with `sent`, `reply`, `source`."""
+    Two paths:
+      • FAST: live bot is running → reuse its warm Playwright sender (sub-
+        second start).
+      • EPHEMERAL: live bot is stopped → spin up a one-shot Playwright
+        sender just for this message, then tear it down. Adds ~5-15s of
+        browser cold start, but works completely independent of the live
+        bot's lifecycle so admins can intervene on a paused / stopped bot.
+
+    Returns {sent, reply, source, ruleName, responseMs, ephemeral}.
+    """
     global _bot
-    if not _bot or not _bot.running or not _bot.sender:
+    session = await load_session()
+    if not session:
         return {
             'sent': False,
-            'error': 'Bot must be running to send manually. Click Start on Bot · DM Automation first.',
+            'error': 'No Instagram session — import cookies in Bot · Instagram first.',
         }
 
+    use_existing = bool(_bot and _bot.running and _bot.sender)
+    sender = _bot.sender if use_existing else MessageSender(session)
+    started_ephemeral = False
+    if not use_existing:
+        ok, err = await sender.start()
+        if not ok:
+            return {
+                'sent': False,
+                'error': f'Browser failed to start: {err[:280]}',
+            }
+        started_ephemeral = True
+
     start = time.time()
-    reply = await generate_reply(last_incoming, conversation_history=conv_history, customer_name=username)
-    success = await _bot.sender.send(thread_id, reply['response'])
-    elapsed_ms = int((time.time() - start) * 1000)
+    try:
+        reply = await generate_reply(last_incoming, conversation_history=conv_history, customer_name=username)
+        success = await sender.send(thread_id, reply['response'])
+        elapsed_ms = int((time.time() - start) * 1000)
 
-    if success:
-        # Log clearly as a manual send so analytics distinguish admin pushes
-        # from autonomous replies — useful for after-action review.
-        _bot.stats['totalReplied'] += 1
-        await _bot._save_state()
-        await _bot._log('replied', f'[MANUAL] Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
-        await _bot._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
-        await _bot._persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
-    else:
-        await _bot._log('error', f'[MANUAL] Send failed @{username}')
+        if success:
+            label = '[MANUAL]' if use_existing else '[MANUAL-EPHEMERAL]'
+            await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+            await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+            await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
+            if use_existing:
+                # Only bump the live bot's counter when it actually owns the
+                # sender; otherwise the stat would persist on the next loop
+                # iteration and double-count if the bot were started later.
+                _bot.stats['totalReplied'] += 1
+                await _bot._save_state()
+        else:
+            await _log_activity('error', f'[MANUAL] Send failed @{username}')
 
-    return {
-        'sent': bool(success),
-        'reply': reply['response'],
-        'source': reply['source'],
-        'ruleName': reply.get('ruleName'),
-        'responseMs': elapsed_ms,
-    }
+        return {
+            'sent': bool(success),
+            'reply': reply['response'],
+            'source': reply['source'],
+            'ruleName': reply.get('ruleName'),
+            'responseMs': elapsed_ms,
+            'ephemeral': not use_existing,
+        }
+    finally:
+        # Always tear down the one-shot sender so we don't leak a Chromium
+        # process. The persistent live-bot sender (when we borrowed one)
+        # stays untouched.
+        if started_ephemeral:
+            try:
+                await sender.close()
+            except Exception:
+                pass
