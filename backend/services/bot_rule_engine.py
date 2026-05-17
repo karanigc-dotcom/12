@@ -392,14 +392,20 @@ _LANGUAGE_OVERRIDE_PROMPTS = {
 }
 
 
-async def get_ai_reply(message: str, conversation_history: list | None = None) -> str:
+async def get_ai_reply(message: str, conversation_history: list | None = None, force_close: bool = False) -> str:
     """Call OpenAI GPT-5.2 via emergentintegrations and return a short reply.
     Returns a safe fallback string if the call fails — we never want a
     runtime error to break the simulator or the live bot.
 
     Uses `detect_language_preference()` to pin the reply language
     deterministically — the LLM was inconsistent at detecting language
-    for short messages like 'hi' / 'hello' and would default to Hinglish."""
+    for short messages like 'hi' / 'hello' and would default to Hinglish.
+
+    `force_close=True` is set when the catch-up sweep finds a thread that
+    the bot keeps asking "which city?" without progress. We override the
+    soft FLOW step 1 (ask one question) and force the model to share a
+    compact directory of major-city stores so the customer can self-serve.
+    """
     detected_lang = detect_language_preference(message, conversation_history)
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -499,9 +505,38 @@ async def get_ai_reply(message: str, conversation_history: list | None = None) -
                 for m in recent
             )
 
+        # When force_close is on, override step 1 of the FLOW (asking one
+        # soft question about city) — the bot has already asked multiple
+        # times without progress. Switch to a "self-serve directory" tone
+        # so customers can pick the nearest store themselves.
+        force_close_block = ''
+        if force_close:
+            force_close_block = (
+                "\n\n⚡ CATCH-UP / FORCE-CLOSE MODE — NON-NEGOTIABLE ⚡\n"
+                "The bot has already asked the customer for their city/area "
+                "in prior turns and got no useful answer. STOP asking. "
+                "Instead, write a SHORT (3-5 sentence) WARM message that:\n"
+                "  1. Acknowledges the customer politely ('hope I didn't miss "
+                "     you' / 'thodi der hui').\n"
+                "  2. Lists 4-6 of our most-popular UP/nearby city stores by "
+                "     name (pick from the directory below — prefer Lucknow, "
+                "     Kanpur, Allahabad, Varanasi, Gorakhpur, Bareilly if "
+                "     present), each on a new line with the Maps link + the "
+                "     manager's CALL number + WhatsApp link. Use 2-3 line "
+                "     items max, plain text.\n"
+                "  3. Closes with: 'If your city is somewhere else, just "
+                "     reply with the city name and I'll share the nearest "
+                "     store right away.' (or the Hinglish equivalent based on "
+                "     the language lock above).\n"
+                "DO NOT ask 'kis city mein ho?' again. DO NOT ask any other "
+                "question. This is the customer's LAST chance to self-serve "
+                "before the manager team takes over manually."
+            )
+
         system_msg = (
             f"{_LANGUAGE_OVERRIDE_PROMPTS.get(detected_lang, '')}"
-            f"{_AI_SYSTEM_PROMPT}\n\n"
+            f"{_AI_SYSTEM_PROMPT}"
+            f"{force_close_block}\n\n"
             f"=== VALUE PLUS Store Directory ({len(stores)} stores) ===\n"
             f"{chr(10).join(directory_lines) if directory_lines else '(no stores configured)'}"
             f"{matched_hint}{history}"
@@ -573,25 +608,31 @@ async def parse_nl_to_rule(instruction: str) -> dict:
         return fallback
 
 
-async def generate_reply(message: str, conversation_history: list | None = None, customer_name: str = '') -> dict:
+async def generate_reply(message: str, conversation_history: list | None = None, customer_name: str = '', force_close: bool = False) -> dict:
     """End-to-end reply pipeline used by both /simulate and the live bot:
     1. try keyword rules → if match, expand template vars
     2. else fall back to GPT-5.2
 
+    `force_close=True` is set by the catch-up sweep for threads where the
+    bot has asked for city repeatedly without progress. Bypasses rules
+    (those keep asking the same questions) and pushes the AI into a
+    direct "here's our directory" closing mode.
+
     Returns {response, source: 'rule'|'ai', ruleName, ruleId}."""
-    rule = await match_rules(message)
-    if rule:
-        template = rule.get('responseTemplate') or rule.get('response_template') or ''
-        response = await resolve_template_vars(
-            template, customer_text=message, customer_name=customer_name,
-        )
-        return {
-            'response': response,
-            'source': 'rule',
-            'ruleName': rule.get('name', 'Unnamed Rule'),
-            'ruleId': rule.get('id'),
-        }
-    response = await get_ai_reply(message, conversation_history)
+    if not force_close:
+        rule = await match_rules(message)
+        if rule:
+            template = rule.get('responseTemplate') or rule.get('response_template') or ''
+            response = await resolve_template_vars(
+                template, customer_text=message, customer_name=customer_name,
+            )
+            return {
+                'response': response,
+                'source': 'rule',
+                'ruleName': rule.get('name', 'Unnamed Rule'),
+                'ruleId': rule.get('id'),
+            }
+    response = await get_ai_reply(message, conversation_history, force_close=force_close)
     return {
         'response': response,
         'source': 'ai',

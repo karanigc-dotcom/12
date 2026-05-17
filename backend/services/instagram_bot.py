@@ -644,8 +644,10 @@ class InstagramBot:
         concierge closing handoff. Send the AI reply right away — bounded
         rate, in priority order.
 
-        Skips re-running if the previous sweep finished < 6 hours ago, so
-        repeated Start/Stop cycles don't drown the bot in catch-up loops.
+        Skips re-running if the previous sweep finished < 1 hour ago, so
+        repeated Start/Stop cycles within a few minutes don't drown the bot
+        in catch-up loops — but a manual stop and start an hour later will
+        get a fresh sweep.
         """
         now_utc = datetime.now(timezone.utc)
         state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0, 'lastCatchupAt': 1}) or {}
@@ -653,7 +655,7 @@ class InstagramBot:
         if last_iso:
             try:
                 last_dt = datetime.fromisoformat(last_iso.replace('Z', '+00:00'))
-                if (now_utc - last_dt) < timedelta(hours=6):
+                if (now_utc - last_dt) < timedelta(hours=1):
                     await self._log('info', f'Catch-up skipped (ran {(now_utc - last_dt).seconds // 60}m ago)')
                     return
             except ValueError:
@@ -669,20 +671,60 @@ class InstagramBot:
             {'_id': 0},
         ).sort('updatedAt', -1).to_list(200)
 
-        # Filter: last message must be from the customer (role=user) AND
-        # thread must not already be "closed".
+        # A thread needs a catch-up nudge if ALL of:
+        #   • it's not already closed (no Maps+WhatsApp handoff yet)
+        #   • we haven't nudged it via catch-up in the last 24h
+        #     (lastCatchupNudgeAt per-conversation cooldown — prevents spam)
+        #   • EITHER the customer messaged last (legacy case)
+        #     OR the bot's last reply is >2h old AND wasn't a closing reply
+        #       (i.e. the bot asked a question and the customer never
+        #       responded — these are the truly "stuck" threads that the
+        #       original filter was missing).
         to_handle: list[dict] = []
         for conv in candidates:
             msgs = conv.get('messages') or []
             if not msgs:
                 continue
             last = msgs[-1]
-            if (last.get('role') or '') != 'user':
-                continue
-            if not (last.get('text') or '').strip():
+            last_text = (last.get('text') or '').strip()
+            if not last_text:
                 continue
             if await is_thread_closed(conv.get('threadId') or ''):
                 continue
+            # Per-conversation cooldown — don't re-nudge within 24h
+            last_nudge_iso = conv.get('lastCatchupNudgeAt')
+            if last_nudge_iso:
+                try:
+                    last_nudge_dt = datetime.fromisoformat(last_nudge_iso.replace('Z', '+00:00'))
+                    if (now_utc - last_nudge_dt) < timedelta(hours=24):
+                        continue
+                except ValueError:
+                    pass
+            last_role = (last.get('role') or '')
+            force_close = False
+            if last_role == 'user':
+                pass  # original case — customer awaiting reply
+            else:
+                # Bot replied last. Only re-engage if it's been >2h since
+                # AND the bot's reply was NOT already a closing message.
+                if _reply_is_closing(last_text):
+                    continue
+                ts_iso = last.get('ts') or conv.get('updatedAt') or ''
+                age_hours = float('inf')
+                try:
+                    ts_dt = datetime.fromisoformat(ts_iso.replace('Z', '+00:00'))
+                    if ts_dt.tzinfo is None:
+                        # Stored timestamps are IST ISO without offset; treat
+                        # them as such so we don't accidentally cooldown
+                        # threads that look "future-dated" vs UTC.
+                        ts_dt = ts_dt.replace(tzinfo=IST)
+                    age_hours = (now_utc - ts_dt.astimezone(timezone.utc)).total_seconds() / 3600
+                except ValueError:
+                    pass
+                if age_hours < 2:
+                    continue
+                force_close = True
+            conv['_forceClose'] = force_close
             to_handle.append(conv)
 
         if not to_handle:
@@ -707,12 +749,19 @@ class InstagramBot:
             msgs = conv.get('messages') or []
             last_incoming = msgs[-1].get('text', '')
             history = msgs[-6:]
+            force_close = bool(conv.get('_forceClose'))
 
-            self.stats['status'] = f'catch-up: {idx}/{len(to_handle)} → @{username}'
+            label = '[CATCHUP-FORCE]' if force_close else '[CATCHUP]'
+            self.stats['status'] = f'catch-up: {idx}/{len(to_handle)} → @{username}{" (force-close)" if force_close else ""}'
             await self._save_state()
 
             reply_start = time.time()
-            reply = await generate_reply(last_incoming, conversation_history=history, customer_name=username)
+            reply = await generate_reply(
+                last_incoming,
+                conversation_history=history,
+                customer_name=username,
+                force_close=force_close,
+            )
             success = await self.sender.send(thread_id, reply['response']) if self.sender else False
             response_ms = int((time.time() - reply_start) * 1000)
             if success:
@@ -720,16 +769,21 @@ class InstagramBot:
                 self.replies_this_hour += 1
                 self.stats['totalReplied'] += 1
                 await self._save_state()
-                await self._log('replied', f'[CATCHUP] Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                await self._log('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
                 await self._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
                 await self._persist_message_and_conversation(thread_id, username, last_incoming, reply, response_ms)
+                # Stamp the conversation so we don't re-nudge within 24h.
+                await db.ig_conversations.update_one(
+                    {'id': conv.get('id')},
+                    {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
+                )
                 # Short cooldown between catch-up sends — fast enough to clear
                 # a backlog but staggered enough to avoid IG rate-limit flags.
                 await asyncio.sleep(random.uniform(5, 12))
             else:
                 self.stats['errors'] += 1
                 await self._save_state()
-                await self._log('error', f'[CATCHUP] Send failed @{username}')
+                await self._log('error', f'{label} Send failed @{username}')
 
         await db.ig_config.update_one(
             {'_id': 'bot_state'},
