@@ -7,6 +7,7 @@ were established in Phases 1–3.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -16,6 +17,34 @@ from core.database import db
 from core.security import User, get_current_user, require_bot_access
 
 router = APIRouter(prefix='/bot', tags=['bot-analytics'])
+
+# Same heuristics the bot itself uses to detect a "closing handoff" — a
+# reply containing both a verified Google Maps URL and a WhatsApp link.
+_MAPS_URL_RE = re.compile(
+    r'(maps\.app\.goo\.gl|goo\.gl/maps|maps\.google\.com|google\.com/maps)',
+    re.IGNORECASE,
+)
+_WHATSAPP_URL_RE = re.compile(r'wa\.me/\d', re.IGNORECASE)
+
+
+def _is_closing_text(text: str) -> bool:
+    if not text:
+        return False
+    return bool(_MAPS_URL_RE.search(text) and _WHATSAPP_URL_RE.search(text))
+
+
+def _extract_maps_url(text: str) -> str:
+    """Pull the verbatim Maps URL out of a closing reply so we can attribute
+    each handoff to a specific store via `store.mapsLink`."""
+    if not text:
+        return ''
+    m = re.search(r'(https?://[^\s)\]\>"\']+)', text)
+    while m:
+        url = m.group(1).rstrip('.,;:!?)')
+        if _MAPS_URL_RE.search(url):
+            return url
+        m = re.search(r'(https?://[^\s)\]\>"\']+)', text, m.end())
+    return ''
 
 
 # ─── Conversations ────────────────────────────────────────────────────────
@@ -165,6 +194,85 @@ async def analytics(
         {'$group': {'_id': None, 'avg': {'$avg': '$responseTimeMs'}}},
     ]).to_list(1)
 
+    # ─── Conversion-to-store-contact proxy ────────────────────────────────
+    # Definition: a conversation "converted" once the bot delivered the
+    # closing handoff (Maps + WhatsApp + Call) AND the customer did NOT
+    # reply again afterwards (presumed they tapped one of the contact
+    # paths instead). "Engaged" = customer kept chatting after the
+    # handoff (still in funnel). Per-store rollup matches the closing
+    # reply's Maps URL against `store.mapsLink`.
+    stores_list = await db.stores.find(
+        {'mapsLink': {'$nin': [None, '']}},
+        {'_id': 0, 'storeId': 1, 'name': 1, 'mapsLink': 1},
+    ).to_list(1000)
+    maps_to_store = {(s.get('mapsLink') or '').strip(): s for s in stores_list if s.get('mapsLink')}
+
+    convs = await db.ig_conversations.find(
+        {'kind': 'live', 'updatedAt': {'$gte': cutoff}},
+        {'_id': 0, 'messages': 1, 'senderId': 1},
+    ).to_list(2000)
+
+    handoffs = converted = engaged = 0
+    per_store: dict = {}  # storeId -> {storeName, handoffs, converted, engaged}
+    unknown_store_handoffs = 0
+    for c in convs:
+        msgs = c.get('messages') or []
+        # Find the FIRST closing reply in this conversation
+        closing_idx = None
+        closing_text = ''
+        for i, m in enumerate(msgs):
+            if (m.get('role') == 'bot') and _is_closing_text(m.get('text') or ''):
+                closing_idx = i
+                closing_text = m['text']
+                break
+        if closing_idx is None:
+            continue
+        handoffs += 1
+        # Did the customer follow up after the closing reply?
+        had_followup = any(
+            (m.get('role') == 'user') and (m.get('text') or '').strip()
+            for m in msgs[closing_idx + 1:]
+        )
+        if had_followup:
+            engaged += 1
+        else:
+            converted += 1
+        # Attribute to a store via the Maps URL
+        maps_url = _extract_maps_url(closing_text)
+        store = maps_to_store.get(maps_url)
+        if not store:
+            unknown_store_handoffs += 1
+            continue
+        sid = store.get('storeId') or 'unknown'
+        bucket = per_store.setdefault(sid, {
+            'storeId': sid,
+            'storeName': store.get('name', ''),
+            'handoffs': 0,
+            'converted': 0,
+            'engaged': 0,
+        })
+        bucket['handoffs'] += 1
+        if had_followup:
+            bucket['engaged'] += 1
+        else:
+            bucket['converted'] += 1
+
+    by_store = []
+    for s in per_store.values():
+        h = s['handoffs']
+        s['conversionRate'] = round((s['converted'] / h) * 100, 1) if h else 0.0
+        by_store.append(s)
+    by_store.sort(key=lambda x: (-x['handoffs'], x['storeName']))
+
+    conversion = {
+        'handoffs': handoffs,
+        'converted': converted,
+        'engaged': engaged,
+        'conversionRate': round((converted / handoffs) * 100, 1) if handoffs else 0.0,
+        'byStore': by_store,
+        'unknownStoreHandoffs': unknown_store_handoffs,
+    }
+
     return {
         'windowDays': days,
         'totalReplied': sum(source_totals.values()),
@@ -177,6 +285,7 @@ async def analytics(
         'uniqueSenders': len(senders),
         'avgResponseMs': int(avg_resp[0]['avg']) if avg_resp else 0,
         'daily': [{'date': d['_id'], 'replied': d['replied']} for d in daily],
+        'conversion': conversion,
     }
 
 

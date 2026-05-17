@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { BarChart3, AlertTriangle, Users, Zap, Sparkles, Clock } from 'lucide-react';
+import { BarChart3, AlertTriangle, Users, Zap, Sparkles, Clock, Target, Store } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -56,6 +56,80 @@ const BotAnalytics = () => {
         <Stat label="Unique senders" value={data.uniqueSenders} icon={Users} tone="blue" testId="bot-analytics-senders" />
         <Stat label="Errors" value={data.errorCount} icon={AlertTriangle} tone={data.errorCount > 0 ? 'red' : 'muted'} testId="bot-analytics-errors" />
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Target className="w-4 h-4 text-emerald-600" />Conversion to store contact
+          </CardTitle>
+          <CardDescription>
+            % of customers who got the closing handoff (Maps + Call + WhatsApp) and stopped replying — assumed to have tapped one of the contact paths. The opposite ("engaged") = still chatting after the handoff.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(() => {
+            const conv = data.conversion || { handoffs: 0, converted: 0, engaged: 0, conversionRate: 0, byStore: [], unknownStoreHandoffs: 0 };
+            if (!conv.handoffs) {
+              return <p className="text-center text-sm text-muted-foreground py-6">No closing handoffs in this window yet.</p>;
+            }
+            return (
+              <div className="space-y-4" data-testid="bot-analytics-conversion">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <Stat label="Handoffs sent" value={conv.handoffs} icon={Target} tone="blue" testId="bot-conv-handoffs" />
+                  <Stat label="Converted" value={`${conv.converted} (${conv.conversionRate}%)`} icon={Target} tone="green" testId="bot-conv-converted" />
+                  <Stat label="Still engaged" value={conv.engaged} icon={Users} tone="amber" testId="bot-conv-engaged" />
+                  <Stat label="Per-store unmapped" value={conv.unknownStoreHandoffs} icon={Store} tone={conv.unknownStoreHandoffs ? 'muted' : 'muted'} testId="bot-conv-unmapped" />
+                </div>
+                {/* Stacked progress bar */}
+                <div className="space-y-1">
+                  <div className="flex h-3 rounded overflow-hidden">
+                    <div className="bg-emerald-500" style={{ width: `${(conv.converted / conv.handoffs) * 100}%` }} />
+                    <div className="bg-amber-400" style={{ width: `${(conv.engaged / conv.handoffs) * 100}%` }} />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span><span className="inline-block w-2 h-2 bg-emerald-500 rounded-full mr-1"></span>Converted</span>
+                    <span><span className="inline-block w-2 h-2 bg-amber-400 rounded-full mr-1"></span>Engaged</span>
+                  </div>
+                </div>
+                {conv.byStore.length > 0 && (
+                  <div className="border-t pt-3">
+                    <p className="text-xs font-medium mb-2 flex items-center gap-1">
+                      <Store className="w-3.5 h-3.5 text-muted-foreground" />Per-store breakdown
+                    </p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs" data-testid="bot-conv-by-store">
+                        <thead>
+                          <tr className="text-muted-foreground border-b">
+                            <th className="text-left py-1.5 font-medium">Store</th>
+                            <th className="text-right py-1.5 font-medium">Handoffs</th>
+                            <th className="text-right py-1.5 font-medium">Converted</th>
+                            <th className="text-right py-1.5 font-medium">Engaged</th>
+                            <th className="text-right py-1.5 font-medium">Rate</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {conv.byStore.map((s) => (
+                            <tr key={s.storeId} className="border-b last:border-b-0">
+                              <td className="py-1.5">
+                                <span className="font-medium">{s.storeName}</span>
+                                <span className="text-muted-foreground ml-1">({s.storeId})</span>
+                              </td>
+                              <td className="text-right py-1.5">{s.handoffs}</td>
+                              <td className="text-right py-1.5 text-emerald-700">{s.converted}</td>
+                              <td className="text-right py-1.5 text-amber-700">{s.engaged}</td>
+                              <td className="text-right py-1.5 font-semibold">{s.conversionRate}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">
