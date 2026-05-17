@@ -639,27 +639,16 @@ class InstagramBot:
 
     async def _catchup_missed_threads(self) -> None:
         """One-shot sweep at bot start: walk `ig_conversations` updated in
-        the last 7 days where the LAST message is from the customer (so the
-        bot never got to reply) AND the thread hasn't yet received the
+        the last 7 days where the conversation hasn't yet received the
         concierge closing handoff. Send the AI reply right away — bounded
         rate, in priority order.
 
-        Skips re-running if the previous sweep finished < 1 hour ago, so
-        repeated Start/Stop cycles within a few minutes don't drown the bot
-        in catch-up loops — but a manual stop and start an hour later will
-        get a fresh sweep.
+        Per-conversation cooldown (`lastCatchupNudgeAt` = 24h) prevents
+        spamming the same customer across repeated Start presses. There is
+        no global sweep cooldown — every Start press is an explicit admin
+        intent and should result in a fresh scan.
         """
         now_utc = datetime.now(timezone.utc)
-        state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0, 'lastCatchupAt': 1}) or {}
-        last_iso = state.get('lastCatchupAt')
-        if last_iso:
-            try:
-                last_dt = datetime.fromisoformat(last_iso.replace('Z', '+00:00'))
-                if (now_utc - last_dt) < timedelta(hours=1):
-                    await self._log('info', f'Catch-up skipped (ran {(now_utc - last_dt).seconds // 60}m ago)')
-                    return
-            except ValueError:
-                pass
 
         cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
         candidates = await db.ig_conversations.find(
