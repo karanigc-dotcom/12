@@ -98,6 +98,68 @@ async def is_thread_closed(thread_id: str) -> bool:
     return False
 
 
+async def find_unreplied_customer_message(thread: dict, our_user_id) -> Optional[dict]:
+    """Inspect an IG inbox thread and decide whether our bot owes a reply.
+
+    Returns the latest UNREPLIED customer message item, or None if either:
+      • the thread has no customer messages
+      • we've already replied to the latest customer message via the bot
+
+    This is the workflow's foundation. The previous "last_permanent_item
+    user_id" shortcut would falsely skip threads when:
+      • IG's built-in Quick Reply / Welcome message auto-sent "Thanks for
+        messaging us..." from our account — making `last_permanent_item.
+        user_id == our_user_id` even though the customer's actual question
+        had never been answered.
+      • An admin manually replied from instagram.com directly — bot
+        thought it was done, customer kept waiting.
+
+    We're authoritative about our own replies via `ig_thread_replies`
+    (which only stores entries our bot itself produced). So if the
+    customer's latest message is newer than our bot's latest reply, we
+    owe them an answer regardless of who else may have typed something.
+    """
+    items = thread.get('items') or []
+    if not items:
+        return None
+    # IG inbox API returns items newest-first. Find the most-recent CUSTOMER msg.
+    customer_msg = None
+    for item in items:
+        if str(item.get('user_id', '')) == str(our_user_id):
+            continue
+        if item.get('item_type') != 'text':
+            continue
+        if not (item.get('text') or '').strip():
+            continue
+        customer_msg = item
+        break
+    if not customer_msg:
+        return None
+    # Convert IG's microsecond timestamp → aware datetime in IST
+    customer_ts_us = int(customer_msg.get('timestamp') or 0)
+    if customer_ts_us <= 0:
+        return customer_msg  # no ts → safer to attempt reply
+    customer_dt = datetime.fromtimestamp(customer_ts_us / 1_000_000, tz=IST)
+    # Look up our bot's last actual reply to this thread
+    thread_id = thread.get('thread_id') or ''
+    doc = await db.ig_thread_replies.find_one(
+        {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
+    )
+    if not doc or not (doc.get('replies') or []):
+        return customer_msg  # never replied → we owe one
+    last_reply_iso = (doc['replies'][-1] or {}).get('ts') or ''
+    try:
+        last_reply_dt = datetime.fromisoformat(last_reply_iso)
+        if last_reply_dt.tzinfo is None:
+            last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+    except ValueError:
+        return customer_msg  # malformed → be safe, attempt reply
+    if last_reply_dt >= customer_dt:
+        return None  # our reply is newer → we're caught up
+    return customer_msg
+
+
+
 # ─── Helpers ──────────────────────────────────────────────────────────────
 
 def now_ist() -> datetime:
@@ -1082,71 +1144,93 @@ class InstagramBot:
         """
         now_utc = datetime.now(timezone.utc)
 
-        cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
-        candidates = await db.ig_conversations.find(
-            {
-                'kind': 'live',
-                'updatedAt': {'$gte': cutoff_iso},
-                'threadId': {'$nin': [None, '']},
-            },
-            {'_id': 0},
-        ).sort('updatedAt', -1).to_list(200)
+        # ── IG-inbox-driven catchup ──
+        # Previous version queried `db.ig_conversations` which only knew
+        # about threads the bot had ALREADY processed. That was a huge
+        # blind spot: when a customer messaged during off-hours (or hit
+        # IG's own "Quick Reply" auto-welcome which marked us as last
+        # sender), the bot never recorded the thread → catchup couldn't
+        # find them. Now we read the live IG inbox directly using the
+        # same path the live loop uses, and apply the same
+        # `find_unreplied_customer_message()` helper. Result: every thread
+        # IG knows about gets a fair shot — including yesterday's missed
+        # overnight messages.
+        if not self.reader:
+            await self._log('warn', 'Catch-up: inbox reader not ready yet, skipping')
+            return
+        inbox = await self.reader.get_inbox()
+        if inbox in (None, 'session_expired', 'rate_limited'):
+            await self._log('warn', f'Catch-up: inbox fetch returned {inbox} — skipping')
+            return
+        threads = inbox or []
 
-        # A thread needs a catch-up nudge if ALL of:
-        #   • it's not already closed (no Maps+WhatsApp handoff yet)
-        #   • we haven't nudged it via catch-up in the last 24h
-        #     (lastCatchupNudgeAt per-conversation cooldown — prevents spam)
-        #   • EITHER the customer messaged last (legacy case)
-        #     OR the bot's last reply is >2h old AND wasn't a closing reply
-        #       (i.e. the bot asked a question and the customer never
-        #       responded — these are the truly "stuck" threads that the
-        #       original filter was missing).
+        # Sort newest-first so 30-min-old threads get replied to before
+        # 6-hour-old threads (better UX for recent customers).
+        try:
+            threads.sort(key=lambda t: int(t.get('last_activity_at') or 0), reverse=True)
+        except Exception:
+            pass
+
         to_handle: list[dict] = []
-        for conv in candidates:
-            msgs = conv.get('messages') or []
-            if not msgs:
+        for thread in threads:
+            thread_id = thread.get('thread_id') or ''
+            if not thread_id:
                 continue
-            last = msgs[-1]
-            last_text = (last.get('text') or '').strip()
-            if not last_text:
+            if await is_thread_closed(thread_id):
                 continue
-            if await is_thread_closed(conv.get('threadId') or ''):
+            customer_msg = await find_unreplied_customer_message(thread, self.reader.user_id)
+            if not customer_msg:
                 continue
-            # Per-conversation cooldown — don't re-nudge within 24h
-            last_nudge_iso = conv.get('lastCatchupNudgeAt')
-            if last_nudge_iso:
+            text = (customer_msg.get('text') or '').strip()
+            if not text:
+                continue
+
+            # Per-conversation 24h catchup cooldown via ig_conversations doc
+            # (best-effort — many catchup targets won't have a conversation
+            # yet, in which case we proceed).
+            users = thread.get('users') or []
+            username = users[0].get('username') if users else 'unknown'
+            conv = await db.ig_conversations.find_one(
+                {'kind': 'live', 'threadId': thread_id},
+                {'_id': 0, 'lastCatchupNudgeAt': 1},
+            )
+            if conv and conv.get('lastCatchupNudgeAt'):
                 try:
-                    last_nudge_dt = datetime.fromisoformat(last_nudge_iso.replace('Z', '+00:00'))
+                    last_nudge_dt = datetime.fromisoformat(conv['lastCatchupNudgeAt'].replace('Z', '+00:00'))
                     if (now_utc - last_nudge_dt) < timedelta(hours=24):
                         continue
                 except ValueError:
                     pass
-            last_role = (last.get('role') or '')
+
+            # Decide whether to force-close — true when the bot has
+            # previously sent a non-closing reply >2h ago and the customer
+            # came back asking variants of the same thing (typically: bot
+            # asked for city, customer never gave a useful answer).
             force_close = False
-            if last_role == 'user':
-                pass  # original case — customer awaiting reply
-            else:
-                # Bot replied last. Only re-engage if it's been >2h since
-                # AND the bot's reply was NOT already a closing message.
-                if _reply_is_closing(last_text):
-                    continue
-                ts_iso = last.get('ts') or conv.get('updatedAt') or ''
-                age_hours = float('inf')
-                try:
-                    ts_dt = datetime.fromisoformat(ts_iso.replace('Z', '+00:00'))
-                    if ts_dt.tzinfo is None:
-                        # Stored timestamps are IST ISO without offset; treat
-                        # them as such so we don't accidentally cooldown
-                        # threads that look "future-dated" vs UTC.
-                        ts_dt = ts_dt.replace(tzinfo=IST)
-                    age_hours = (now_utc - ts_dt.astimezone(timezone.utc)).total_seconds() / 3600
-                except ValueError:
-                    pass
-                if age_hours < 2:
-                    continue
-                force_close = True
-            conv['_forceClose'] = force_close
-            to_handle.append(conv)
+            tr_doc = await db.ig_thread_replies.find_one(
+                {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
+            )
+            if tr_doc and tr_doc.get('replies'):
+                last_reply = tr_doc['replies'][-1] or {}
+                last_reply_text = (last_reply.get('reply') or '').strip()
+                if last_reply_text and not _reply_is_closing(last_reply_text):
+                    try:
+                        last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
+                        if last_reply_dt.tzinfo is None:
+                            last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+                        age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
+                        if age_hours >= 2:
+                            force_close = True
+                    except ValueError:
+                        pass
+
+            to_handle.append({
+                'threadId': thread_id,
+                'username': username,
+                'customerText': text,
+                '_forceClose': force_close,
+                'id': (conv or {}).get('id'),  # might be None if no conv yet
+            })
 
         if not to_handle:
             await db.ig_config.update_one(
@@ -1162,15 +1246,28 @@ class InstagramBot:
         await self._save_state()
 
         handled = 0
-        for idx, conv in enumerate(to_handle, start=1):
+        for idx, item in enumerate(to_handle, start=1):
             if not self.running:
                 break
-            thread_id = conv['threadId']
-            username = conv.get('senderId') or 'unknown'
-            msgs = conv.get('messages') or []
-            last_incoming = msgs[-1].get('text', '')
-            history = msgs[-6:]
-            force_close = bool(conv.get('_forceClose'))
+            thread_id = item['threadId']
+            username = item.get('username') or 'unknown'
+            last_incoming = item.get('customerText', '')
+            force_close = bool(item.get('_forceClose'))
+
+            # Build a short conversation_history from our DB (best-effort).
+            # The IG-inbox catchup path doesn't always have a stored
+            # `ig_conversations` doc yet, so we synthesize a minimal one
+            # from `ig_thread_replies` and the current customer message.
+            history: list[dict] = []
+            tr_doc = await db.ig_thread_replies.find_one(
+                {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+            )
+            for r in (tr_doc or {}).get('replies', [])[-3:]:
+                if (r.get('incoming') or '').strip():
+                    history.append({'role': 'user', 'text': r['incoming']})
+                if (r.get('reply') or '').strip():
+                    history.append({'role': 'bot', 'text': r['reply']})
+            history.append({'role': 'user', 'text': last_incoming})
 
             label = '[CATCHUP-FORCE]' if force_close else '[CATCHUP]'
             self.stats['status'] = f'catch-up: {idx}/{len(to_handle)} → @{username}{" (force-close)" if force_close else ""}'
@@ -1193,9 +1290,11 @@ class InstagramBot:
                 await self._log('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
                 await self._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
                 await self._persist_message_and_conversation(thread_id, username, last_incoming, reply, response_ms)
-                # Stamp the conversation so we don't re-nudge within 24h.
+                # Stamp the conversation so catch-up won't re-nudge within
+                # 24h. _persist_message_and_conversation just created/upserted
+                # the conv doc for us — find it by threadId to be robust.
                 await db.ig_conversations.update_one(
-                    {'id': conv.get('id')},
+                    {'kind': 'live', 'threadId': thread_id},
                     {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
                 )
                 # Short cooldown between catch-up sends — fast enough to clear
@@ -1280,12 +1379,17 @@ class InstagramBot:
                     users = thread.get('users') or []
                     username = users[0].get('username', 'unknown') if users else 'unknown'
                     thread_id = thread.get('thread_id', '')
-                    last = thread.get('last_permanent_item') or {}
-                    text = last.get('text', '')
-                    uid = last.get('user_id', 0)
-                    if str(uid) == str(self.reader.user_id):
+
+                    # Authoritative unreplied-message detection. Replaces
+                    # the brittle `last_permanent_item.user_id` check that
+                    # broke on IG's "Quick Reply" auto-welcome (which sends
+                    # from our account, falsely flagging the thread as
+                    # already-answered).
+                    customer_msg = await find_unreplied_customer_message(thread, self.reader.user_id)
+                    if not customer_msg:
                         continue
-                    if last.get('item_type') != 'text' or not text:
+                    text = (customer_msg.get('text') or '').strip()
+                    if not text:
                         continue
                     self.stats['totalChecked'] += 1
 
@@ -1483,65 +1587,110 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             }
 
     now_utc = datetime.now(timezone.utc)
-    cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
-    candidates = await db.ig_conversations.find(
-        {
-            'kind': 'live',
-            'updatedAt': {'$gte': cutoff_iso},
-            'threadId': {'$nin': [None, '']},
-        },
-        {'_id': 0},
-    ).sort('updatedAt', -1).to_list(200)
+
+    # ── IG-inbox-driven candidate detection ──
+    # Mirror what the live bot's catchup does — fetch the actual IG inbox
+    # (via aiohttp) and identify every thread where we owe a reply. This
+    # captures threads the bot has never processed (yesterday's missed
+    # messages, IG-auto-welcome poisoning, etc.) which the previous
+    # DB-driven approach would skip entirely.
+    use_existing_for_read = bool(_bot and _bot.running and _bot.reader)
+    if use_existing_for_read:
+        reader = _bot.reader
+    else:
+        from services.instagram_bot import InboxReader  # local import — class lives in this same module
+        reader = InboxReader(session)
+        ok_r = await reader.start()
+        if not ok_r:
+            return {
+                'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
+                'dryRun': dry_run,
+                'error': 'Could not connect to IG inbox — re-import cookies and try again.',
+                'details': [],
+            }
+    try:
+        inbox = await reader.get_inbox()
+    finally:
+        if not use_existing_for_read:
+            try:
+                await reader.close()
+            except Exception:
+                pass
+    if inbox in (None, 'session_expired', 'rate_limited'):
+        return {
+            'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
+            'dryRun': dry_run,
+            'error': f'IG inbox fetch returned: {inbox}',
+            'details': [],
+        }
+    threads = inbox or []
+    try:
+        threads.sort(key=lambda t: int(t.get('last_activity_at') or 0), reverse=True)
+    except Exception:
+        pass
 
     to_handle: list[dict] = []
     skipped_closed = skipped_recent = skipped_cooldown = 0
-    for conv in candidates:
-        msgs = conv.get('messages') or []
-        if not msgs:
+    for thread in threads:
+        thread_id = thread.get('thread_id') or ''
+        if not thread_id:
             continue
-        last = msgs[-1]
-        last_text = (last.get('text') or '').strip()
-        if not last_text:
-            continue
-        if await is_thread_closed(conv.get('threadId') or ''):
+        if await is_thread_closed(thread_id):
             skipped_closed += 1
             continue
-        last_nudge_iso = conv.get('lastCatchupNudgeAt')
-        if last_nudge_iso:
+        customer_msg = await find_unreplied_customer_message(thread, reader.user_id)
+        if not customer_msg:
+            continue
+        text = (customer_msg.get('text') or '').strip()
+        if not text:
+            continue
+        users = thread.get('users') or []
+        username = users[0].get('username') if users else 'unknown'
+        conv = await db.ig_conversations.find_one(
+            {'kind': 'live', 'threadId': thread_id},
+            {'_id': 0, 'id': 1, 'lastCatchupNudgeAt': 1},
+        )
+        if conv and conv.get('lastCatchupNudgeAt'):
             try:
-                last_nudge_dt = datetime.fromisoformat(last_nudge_iso.replace('Z', '+00:00'))
+                last_nudge_dt = datetime.fromisoformat(conv['lastCatchupNudgeAt'].replace('Z', '+00:00'))
                 if (now_utc - last_nudge_dt) < timedelta(hours=24):
                     skipped_cooldown += 1
                     continue
             except ValueError:
                 pass
-        last_role = (last.get('role') or '')
+
+        # Force-close when the bot already sent a non-closing reply >2h
+        # ago but the customer hasn't gotten a useful answer.
         force_close = False
-        if last_role == 'user':
-            pass
-        else:
-            if _reply_is_closing(last_text):
-                continue
-            ts_iso = last.get('ts') or conv.get('updatedAt') or ''
-            age_hours = float('inf')
-            try:
-                ts_dt = datetime.fromisoformat(ts_iso.replace('Z', '+00:00'))
-                if ts_dt.tzinfo is None:
-                    ts_dt = ts_dt.replace(tzinfo=IST)
-                age_hours = (now_utc - ts_dt.astimezone(timezone.utc)).total_seconds() / 3600
-            except ValueError:
-                pass
-            if age_hours < 2:
-                skipped_recent += 1
-                continue
-            force_close = True
-        conv['_forceClose'] = force_close
-        conv['_lastRole'] = last_role
-        to_handle.append(conv)
+        tr_doc = await db.ig_thread_replies.find_one(
+            {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
+        )
+        if tr_doc and tr_doc.get('replies'):
+            last_reply = tr_doc['replies'][-1] or {}
+            last_reply_text = (last_reply.get('reply') or '').strip()
+            if last_reply_text and not _reply_is_closing(last_reply_text):
+                try:
+                    last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
+                    if last_reply_dt.tzinfo is None:
+                        last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+                    age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
+                    if age_hours >= 2:
+                        force_close = True
+                except ValueError:
+                    pass
+
+        to_handle.append({
+            'threadId': thread_id,
+            'username': username,
+            'customerText': text,
+            '_forceClose': force_close,
+            '_lastRole': 'user',  # since find_unreplied_customer_message returned a customer msg
+            'id': (conv or {}).get('id'),
+        })
 
     if dry_run:
         return {
-            'scanned': len(candidates),
+            'scanned': len(threads),
             'queued': len(to_handle),
             'sent': 0, 'errors': 0,
             'skipped': {
@@ -1552,11 +1701,11 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             'dryRun': True,
             'details': [
                 {
-                    'username': c.get('senderId'),
+                    'username': c.get('username'),
                     'threadId': c.get('threadId'),
                     'lastRole': c.get('_lastRole'),
                     'forceClose': c.get('_forceClose'),
-                    'lastText': (c.get('messages') or [{}])[-1].get('text', '')[:120],
+                    'lastText': (c.get('customerText') or '')[:120],
                 }
                 for c in to_handle
             ],
@@ -1564,7 +1713,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
 
     if not to_handle:
         return {
-            'scanned': len(candidates), 'queued': 0, 'sent': 0, 'errors': 0,
+            'scanned': len(threads), 'queued': 0, 'sent': 0, 'errors': 0,
             'skipped': {
                 'alreadyClosed': skipped_closed,
                 'tooRecent': skipped_recent,
@@ -1581,7 +1730,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
         ok, err = await sender.start()
         if not ok:
             return {
-                'scanned': len(candidates), 'queued': len(to_handle),
+                'scanned': len(threads), 'queued': len(to_handle),
                 'sent': 0, 'errors': 1, 'dryRun': False,
                 'error': f'Browser failed to start: {err[:200]}',
                 'details': [],
@@ -1592,14 +1741,24 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
     details: list[dict] = []
     try:
         await _log_activity('info', f'Manual catch-up triggered: {len(to_handle)} thread(s) to nudge')
-        for conv in to_handle:
-            thread_id = conv['threadId']
-            username = conv.get('senderId') or 'unknown'
-            msgs = conv.get('messages') or []
-            last_incoming = msgs[-1].get('text', '')
-            history = msgs[-6:]
-            force_close = bool(conv.get('_forceClose'))
+        for item in to_handle:
+            thread_id = item['threadId']
+            username = item.get('username') or 'unknown'
+            last_incoming = item.get('customerText', '')
+            force_close = bool(item.get('_forceClose'))
             label = '[CATCHUP-MANUAL-FORCE]' if force_close else '[CATCHUP-MANUAL]'
+
+            # Synthesize minimal history from our thread audit log (last 3 turns)
+            history: list[dict] = []
+            tr_doc = await db.ig_thread_replies.find_one(
+                {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+            )
+            for r in (tr_doc or {}).get('replies', [])[-3:]:
+                if (r.get('incoming') or '').strip():
+                    history.append({'role': 'user', 'text': r['incoming']})
+                if (r.get('reply') or '').strip():
+                    history.append({'role': 'bot', 'text': r['reply']})
+            history.append({'role': 'user', 'text': last_incoming})
 
             t0 = time.time()
             reply = await generate_reply(
@@ -1619,7 +1778,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
                 await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
                 await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
                 await db.ig_conversations.update_one(
-                    {'id': conv.get('id')},
+                    {'kind': 'live', 'threadId': thread_id},
                     {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
                 )
                 details.append({'username': username, 'forceClose': force_close, 'sent': True})
@@ -1628,9 +1787,6 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             else:
                 errors += 1
                 await _log_activity('error', f'{label} Send failed @{username}')
-                # Bump the persistent error counter so the Errors stat card
-                # stays in sync with Recent Errors. Without this, admins
-                # see "Errors 0" while 5 entries sit in the panel.
                 await db.ig_config.update_one(
                     {'_id': 'bot_state'},
                     {'$inc': {'errors': 1}},
@@ -1640,10 +1796,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
                     _bot.stats['errors'] = _bot.stats.get('errors', 0) + 1
                     await _bot._save_state()
                 details.append({'username': username, 'forceClose': force_close, 'sent': False})
-                # Early abort: if the FIRST two attempts both failed, the
-                # remaining sends will almost certainly fail too (session
-                # / browser issue). Bail to save the operator from a long
-                # spinning request that ends in a 520 anyway.
+                # Early abort
                 if errors >= 2 and sent == 0:
                     await _log_activity(
                         'warn',
@@ -1659,7 +1812,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
                 pass
 
     return {
-        'scanned': len(candidates),
+        'scanned': len(threads),
         'queued': len(to_handle),
         'sent': sent,
         'errors': errors,
