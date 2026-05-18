@@ -1435,6 +1435,12 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
     Returns {scanned, queued, sent, errors, dryRun, details: [...]}. When
     `dry_run=True`, returns the list of threads catch-up WOULD nudge
     without actually sending anything.
+
+    Pre-flight: if the last 10 min of error logs show >= 2 SESSION-pattern
+    entries (wrong_url, expired cookies, login redirects), the function
+    refuses to start a new sweep and returns a clear actionable error.
+    Saves the operator from clicking the button 5x and watching every
+    attempt fail the same way.
     """
     global _bot
     session = await load_session()
@@ -1445,6 +1451,34 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             'error': 'No Instagram session — import cookies first.',
             'details': [],
         }
+
+    # ── Pre-flight session check ──
+    # Only enforced for actual runs (not dry-run preview).
+    if not dry_run:
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(minutes=10)).astimezone(IST).isoformat()
+        session_hits = 0
+        cur = db.ig_activity.find(
+            {'kind': 'error', 'ts': {'$gte': cutoff_iso}},
+            {'_id': 0, 'message': 1},
+        )
+        async for d in cur:
+            if _classify_recovery(d.get('message', '')) == 'SESSION':
+                session_hits += 1
+        if session_hits >= 2:
+            await _log_activity(
+                'warn',
+                f'[CATCHUP-MANUAL] Refused — {session_hits} SESSION errors in last 10 min. Admin must re-import cookies first.',
+            )
+            return {
+                'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
+                'dryRun': False,
+                'error': (
+                    f'Session looks expired ({session_hits} recent SESSION errors). '
+                    'Re-import Instagram cookies under Bot · Instagram → Session, '
+                    'then try Catch-up again.'
+                ),
+                'details': [],
+            }
 
     now_utc = datetime.now(timezone.utc)
     cutoff_iso = (now_utc - timedelta(days=7)).isoformat()
@@ -1592,7 +1626,28 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             else:
                 errors += 1
                 await _log_activity('error', f'{label} Send failed @{username}')
+                # Bump the persistent error counter so the Errors stat card
+                # stays in sync with Recent Errors. Without this, admins
+                # see "Errors 0" while 5 entries sit in the panel.
+                await db.ig_config.update_one(
+                    {'_id': 'bot_state'},
+                    {'$inc': {'errors': 1}},
+                    upsert=True,
+                )
+                if use_existing:
+                    _bot.stats['errors'] = _bot.stats.get('errors', 0) + 1
+                    await _bot._save_state()
                 details.append({'username': username, 'forceClose': force_close, 'sent': False})
+                # Early abort: if the FIRST two attempts both failed, the
+                # remaining sends will almost certainly fail too (session
+                # / browser issue). Bail to save the operator from a long
+                # spinning request that ends in a 520 anyway.
+                if errors >= 2 and sent == 0:
+                    await _log_activity(
+                        'warn',
+                        f'{label} Aborting catch-up — 2 consecutive failures, likely a session/browser issue. Check Recent Errors.',
+                    )
+                    break
         await _log_activity('info', f'Manual catch-up complete: sent={sent}, errors={errors}')
     finally:
         if started_ephemeral:
