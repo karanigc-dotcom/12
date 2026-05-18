@@ -827,6 +827,68 @@ async def get_inbox_snapshot() -> dict:
     }
 
 
+async def reply_all_awaiting(max_threads: int = 30) -> dict:
+    """Fire one-shot replies for every thread currently in `needs_reply`
+    state. Borrows the live bot's Playwright sender if running, else
+    spins up an ephemeral one. Bounded by `max_threads` and a 5-12s
+    cooldown between sends to avoid IG rate-limit flags. Early-aborts
+    if the FIRST 2 attempts both fail (likely a session/browser issue).
+    """
+    snap = await get_inbox_snapshot()
+    if snap.get('error'):
+        return {'sent': 0, 'errors': 0, 'queued': 0, 'error': snap['error']}
+    candidates = [t for t in (snap.get('threads') or []) if t.get('status') == 'needs_reply']
+    candidates = candidates[:max(0, max_threads)]
+    if not candidates:
+        return {'sent': 0, 'errors': 0, 'queued': 0}
+
+    sent = errors = 0
+    details: list[dict] = []
+    await _log_activity('info', f'[REPLY-ALL] Starting bulk reply for {len(candidates)} thread(s)')
+    for idx, t in enumerate(candidates, start=1):
+        thread_id = t.get('threadId') or ''
+        username = t.get('username') or 'unknown'
+        customer_text = t.get('customerMessage') or ''
+        if not thread_id or not customer_text:
+            continue
+
+        # Build minimal conversation history from our audit log
+        history: list[dict] = []
+        tr_doc = await db.ig_thread_replies.find_one(
+            {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+        )
+        for r in (tr_doc or {}).get('replies', [])[-3:]:
+            if (r.get('incoming') or '').strip():
+                history.append({'role': 'user', 'text': r['incoming']})
+            if (r.get('reply') or '').strip():
+                history.append({'role': 'bot', 'text': r['reply']})
+        history.append({'role': 'user', 'text': customer_text})
+
+        result = await manual_send_to_thread(thread_id, username, customer_text, history)
+        if result.get('sent'):
+            sent += 1
+            details.append({'username': username, 'sent': True})
+            # IG rate-limit hygiene — 5-12s spacing between sends
+            await asyncio.sleep(random.uniform(5, 12))
+        else:
+            errors += 1
+            details.append({'username': username, 'sent': False, 'error': result.get('error', '')[:120]})
+            # Bail if first 2 attempts both fail (probably browser/session issue)
+            if errors >= 2 and sent == 0:
+                await _log_activity(
+                    'warn',
+                    '[REPLY-ALL] Aborting — 2 consecutive failures. Check Recent Errors.',
+                )
+                break
+    await _log_activity('info', f'[REPLY-ALL] Complete: sent={sent}, errors={errors}')
+    return {
+        'sent': sent,
+        'errors': errors,
+        'queued': len(candidates),
+        'details': details,
+    }
+
+
 async def backfill_missing_conversations() -> dict:
     """One-time admin-triggered repair for the historical "silent send"
     bug — when `MessageSender.send()` returned True after pressing Enter

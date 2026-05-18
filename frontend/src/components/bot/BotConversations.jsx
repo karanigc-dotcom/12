@@ -79,6 +79,38 @@ const BotConversations = () => {
       setReplyingThreadId('');
     }
   };
+
+  const [bulkReplying, setBulkReplying] = useState(false);
+  const replyAllAwaiting = async () => {
+    if (!inboxSnap?.needsReplyCount) return;
+    const confirmed = window.confirm(
+      `Fire one-shot replies for ${inboxSnap.needsReplyCount} thread(s)? ` +
+      `Each send is staggered 5-12s to stay under IG rate limits. ` +
+      `Sends are bounded to 30 per click.`,
+    );
+    if (!confirmed) return;
+    setBulkReplying(true);
+    const slow = toast.loading(`Replying to ${Math.min(inboxSnap.needsReplyCount, 30)} thread(s)… can take 2-6 min`);
+    try {
+      const { data } = await axios.post(
+        `${API}/bot/automation/reply-all-awaiting`,
+        { max: 30 },
+        { timeout: 10 * 60_000 },
+      );
+      toast.dismiss(slow);
+      if (data.error) {
+        toast.error(`Bulk reply: ${data.error}`);
+      } else {
+        toast.success(`Bulk reply complete: sent ${data.sent}, errors ${data.errors} (queued ${data.queued})`);
+      }
+      await loadList();
+    } catch (e) {
+      toast.dismiss(slow);
+      toast.error(e.response?.data?.detail || e.message || 'Bulk reply failed');
+    } finally {
+      setBulkReplying(false);
+    }
+  };
   useEffect(() => { loadList(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -184,6 +216,26 @@ const BotConversations = () => {
                     <div className="text-muted-foreground" data-testid="awaiting-stat-replied"><span className="font-semibold">{inboxSnap.alreadyRepliedCount}</span> already replied</div>
                     <div className="text-pink-700" data-testid="awaiting-stat-pending"><span className="font-semibold">{inboxSnap.pendingFolderCount}</span> from Requests folder</div>
                   </div>
+                  {(inboxSnap.needsReplyCount || 0) > 0 && (
+                    <div className="px-4 py-2 border-b bg-amber-50/40 flex items-center justify-between gap-3 flex-wrap">
+                      <p className="text-xs text-amber-800">
+                        <span className="font-medium">{inboxSnap.needsReplyCount}</span> thread(s) awaiting reply.
+                        Clear the whole backlog with one click (max 30 per batch, staggered 5-12s).
+                      </p>
+                      <Button
+                        size="sm"
+                        onClick={replyAllAwaiting}
+                        disabled={bulkReplying}
+                        data-testid="awaiting-reply-all"
+                      >
+                        {bulkReplying ? (
+                          <><RefreshCw className="w-3.5 h-3.5 mr-1 animate-spin" />Replying… ({Math.min(inboxSnap.needsReplyCount, 30)} threads)</>
+                        ) : (
+                          <><Send className="w-3.5 h-3.5 mr-1" />Reply all ({Math.min(inboxSnap.needsReplyCount, 30)})</>
+                        )}
+                      </Button>
+                    </div>
+                  )}
                   {inboxSnap.error && <p className="px-4 py-4 text-sm text-red-700">{inboxSnap.error}</p>}
                   <ul className="divide-y max-h-[65vh] overflow-y-auto" data-testid="awaiting-thread-list">
                     {(inboxSnap.threads || []).map((t) => {

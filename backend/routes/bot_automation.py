@@ -158,6 +158,16 @@ async def reply_thread(payload: dict, current_user: User = Depends(get_current_u
     return await bot.manual_send_to_thread(thread_id, username, customer_text, history)
 
 
+@router.post('/reply-all-awaiting')
+async def reply_all_awaiting(payload: dict | None = None, current_user: User = Depends(get_current_user)):
+    """Bulk-reply to every thread currently marked `needs_reply` in the
+    live IG inbox snapshot. Bounded by `?max=N` (default 30) to keep a
+    single sweep under IG rate-limit territory."""
+    require_admin(current_user)
+    max_n = int((payload or {}).get('max', 30))
+    return await bot.reply_all_awaiting(max_threads=max_n)
+
+
 @router.post('/stop')
 async def stop(current_user: User = Depends(get_current_user)):
     require_admin(current_user)
