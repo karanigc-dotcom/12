@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import uuid
 from typing import Optional
 
@@ -215,26 +216,179 @@ _AI_SYSTEM_PROMPT = (
 )
 
 
-def _pick_best_store(stores: list, customer_text: str) -> Optional[dict]:
-    """Match the customer's message against every store's name, storeId, and
-    a small alias list (so 'Lucknow', 'lkw', 'gomti nagar' all hit the right
-    store). Returns the best match or None."""
-    if not stores or not customer_text:
+_STOP_WORDS = {
+    'store', 'branch', 'shop', 'showroom', 'office', 'mall', 'plaza',
+    'market', 'main', 'near', 'next', 'value', 'plus', 'valueplus',
+    'and', 'the', 'road', 'rd', 'street', 'st', 'sector',
+}
+
+# State aliases — if a customer says a state name, narrow the matcher to that
+# state. Stores in our DB tag city/state in either `city`/`state` fields or
+# baked into the store name (e.g. "Brl (DD Puram)" with state="Uttar Pradesh").
+_STATE_ALIASES = {
+    'up': 'uttar pradesh', 'u.p': 'uttar pradesh', 'u.p.': 'uttar pradesh',
+    'uttarakhand': 'uttarakhand', 'uk': 'uttarakhand',
+    'rajasthan': 'rajasthan', 'rj': 'rajasthan',
+    'west bengal': 'west bengal', 'wb': 'west bengal', 'bengal': 'west bengal',
+}
+
+
+def _store_searchable_haystack(s: dict) -> tuple[str, set[str]]:
+    """Build a single lowercase blob + a token-set for a store, covering
+    every field the matcher should know about: name, storeId, city, area,
+    state, address, retailHeadName."""
+    parts = [
+        s.get('name', ''), s.get('storeId', ''), s.get('city', ''),
+        s.get('area', ''), s.get('state', ''), s.get('address', ''),
+        s.get('retailHeadName', ''),
+    ]
+    blob = ' '.join(str(p or '') for p in parts).lower()
+    tokens = {t.strip(',.():;-_/') for t in blob.split() if t}
+    tokens = {t for t in tokens if t and len(t) >= 3 and t not in _STOP_WORDS}
+    return blob, tokens
+
+
+def _extract_city_candidates(text: str) -> list[str]:
+    """Pull likely city / area / state tokens from a customer message.
+    Strips stopwords and short noise tokens, lowercases, dedupes."""
+    if not text:
+        return []
+    raw = re.findall(r"[A-Za-z][A-Za-z]+", text.lower())
+    out: list[str] = []
+    seen: set[str] = set()
+    for tok in raw:
+        if len(tok) < 3:
+            continue
+        if tok in _STOP_WORDS:
+            continue
+        if tok in seen:
+            continue
+        seen.add(tok)
+        out.append(tok)
+    return out
+
+
+def _pick_best_store(
+    stores: list,
+    customer_text: str,
+    conversation_history: list | None = None,
+) -> Optional[dict]:
+    """Match the customer's message against every store's name, storeId,
+    city, area, state, address, and head name. Falls back to fuzzy token
+    matching (rapidfuzz) so "Agra" reaches a store with `city='Agra'`
+    even when the store name doesn't contain the word "Agra".
+
+    If `customer_text` carries no city hint (e.g. follow-ups like "ok"),
+    scans the full `conversation_history` for the last customer message
+    that did mention a city, so context is preserved across turns.
+
+    Returns the best-scoring store or None when no match clears the
+    confidence floor.
+    """
+    if not stores:
         return None
-    ct = customer_text.lower()
-    # Score every store; pick the one whose name token appears in the message
-    for s in stores:
-        for needle in [s.get('name', ''), s.get('storeId', '')]:
-            n = (needle or '').lower().strip()
-            if n and len(n) >= 3 and n in ct:
-                return s
-    # Token-level fallback (handles e.g. "Telibagh" matching "Telibagh Branch")
-    for s in stores:
-        name_tokens = [t for t in (s.get('name', '').lower().split()) if len(t) >= 4]
-        for tok in name_tokens:
-            if tok in ct:
-                return s
-    return None
+
+    # ── Build the candidate text: current message + (if needed) earlier
+    #    customer messages so we never lose a previously-stated city. ──
+    candidate_texts: list[str] = []
+    if customer_text:
+        candidate_texts.append(customer_text)
+    if conversation_history:
+        # Scan ALL prior customer messages, newest first (caller's history
+        # is in chronological order — reverse here).
+        for m in reversed(conversation_history):
+            if m.get('role') != 'user':
+                continue
+            t = (m.get('text') or '').strip()
+            if not t or t == customer_text:
+                continue
+            candidate_texts.append(t)
+
+    if not candidate_texts:
+        return None
+
+    # ── Pass 1: direct substring match across every field on every store
+    #    (cheap, deterministic — preferred when it hits).
+    for ct_raw in candidate_texts:
+        ct = ct_raw.lower()
+        # Direct store name / storeId substring (matches multi-word names)
+        for s in stores:
+            for needle in (s.get('name', ''), s.get('storeId', '')):
+                n = (needle or '').lower().strip()
+                if n and len(n) >= 3 and n in ct:
+                    return s
+        # City / area / state substring (e.g. "agra" hits city='Agra')
+        for s in stores:
+            for needle in (s.get('city', ''), s.get('area', '')):
+                n = (needle or '').lower().strip()
+                if n and len(n) >= 3 and n in ct:
+                    return s
+        # State / state-alias gate
+        for alias, state_full in _STATE_ALIASES.items():
+            if f' {alias} ' in f' {ct} ' or ct.strip() == alias:
+                # Return the first store in that state (caller can refine)
+                for s in stores:
+                    if state_full in (s.get('state') or '').lower():
+                        return s
+
+    # ── Pass 2: token-level overlap. For every customer-text candidate,
+    #    score every store by token overlap against its full haystack.
+    #    A store wins when ≥ 1 non-stopword customer token appears in the
+    #    store's tokens AND the store's tokens contain a city/area marker.
+    best_store: Optional[dict] = None
+    best_score = 0
+    for ct_raw in candidate_texts:
+        cust_tokens = _extract_city_candidates(ct_raw)
+        if not cust_tokens:
+            continue
+        for s in stores:
+            _, store_tokens = _store_searchable_haystack(s)
+            if not store_tokens:
+                continue
+            overlap = cust_tokens and store_tokens & set(cust_tokens)
+            if overlap:
+                # Strong signal — a customer-provided word appears in the
+                # store's fields. Score = number of overlapping tokens, with
+                # a small bonus for matching the `city` field specifically.
+                score = len(overlap) * 100
+                if any(o in (s.get('city') or '').lower() for o in overlap):
+                    score += 50
+                if score > best_score:
+                    best_score = score
+                    best_store = s
+    if best_store:
+        return best_store
+
+    # ── Pass 3: rapidfuzz fuzzy match per customer token against the
+    #    union of city / area / name tokens for each store. Uses
+    #    max(ratio, partial_ratio) ≥ 85 so prefix-only typos like
+    #    "bareli"→"bareilly" and 1-letter typos like "dehrdun"→"dehradun"
+    #    still hit. Length delta capped at 3 chars to avoid spurious
+    #    "mumbai"→"bareilly" hits.
+    try:
+        from rapidfuzz import fuzz
+    except ImportError:
+        return None
+    best_score = 0
+    for ct_raw in candidate_texts:
+        cust_tokens = _extract_city_candidates(ct_raw)
+        if not cust_tokens:
+            continue
+        for s in stores:
+            _, store_tokens = _store_searchable_haystack(s)
+            for ctok in cust_tokens:
+                if len(ctok) < 4:
+                    continue
+                for stok in store_tokens:
+                    if len(stok) < 4:
+                        continue
+                    if abs(len(ctok) - len(stok)) > 3:
+                        continue
+                    score = max(fuzz.partial_ratio(ctok, stok), fuzz.ratio(ctok, stok))
+                    if score >= 85 and score > best_score:
+                        best_score = score
+                        best_store = s
+    return best_store if best_score >= 85 else None
 
 
 async def _get_store_manager_contact(store: dict) -> dict:
@@ -456,7 +610,7 @@ async def get_ai_reply(message: str, conversation_history: list | None = None, f
             )
 
         # Detect an already-mentioned store so we can spoon-feed GPT
-        matched = _pick_best_store(stores, message)
+        matched = _pick_best_store(stores, message, conversation_history)
         matched_hint = ''
         if matched:
             ml = (matched.get('mapsLink') or '').strip()

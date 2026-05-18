@@ -67,9 +67,14 @@ const BotConversations = () => {
         customerText: t.customerMessage,
       }, { timeout: 120_000 });
       if (data.sent) {
+        if (data.syncedFromIg && data.latestText && data.latestText !== data.originalText) {
+          toast.info(`📡 Synced fresh message from IG: "${(data.latestText || '').slice(0, 60)}"`, { duration: 5000 });
+        }
         toast.success(`Sent (${data.source}, ${data.responseMs}ms): ${(data.reply || '').slice(0, 80)}`);
         // Refresh inbox + main list
         await loadList();
+      } else if (data.lockedByAnotherWorker) {
+        toast.warning('Another worker is already replying to this thread — try again in a moment');
       } else {
         toast.error(data.error || 'Send failed — check Recent Errors on Bot · DM Automation');
       }
@@ -147,10 +152,15 @@ const BotConversations = () => {
       toast.dismiss(slowToast);
       if (data.sent) {
         const tag = data.ephemeral ? ' · one-shot' : '';
+        if (data.syncedFromIg && data.latestText && data.latestText !== data.originalText) {
+          toast.info(`📡 Synced fresh message from IG: "${(data.latestText || '').slice(0, 60)}"`, { duration: 5000 });
+        }
         toast.success(`Sent (${data.source}, ${data.responseMs}ms${tag}): ${data.reply.slice(0, 80)}`);
         // Refresh the detail view to show the new reply
         await openConv(selectedDoc.id);
         loadList();
+      } else if (data.lockedByAnotherWorker) {
+        toast.warning('Another worker is already replying to this thread — try again in a moment');
       } else {
         toast.error('Send failed — check the activity feed on DM Automation');
       }
@@ -250,7 +260,8 @@ const BotConversations = () => {
                               <div className="flex items-center gap-2 mb-1 flex-wrap">
                                 <span className="font-semibold text-sm">@{t.username || '?'}</span>
                                 {t.source === 'pending' && <Badge className="text-[9px] bg-pink-100 text-pink-700 border-pink-300" variant="outline">📥 Requests folder</Badge>}
-                                {t.status === 'needs_reply' && <Badge className={`text-[9px] ${isUrgent ? 'bg-red-100 text-red-700 border-red-300' : 'bg-amber-100 text-amber-700 border-amber-300'}`} variant="outline">⏱ {waitLabel} waiting</Badge>}
+                                {t.inFlight && <Badge className="text-[9px] bg-blue-100 text-blue-700 border-blue-300 animate-pulse" variant="outline" data-testid={`inflight-badge-${t.threadId}`}>🔒 In progress · {t.inFlightOwner || 'worker'}</Badge>}
+                                {t.status === 'needs_reply' && !t.inFlight && <Badge className={`text-[9px] ${isUrgent ? 'bg-red-100 text-red-700 border-red-300' : 'bg-amber-100 text-amber-700 border-amber-300'}`} variant="outline">⏱ {waitLabel} waiting</Badge>}
                                 {t.status === 'closed_handoff_sent' && <Badge className="text-[9px] bg-green-100 text-green-700 border-green-300" variant="outline">✓ closed</Badge>}
                                 {t.status === 'already_replied' && <Badge className="text-[9px]" variant="outline">replied</Badge>}
                               </div>
@@ -269,10 +280,11 @@ const BotConversations = () => {
                               <Button
                                 size="sm"
                                 onClick={() => replyToInboxThread(t)}
-                                disabled={replyingThreadId === t.threadId}
+                                disabled={replyingThreadId === t.threadId || t.inFlight}
                                 data-testid={`awaiting-reply-${t.threadId}`}
+                                title={t.inFlight ? 'Another worker is already replying to this thread' : ''}
                               >
-                                {replyingThreadId === t.threadId ? <Send className="w-3.5 h-3.5 animate-pulse" /> : <><Send className="w-3.5 h-3.5 mr-1" />Reply now</>}
+                                {replyingThreadId === t.threadId ? <Send className="w-3.5 h-3.5 animate-pulse" /> : t.inFlight ? <><Send className="w-3.5 h-3.5 mr-1 opacity-50" />Locked</> : <><Send className="w-3.5 h-3.5 mr-1" />Reply now</>}
                               </Button>
                             )}
                           </div>

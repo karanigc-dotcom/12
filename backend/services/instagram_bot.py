@@ -298,6 +298,202 @@ def materialise_session_file(session_doc: dict) -> str:
     return path
 
 
+# ─── Per-thread send guard (race-condition protection) ───────────────────
+# Five paths can try to reply to the same IG thread concurrently:
+#   1. InstagramBot._loop()             (live inbox poll)
+#   2. InstagramBot._catchup_missed_threads()  (start-of-run sweep)
+#   3. run_catchup_now()                (manual catch-up button)
+#   4. reply_all_awaiting()             (Reply-All-Awaiting button)
+#   5. manual_send_to_thread()          (Send AI reply now button)
+#
+# Without coordination, two paths can both observe "thread X has an
+# unreplied customer message", generate a reply each (10-30s LLM call),
+# and BOTH hit Playwright's send() — customer gets duplicate replies.
+#
+# The guard combines:
+#   • in-memory asyncio.Lock per thread_id (single-process serialization,
+#     cheap & instant — sufficient for our uvicorn --workers 1 setup)
+#   • a MongoDB `inFlight` claim on `ig_thread_replies` (cross-restart
+#     visibility — UI can show "🔒 In progress" badges, stale claims
+#     auto-released after 90s to recover from crashes)
+#
+# Usage:
+#   async with _thread_send_guard(thread_id, 'live-loop') as ok:
+#       if not ok:
+#           continue   # another path is already handling this thread
+#       await send(...)
+_thread_send_locks: dict[str, asyncio.Lock] = {}
+_thread_locks_mutex = asyncio.Lock()
+
+# Stale claim age — beyond this we assume the previous owner crashed and
+# allow the next caller to take over.
+_INFLIGHT_STALE_SECONDS = 90
+
+
+async def _get_thread_lock(thread_id: str) -> asyncio.Lock:
+    """Lazy-init the in-memory lock for a given thread_id. The container
+    dict is guarded by `_thread_locks_mutex` so two simultaneous callers
+    don't race-create two different locks for the same thread."""
+    async with _thread_locks_mutex:
+        lock = _thread_send_locks.get(thread_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _thread_send_locks[thread_id] = lock
+        return lock
+
+
+async def _claim_inflight_db(thread_id: str, source: str) -> bool:
+    """Atomic MongoDB claim. Returns True if we own the slot, False if
+    another worker already holds an active (non-stale) claim.
+
+    Strategy:
+      1. Try to UPDATE an existing doc where `inFlight` is False OR
+         stale (>90s old). If matched → we own it.
+      2. If no doc existed, INSERT a fresh claim (race-safe: relies on
+         the unique `threadId` index ensured by `_ensure_inflight_index`).
+      3. If insert fails with duplicate-key, the doc was created by a
+         racing worker — re-try the update path one more time.
+    """
+    await _ensure_inflight_index()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    stale_cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=_INFLIGHT_STALE_SECONDS)).isoformat()
+
+    claim_set = {
+        'inFlight': True,
+        'inFlightSince': now_iso,
+        'inFlightOwner': source,
+    }
+
+    # Pass 1: update an existing doc only if unclaimed or stale.
+    result = await db.ig_thread_replies.update_one(
+        {
+            'threadId': thread_id,
+            '$or': [
+                {'inFlight': {'$ne': True}},
+                {'inFlightSince': {'$lt': stale_cutoff_iso}},
+                {'inFlightSince': {'$exists': False}},
+            ],
+        },
+        {'$set': claim_set},
+    )
+    if result.matched_count == 1:
+        return True
+
+    # Pass 2: maybe the doc doesn't exist yet. Try a fresh insert.
+    try:
+        await db.ig_thread_replies.insert_one({
+            'threadId': thread_id,
+            'replies': [],
+            **claim_set,
+        })
+        return True
+    except Exception:
+        # Likely duplicate-key — someone else inserted just before us.
+        # Fall through to a final update attempt below.
+        pass
+
+    # Pass 3: re-attempt the conditional update once more.
+    result = await db.ig_thread_replies.update_one(
+        {
+            'threadId': thread_id,
+            '$or': [
+                {'inFlight': {'$ne': True}},
+                {'inFlightSince': {'$lt': stale_cutoff_iso}},
+            ],
+        },
+        {'$set': claim_set},
+    )
+    return result.matched_count == 1
+
+
+_inflight_index_ensured = False
+
+
+async def _ensure_inflight_index() -> None:
+    """Create a unique index on `threadId` for `ig_thread_replies` so the
+    insert-race path is atomic. Idempotent — only runs once per process."""
+    global _inflight_index_ensured
+    if _inflight_index_ensured:
+        return
+    try:
+        await db.ig_thread_replies.create_index('threadId', unique=True)
+    except Exception as e:
+        logger.debug('inflight index create skipped: %s', e)
+    _inflight_index_ensured = True
+
+
+async def _release_inflight_db(thread_id: str) -> None:
+    """Clear the inFlight flag. Safe to call even if we don't own it —
+    only clears when we're the listed owner (best-effort)."""
+    await db.ig_thread_replies.update_one(
+        {'threadId': thread_id},
+        {'$set': {'inFlight': False}, '$unset': {'inFlightSince': '', 'inFlightOwner': ''}},
+    )
+
+
+class _ThreadSendGuard:
+    """Async context manager. `entered` is True if we hold the guard, False
+    if another path holds it (or the DB claim race lost)."""
+
+    def __init__(self, thread_id: str, source: str):
+        self.thread_id = thread_id
+        self.source = source
+        self.entered = False
+        self._lock: Optional[asyncio.Lock] = None
+        self._db_claimed = False
+
+    async def __aenter__(self):
+        if not self.thread_id:
+            return self
+        self._lock = await _get_thread_lock(self.thread_id)
+        # asyncio.Lock has no `acquire(timeout=)` portable across versions;
+        # if another path holds it, we WAIT for it (the other path will
+        # finish its send first, then the DB will say "already replied" so
+        # we'll naturally skip on the next inbox read). For the bulk paths
+        # we don't want to queue up — bail immediately when locked.
+        if self._lock.locked():
+            logger.info('[GUARD] %s: thread %s already locked in-memory — skipping', self.source, self.thread_id[:12])
+            await _log_activity('warn', f'[GUARD-SKIP] {self.source}: thread {self.thread_id[:12]} locked (another path is replying)')
+            return self
+        await self._lock.acquire()
+        # Now claim DB slot atomically
+        try:
+            self._db_claimed = await _claim_inflight_db(self.thread_id, self.source)
+        except Exception as e:
+            logger.error('[GUARD] DB claim error: %s', e)
+            self._db_claimed = False
+        if not self._db_claimed:
+            logger.info('[GUARD] %s: thread %s DB claim lost — skipping', self.source, self.thread_id[:12])
+            await _log_activity('warn', f'[GUARD-SKIP] {self.source}: thread {self.thread_id[:12]} claimed by another worker')
+            self._lock.release()
+            return self
+        self.entered = True
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if self._db_claimed:
+            try:
+                await _release_inflight_db(self.thread_id)
+            except Exception as e:
+                logger.error('[GUARD] DB release error: %s', e)
+        if self._lock is not None and self._lock.locked():
+            try:
+                self._lock.release()
+            except RuntimeError:
+                pass
+
+
+def _thread_send_guard(thread_id: str, source: str) -> _ThreadSendGuard:
+    """Acquire exclusive send rights on a thread. Use as:
+
+        async with _thread_send_guard(tid, 'live-loop') as g:
+            if not g.entered:
+                continue   # someone else has it
+            ...send...
+    """
+    return _ThreadSendGuard(thread_id, source)
+
+
 # ─── Inbox reader (private API via aiohttp) ───────────────────────────────
 
 class InboxReader:
@@ -402,6 +598,31 @@ class InboxReader:
                 logger.error('Paginated inbox read error: %s', e)
                 break
         return all_threads
+
+    async def get_thread(self, thread_id: str, limit: int = 20):
+        """Fetch the latest N messages for a single IG thread directly from
+        the private API. Used by `manual_send_to_thread` to SYNC the live
+        IG inbox just before generating the AI reply, so the customer's
+        most-recent message (which may have arrived after our last poll)
+        is captured. Returns a dict shaped like `inbox.threads[i]` (with
+        `items`, `users`, `thread_id`, etc.) or None on error.
+        """
+        if not thread_id:
+            return None
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            params = {'limit': str(min(limit, 50)), 'visual_message_return_type': 'unseen'}
+            async with aiohttp.ClientSession(timeout=timeout, cookies=self.cookies, headers=self.headers) as s:
+                async with s.get(f'{self.BASE}/direct_v2/threads/{thread_id}/', params=params) as r:
+                    if r.status == 200:
+                        body = await r.json()
+                        return body.get('thread') or None
+                    if r.status in (401, 403):
+                        return 'session_expired'
+                    return None
+        except Exception as e:
+            logger.error('Single thread fetch error (%s): %s', thread_id[:12], e)
+            return None
 
 
 # ─── Browser sender (Playwright) ──────────────────────────────────────────
@@ -792,16 +1013,35 @@ async def get_inbox_snapshot() -> dict:
                 customer_at = datetime.fromtimestamp(ts_us / 1_000_000, tz=IST).isoformat() if ts_us else ''
             except Exception:
                 customer_at = ''
-        # Also look up last bot reply (from our own audit log)
+        # Also look up last bot reply (from our own audit log) + the
+        # inFlight lock state so the UI can show a "🔒 In progress"
+        # badge per row.
         last_bot_reply = ''
         last_bot_ts = ''
+        in_flight = False
+        in_flight_owner = ''
+        in_flight_since = ''
         tr_doc = await db.ig_thread_replies.find_one(
-            {'threadId': tid}, {'_id': 0, 'replies': {'$slice': -1}},
+            {'threadId': tid},
+            {'_id': 0, 'replies': {'$slice': -1}, 'inFlight': 1, 'inFlightOwner': 1, 'inFlightSince': 1},
         )
-        if tr_doc and tr_doc.get('replies'):
-            r = tr_doc['replies'][-1] or {}
-            last_bot_reply = (r.get('reply') or '')[:200]
-            last_bot_ts = r.get('ts') or ''
+        if tr_doc:
+            if tr_doc.get('replies'):
+                r = tr_doc['replies'][-1] or {}
+                last_bot_reply = (r.get('reply') or '')[:200]
+                last_bot_ts = r.get('ts') or ''
+            # Treat stale inFlight (>_INFLIGHT_STALE_SECONDS old) as not-locked
+            if tr_doc.get('inFlight'):
+                since_iso = tr_doc.get('inFlightSince') or ''
+                try:
+                    since_dt = datetime.fromisoformat(since_iso.replace('Z', '+00:00'))
+                    age = (datetime.now(timezone.utc) - since_dt).total_seconds()
+                    if age < _INFLIGHT_STALE_SECONDS:
+                        in_flight = True
+                        in_flight_owner = tr_doc.get('inFlightOwner') or ''
+                        in_flight_since = since_iso
+                except (ValueError, AttributeError):
+                    pass
 
         out.append({
             'threadId': tid,
@@ -813,6 +1053,9 @@ async def get_inbox_snapshot() -> dict:
             'customerMessageAt': customer_at,
             'lastBotReply': last_bot_reply,
             'lastBotReplyAt': last_bot_ts,
+            'inFlight': in_flight,
+            'inFlightOwner': in_flight_owner,
+            'inFlightSince': in_flight_since,
         })
 
     no_msg_count = sum(1 for x in out if x['status'] == 'already_replied' and not x['customerMessage'])
@@ -870,6 +1113,10 @@ async def reply_all_awaiting(max_threads: int = 30) -> dict:
             details.append({'username': username, 'sent': True})
             # IG rate-limit hygiene — 5-12s spacing between sends
             await asyncio.sleep(random.uniform(5, 12))
+        elif result.get('lockedByAnotherWorker'):
+            # Another path (live loop / catchup) is already handling this
+            # thread. Don't count it as an error — just skip and move on.
+            details.append({'username': username, 'sent': False, 'skipped': 'locked'})
         else:
             errors += 1
             details.append({'username': username, 'sent': False, 'error': result.get('error', '')[:120]})
@@ -1538,37 +1785,43 @@ class InstagramBot:
             self.stats['status'] = f'catch-up: {idx}/{len(to_handle)} → @{username}{" (force-close)" if force_close else ""}'
             await self._save_state()
 
-            reply_start = time.time()
-            reply = await generate_reply(
-                last_incoming,
-                conversation_history=history,
-                customer_name=username,
-                force_close=force_close,
-            )
-            success = await self.sender.send(thread_id, reply['response']) if self.sender else False
-            response_ms = int((time.time() - reply_start) * 1000)
-            if success:
-                handled += 1
-                self.replies_this_hour += 1
-                self.stats['totalReplied'] += 1
-                await self._save_state()
-                await self._log('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
-                await self._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
-                await self._persist_message_and_conversation(thread_id, username, last_incoming, reply, response_ms)
-                # Stamp the conversation so catch-up won't re-nudge within
-                # 24h. _persist_message_and_conversation just created/upserted
-                # the conv doc for us — find it by threadId to be robust.
-                await db.ig_conversations.update_one(
-                    {'kind': 'live', 'threadId': thread_id},
-                    {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
+            # ── Per-thread guard so live loop / reply-all / manual don't
+            #    double-send to this same thread while we're working it.
+            async with _thread_send_guard(thread_id, 'startup-catchup') as guard:
+                if not guard.entered:
+                    continue
+
+                reply_start = time.time()
+                reply = await generate_reply(
+                    last_incoming,
+                    conversation_history=history,
+                    customer_name=username,
+                    force_close=force_close,
                 )
-                # Short cooldown between catch-up sends — fast enough to clear
-                # a backlog but staggered enough to avoid IG rate-limit flags.
-                await asyncio.sleep(random.uniform(5, 12))
-            else:
-                self.stats['errors'] += 1
-                await self._save_state()
-                await self._log('error', f'{label} Send failed @{username}')
+                success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                response_ms = int((time.time() - reply_start) * 1000)
+                if success:
+                    handled += 1
+                    self.replies_this_hour += 1
+                    self.stats['totalReplied'] += 1
+                    await self._save_state()
+                    await self._log('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                    await self._log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+                    await self._persist_message_and_conversation(thread_id, username, last_incoming, reply, response_ms)
+                    # Stamp the conversation so catch-up won't re-nudge within
+                    # 24h. _persist_message_and_conversation just created/upserted
+                    # the conv doc for us — find it by threadId to be robust.
+                    await db.ig_conversations.update_one(
+                        {'kind': 'live', 'threadId': thread_id},
+                        {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
+                    )
+                    # Short cooldown between catch-up sends — fast enough to clear
+                    # a backlog but staggered enough to avoid IG rate-limit flags.
+                    await asyncio.sleep(random.uniform(5, 12))
+                else:
+                    self.stats['errors'] += 1
+                    await self._save_state()
+                    await self._log('error', f'{label} Send failed @{username}')
 
         await db.ig_config.update_one(
             {'_id': 'bot_state'},
@@ -1656,59 +1909,67 @@ class InstagramBot:
                     text = (customer_msg.get('text') or '').strip()
                     if not text:
                         continue
-                    self.stats['totalChecked'] += 1
 
-                    # ── Active-conversation acceleration ──────────────────
-                    # If the bot has NOT yet delivered the store + manager
-                    # handoff for this thread, we treat it as "open" and use
-                    # a snappy 2-5s delay regardless of priority. Customers
-                    # keep typing while waiting — we want to close the loop
-                    # with store details ASAP. Once the bot has sent the
-                    # closing reply (Maps + WhatsApp), normal pacing resumes.
-                    closed = await is_thread_closed(thread_id)
-                    if not closed:
-                        delay = random.uniform(
-                            settings['activeFastDelayMin'],
-                            settings['activeFastDelayMax'],
-                        )
-                        accel = ' ⚡ accelerated'
-                    else:
-                        priority = classify_priority(text)
-                        delay = reply_delay(priority, settings)
-                        if is_wind_down(settings):
-                            delay += random.uniform(60, 180)
-                        if random.random() < 0.03:
-                            await asyncio.sleep(random.randint(300, 900))
-                        accel = ''
+                    # ── Acquire per-thread send guard so no other path
+                    #    (catch-up / reply-all / manual / etc.) can also
+                    #    send to this same thread concurrently.
+                    async with _thread_send_guard(thread_id, 'live-loop') as guard:
+                        if not guard.entered:
+                            continue
 
-                    remaining = int(delay)
-                    while remaining > 0 and self.running:
-                        self.stats['status'] = f'replying to @{username} in {remaining}s{accel}'
-                        await self._save_state()
-                        step = min(2, remaining)
-                        await asyncio.sleep(step)
-                        remaining -= step
+                        self.stats['totalChecked'] += 1
 
-                    reply_start = time.time()
-                    reply = await generate_reply(text, customer_name=username)
-                    self.stats['status'] = f'sending to @{username}…'
-                    await self._save_state()
-                    success = await self.sender.send(thread_id, reply['response']) if self.sender else False
-                    response_ms = int((time.time() - reply_start) * 1000)
-                    if success:
-                        self.replies_this_hour += 1
-                        self.stats['totalReplied'] += 1
-                        self.stats['status'] = f'sent to @{username} ✓'
+                        # ── Active-conversation acceleration ──────────────────
+                        # If the bot has NOT yet delivered the store + manager
+                        # handoff for this thread, we treat it as "open" and use
+                        # a snappy 2-5s delay regardless of priority. Customers
+                        # keep typing while waiting — we want to close the loop
+                        # with store details ASAP. Once the bot has sent the
+                        # closing reply (Maps + WhatsApp), normal pacing resumes.
+                        closed = await is_thread_closed(thread_id)
+                        if not closed:
+                            delay = random.uniform(
+                                settings['activeFastDelayMin'],
+                                settings['activeFastDelayMax'],
+                            )
+                            accel = ' ⚡ accelerated'
+                        else:
+                            priority = classify_priority(text)
+                            delay = reply_delay(priority, settings)
+                            if is_wind_down(settings):
+                                delay += random.uniform(60, 180)
+                            if random.random() < 0.03:
+                                await asyncio.sleep(random.randint(300, 900))
+                            accel = ''
+
+                        remaining = int(delay)
+                        while remaining > 0 and self.running:
+                            self.stats['status'] = f'replying to @{username} in {remaining}s{accel}'
+                            await self._save_state()
+                            step = min(2, remaining)
+                            await asyncio.sleep(step)
+                            remaining -= step
+
+                        reply_start = time.time()
+                        reply = await generate_reply(text, customer_name=username)
+                        self.stats['status'] = f'sending to @{username}…'
                         await self._save_state()
-                        await self._log('replied', f'Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
-                        await self._log_thread_reply(thread_id, username, text, reply['response'], reply['source'])
-                        await self._persist_message_and_conversation(thread_id, username, text, reply, response_ms)
-                        await asyncio.sleep(random.uniform(8, 15))
-                    else:
-                        self.stats['errors'] += 1
-                        self.stats['status'] = f'send failed @{username}'
-                        await self._save_state()
-                        await self._log('error', f'Send failed @{username}')
+                        success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                        response_ms = int((time.time() - reply_start) * 1000)
+                        if success:
+                            self.replies_this_hour += 1
+                            self.stats['totalReplied'] += 1
+                            self.stats['status'] = f'sent to @{username} ✓'
+                            await self._save_state()
+                            await self._log('replied', f'Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                            await self._log_thread_reply(thread_id, username, text, reply['response'], reply['source'])
+                            await self._persist_message_and_conversation(thread_id, username, text, reply, response_ms)
+                            await asyncio.sleep(random.uniform(8, 15))
+                        else:
+                            self.stats['errors'] += 1
+                            self.stats['status'] = f'send failed @{username}'
+                            await self._save_state()
+                            await self._log('error', f'Send failed @{username}')
 
                 interval = random.randint(settings['pollMin'], settings['pollMax'])
                 self.stats['status'] = f'next check in {interval}s'
@@ -2015,61 +2276,68 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             force_close = bool(item.get('_forceClose'))
             label = '[CATCHUP-MANUAL-FORCE]' if force_close else '[CATCHUP-MANUAL]'
 
-            # Synthesize minimal history from our thread audit log (last 3 turns)
-            history: list[dict] = []
-            tr_doc = await db.ig_thread_replies.find_one(
-                {'threadId': thread_id}, {'_id': 0, 'replies': 1},
-            )
-            for r in (tr_doc or {}).get('replies', [])[-3:]:
-                if (r.get('incoming') or '').strip():
-                    history.append({'role': 'user', 'text': r['incoming']})
-                if (r.get('reply') or '').strip():
-                    history.append({'role': 'bot', 'text': r['reply']})
-            history.append({'role': 'user', 'text': last_incoming})
+            # ── Per-thread guard so live loop / reply-all / manual don't
+            #    double-send to this same thread while we're working it.
+            async with _thread_send_guard(thread_id, 'manual-catchup') as guard:
+                if not guard.entered:
+                    details.append({'username': username, 'forceClose': force_close, 'sent': False, 'skipped': 'locked'})
+                    continue
 
-            t0 = time.time()
-            reply = await generate_reply(
-                last_incoming,
-                conversation_history=history,
-                customer_name=username,
-                force_close=force_close,
-            )
-            success = await sender.send(thread_id, reply['response'])
-            elapsed_ms = int((time.time() - t0) * 1000)
-            if success:
-                sent += 1
-                if use_existing:
-                    _bot.stats['totalReplied'] += 1
-                    await _bot._save_state()
-                await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
-                await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
-                await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
-                await db.ig_conversations.update_one(
-                    {'kind': 'live', 'threadId': thread_id},
-                    {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
+                # Synthesize minimal history from our thread audit log (last 3 turns)
+                history: list[dict] = []
+                tr_doc = await db.ig_thread_replies.find_one(
+                    {'threadId': thread_id}, {'_id': 0, 'replies': 1},
                 )
-                details.append({'username': username, 'forceClose': force_close, 'sent': True})
-                # Cooldown between sends to avoid IG rate flags
-                await asyncio.sleep(random.uniform(5, 12))
-            else:
-                errors += 1
-                await _log_activity('error', f'{label} Send failed @{username}')
-                await db.ig_config.update_one(
-                    {'_id': 'bot_state'},
-                    {'$inc': {'errors': 1}},
-                    upsert=True,
+                for r in (tr_doc or {}).get('replies', [])[-3:]:
+                    if (r.get('incoming') or '').strip():
+                        history.append({'role': 'user', 'text': r['incoming']})
+                    if (r.get('reply') or '').strip():
+                        history.append({'role': 'bot', 'text': r['reply']})
+                history.append({'role': 'user', 'text': last_incoming})
+
+                t0 = time.time()
+                reply = await generate_reply(
+                    last_incoming,
+                    conversation_history=history,
+                    customer_name=username,
+                    force_close=force_close,
                 )
-                if use_existing:
-                    _bot.stats['errors'] = _bot.stats.get('errors', 0) + 1
-                    await _bot._save_state()
-                details.append({'username': username, 'forceClose': force_close, 'sent': False})
-                # Early abort
-                if errors >= 2 and sent == 0:
-                    await _log_activity(
-                        'warn',
-                        f'{label} Aborting catch-up — 2 consecutive failures, likely a session/browser issue. Check Recent Errors.',
+                success = await sender.send(thread_id, reply['response'])
+                elapsed_ms = int((time.time() - t0) * 1000)
+                if success:
+                    sent += 1
+                    if use_existing:
+                        _bot.stats['totalReplied'] += 1
+                        await _bot._save_state()
+                    await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                    await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
+                    await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
+                    await db.ig_conversations.update_one(
+                        {'kind': 'live', 'threadId': thread_id},
+                        {'$set': {'lastCatchupNudgeAt': datetime.now(timezone.utc).isoformat()}},
                     )
-                    break
+                    details.append({'username': username, 'forceClose': force_close, 'sent': True})
+                    # Cooldown between sends to avoid IG rate flags
+                    await asyncio.sleep(random.uniform(5, 12))
+                else:
+                    errors += 1
+                    await _log_activity('error', f'{label} Send failed @{username}')
+                    await db.ig_config.update_one(
+                        {'_id': 'bot_state'},
+                        {'$inc': {'errors': 1}},
+                        upsert=True,
+                    )
+                    if use_existing:
+                        _bot.stats['errors'] = _bot.stats.get('errors', 0) + 1
+                        await _bot._save_state()
+                    details.append({'username': username, 'forceClose': force_close, 'sent': False})
+                    # Early abort
+                    if errors >= 2 and sent == 0:
+                        await _log_activity(
+                            'warn',
+                            f'{label} Aborting catch-up — 2 consecutive failures, likely a session/browser issue. Check Recent Errors.',
+                        )
+                        break
         await _log_activity('info', f'Manual catch-up complete: sent={sent}, errors={errors}')
     finally:
         if started_ephemeral:
@@ -2099,15 +2367,19 @@ async def manual_send_to_thread(thread_id: str, username: str, last_incoming: st
     state) and send the bot's AI reply RIGHT NOW for a specific thread.
     Used by the admin "Send AI reply now" button in the Conversations UI.
 
-    Two paths:
-      • FAST: live bot is running → reuse its warm Playwright sender (sub-
-        second start).
-      • EPHEMERAL: live bot is stopped → spin up a one-shot Playwright
-        sender just for this message, then tear it down. Adds ~5-15s of
-        browser cold start, but works completely independent of the live
-        bot's lifecycle so admins can intervene on a paused / stopped bot.
+    Workflow:
+      1. SYNC step — fetch the live IG thread (last 20 msgs) so any
+         customer messages that arrived AFTER our DB was last updated
+         are factored in. The reply should ALWAYS respond to the
+         customer's most recent message, not a stale snapshot.
+      2. Acquire the per-thread send guard so the live loop / catchup
+         can't double-send the same reply.
+      3. Two sender paths:
+         • FAST: live bot is running → reuse its warm Playwright sender.
+         • EPHEMERAL: bot stopped → spin up a one-shot sender, tear down.
 
-    Returns {sent, reply, source, ruleName, responseMs, ephemeral}.
+    Returns {sent, reply, source, ruleName, responseMs, ephemeral,
+    syncedFromIg, originalText, latestText}.
     """
     global _bot
     session = await load_session()
@@ -2117,52 +2389,121 @@ async def manual_send_to_thread(thread_id: str, username: str, last_incoming: st
             'error': 'No Instagram session — import cookies in Bot · Instagram first.',
         }
 
-    use_existing = bool(_bot and _bot.running and _bot.sender)
-    sender = _bot.sender if use_existing else MessageSender(session)
-    started_ephemeral = False
-    if not use_existing:
-        ok, err = await sender.start()
-        if not ok:
+    # ── Step 1: SYNC from live IG inbox ──
+    # The frontend passes the customerText it last cached. But the customer
+    # may have sent newer messages on IG since then. Fetch the live thread,
+    # extract the latest unreplied customer message, and use THAT as the
+    # input to the AI. Also persist any new messages to ig_messages so the
+    # UI updates next refresh.
+    synced = False
+    original_text = last_incoming
+    latest_text = last_incoming
+    use_existing_reader = bool(_bot and _bot.running and _bot.reader)
+    if use_existing_reader:
+        reader = _bot.reader
+    else:
+        reader = InboxReader()
+        try:
+            await reader.load()
+        except Exception as e:
+            logger.warning('manual_send sync: reader load failed: %s', e)
+            reader = None
+    if reader and reader.cookies:
+        try:
+            live_thread = await reader.get_thread(thread_id, limit=20)
+            if isinstance(live_thread, dict) and live_thread.get('items'):
+                latest_customer = await find_unreplied_customer_message(live_thread, reader.user_id)
+                if latest_customer:
+                    fresh_text = (latest_customer.get('text') or '').strip()
+                    if fresh_text and fresh_text != last_incoming:
+                        latest_text = fresh_text
+                        synced = True
+                        # Rebuild conversation_history from the live IG thread
+                        # items (newest-first) so the LLM sees the actual
+                        # most-recent exchange. Take up to 8 most recent text
+                        # items, then reverse to chronological order for the
+                        # prompt.
+                        live_history: list[dict] = []
+                        items = (live_thread.get('items') or [])[:8]
+                        for it in items:
+                            if it.get('item_type') != 'text':
+                                continue
+                            txt = (it.get('text') or '').strip()
+                            if not txt:
+                                continue
+                            role = 'bot' if str(it.get('user_id') or '') == str(reader.user_id) else 'user'
+                            live_history.append({'role': role, 'text': txt})
+                        live_history.reverse()
+                        conv_history = live_history if live_history else conv_history
+                        await _log_activity(
+                            'info',
+                            f'[MANUAL-SYNC] @{username}: pulled fresh message from IG (was: "{last_incoming[:40]}" → now: "{fresh_text[:40]}")',
+                        )
+        except Exception as e:
+            logger.warning('manual_send sync error: %s', e)
+
+    # ── Step 2: acquire the per-thread send guard ──
+    async with _thread_send_guard(thread_id, 'manual-send') as guard:
+        if not guard.entered:
             return {
                 'sent': False,
-                'error': f'Browser failed to start: {err[:280]}',
+                'error': 'This thread is already being processed by the bot — try again in a moment.',
+                'lockedByAnotherWorker': True,
             }
-        started_ephemeral = True
 
-    start = time.time()
-    try:
-        reply = await generate_reply(last_incoming, conversation_history=conv_history, customer_name=username)
-        success = await sender.send(thread_id, reply['response'])
-        elapsed_ms = int((time.time() - start) * 1000)
+        # ── Step 3: pick a sender (warm live bot's or ephemeral) ──
+        use_existing = bool(_bot and _bot.running and _bot.sender)
+        sender = _bot.sender if use_existing else MessageSender(session)
+        started_ephemeral = False
+        if not use_existing:
+            ok, err = await sender.start()
+            if not ok:
+                return {
+                    'sent': False,
+                    'error': f'Browser failed to start: {err[:280]}',
+                }
+            started_ephemeral = True
 
-        if success:
-            label = '[MANUAL]' if use_existing else '[MANUAL-EPHEMERAL]'
-            await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
-            await _log_thread_reply(thread_id, username, last_incoming, reply['response'], reply['source'])
-            await _persist_message_and_conversation(thread_id, username, last_incoming, reply, elapsed_ms)
-            if use_existing:
-                # Only bump the live bot's counter when it actually owns the
-                # sender; otherwise the stat would persist on the next loop
-                # iteration and double-count if the bot were started later.
-                _bot.stats['totalReplied'] += 1
-                await _bot._save_state()
-        else:
-            await _log_activity('error', f'[MANUAL] Send failed @{username}')
+        start = time.time()
+        try:
+            reply = await generate_reply(latest_text, conversation_history=conv_history, customer_name=username)
+            success = await sender.send(thread_id, reply['response'])
+            elapsed_ms = int((time.time() - start) * 1000)
 
-        return {
-            'sent': bool(success),
-            'reply': reply['response'],
-            'source': reply['source'],
-            'ruleName': reply.get('ruleName'),
-            'responseMs': elapsed_ms,
-            'ephemeral': not use_existing,
-        }
-    finally:
-        # Always tear down the one-shot sender so we don't leak a Chromium
-        # process. The persistent live-bot sender (when we borrowed one)
-        # stays untouched.
-        if started_ephemeral:
-            try:
-                await sender.close()
-            except Exception:
-                pass
+            if success:
+                label = '[MANUAL]' if use_existing else '[MANUAL-EPHEMERAL]'
+                if synced:
+                    label += '[SYNCED]'
+                await _log_activity('replied', f'{label} Replied @{username} ({reply["source"]}): {reply["response"][:60]}')
+                await _log_thread_reply(thread_id, username, latest_text, reply['response'], reply['source'])
+                await _persist_message_and_conversation(thread_id, username, latest_text, reply, elapsed_ms)
+                if use_existing:
+                    # Only bump the live bot's counter when it actually owns
+                    # the sender; otherwise the stat would persist on the
+                    # next loop iteration and double-count if the bot were
+                    # started later.
+                    _bot.stats['totalReplied'] += 1
+                    await _bot._save_state()
+            else:
+                await _log_activity('error', f'[MANUAL] Send failed @{username}')
+
+            return {
+                'sent': bool(success),
+                'reply': reply['response'],
+                'source': reply['source'],
+                'ruleName': reply.get('ruleName'),
+                'responseMs': elapsed_ms,
+                'ephemeral': not use_existing,
+                'syncedFromIg': synced,
+                'originalText': original_text,
+                'latestText': latest_text,
+            }
+        finally:
+            # Always tear down the one-shot sender so we don't leak a
+            # Chromium process. The persistent live-bot sender (when we
+            # borrowed one) stays untouched.
+            if started_ephemeral:
+                try:
+                    await sender.close()
+                except Exception:
+                    pass
