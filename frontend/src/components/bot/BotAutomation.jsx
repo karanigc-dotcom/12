@@ -40,10 +40,41 @@ const formatRelative = (iso) => {
   return `${days}d ago`;
 };
 
+// Classify a raw error message into a short tag + plain-English summary so
+// admins can scan the list at a glance instead of squinting at stack-traces.
+const errorSummary = (raw) => {
+  const m = (raw || '').toLowerCase();
+  if (m.includes('send failed')) {
+    if (m.includes('manual')) return { tag: 'MANUAL', what: 'Send AI reply now failed — thread navigation/send button not reachable' };
+    if (m.includes('catchup')) return { tag: 'CATCHUP', what: 'Catch-up send failed — IG thread page didn’t load or send button missing' };
+    return { tag: 'SEND', what: 'Send failed — Playwright couldn’t click the IG send button (check debug screenshot)' };
+  }
+  if (m.includes('login') || m.includes('session') || m.includes('cookie')) {
+    return { tag: 'SESSION', what: 'Instagram session may be expired — re-import cookies' };
+  }
+  if (m.includes('challenge') || m.includes('verify')) {
+    return { tag: 'IG CHALLENGE', what: 'Instagram triggered a security challenge — log in manually on instagram.com and re-import cookies' };
+  }
+  if (m.includes('timeout') || m.includes('timed out')) {
+    return { tag: 'TIMEOUT', what: 'A page action timed out — IG was slow or rate-limiting; usually self-recovers' };
+  }
+  if (m.includes('rate') || m.includes('429') || m.includes('limit')) {
+    return { tag: 'RATE-LIMIT', what: 'Instagram rate-limited us — bot will back off automatically' };
+  }
+  if (m.includes('chromium') || m.includes('browser') || m.includes('playwright')) {
+    return { tag: 'BROWSER', what: 'Chromium / Playwright issue — click "Install browser" then restart the bot' };
+  }
+  if (m.includes('llm') || m.includes('openai') || m.includes('gpt')) {
+    return { tag: 'LLM', what: 'AI reply generation failed — emergent LLM key may be empty or out of credits' };
+  }
+  return { tag: 'OTHER', what: 'See full message →' };
+};
+
 const BotAutomation = () => {
   const [status, setStatus] = useState(null);
   const [session, setSession] = useState(null);
   const [activity, setActivity] = useState([]);
+  const [errors, setErrors] = useState([]);
   const [screenshots, setScreenshots] = useState([]);
   const [shotPreview, setShotPreview] = useState(null);
   const [rawCookies, setRawCookies] = useState('');
@@ -53,15 +84,17 @@ const BotAutomation = () => {
 
   const loadAll = async () => {
     try {
-      const [s, sess, act, shots] = await Promise.all([
+      const [s, sess, act, errs, shots] = await Promise.all([
         axios.get(`${API}/bot/automation/status`),
         axios.get(`${API}/bot/automation/session`),
         axios.get(`${API}/bot/automation/activity?limit=30`),
+        axios.get(`${API}/bot/automation/activity?limit=25&kind=error`),
         axios.get(`${API}/bot/automation/screenshots`),
       ]);
       setStatus(s.data);
       setSession(sess.data);
       setActivity(act.data || []);
+      setErrors(errs.data || []);
       setScreenshots(shots.data || []);
     } catch (e) {
       // Silent on poll failures so the UI doesn't spam errors during transient blips
@@ -253,6 +286,42 @@ const BotAutomation = () => {
         <Stat label="Checked" value={status.totalChecked || 0} tone="blue" testId="bot-stat-checked" />
         <Stat label="Errors" value={status.errors || 0} tone={status.errors ? 'red' : 'muted'} testId="bot-stat-errors" />
       </div>
+
+      {/* Recent errors — surfaces what's failing so admins can act on it
+          rather than just seeing a scary counter */}
+      {errors.length > 0 && (
+        <Card className="border-red-200">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2 text-red-700">
+              <AlertCircle className="w-4 h-4" />Recent errors
+              <Badge variant="outline" className="ml-1 border-red-300 text-red-700 text-[10px]">last {errors.length}</Badge>
+            </CardTitle>
+            <CardDescription>What the bot tripped on. Click an entry to copy the full text.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0 max-h-80 overflow-y-auto">
+            <ul className="divide-y text-xs" data-testid="bot-auto-errors">
+              {errors.map((e) => {
+                const summary = errorSummary(e.message);
+                return (
+                  <li
+                    key={e.id || e.ts + e.message}
+                    className="px-4 py-2 flex items-start gap-2 hover:bg-red-50/40 cursor-pointer"
+                    onClick={() => { navigator.clipboard.writeText(e.message || ''); toast.success('Error text copied'); }}
+                    data-testid="bot-auto-error-row"
+                  >
+                    <Badge variant="outline" className="shrink-0 text-[9px] border-red-300 text-red-700">{summary.tag}</Badge>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium break-words">{summary.what}</p>
+                      <p className="text-[11px] text-muted-foreground break-all line-clamp-2">{e.message}</p>
+                      <p className="text-[10px] text-muted-foreground/70">{formatRelative(e.ts)} · {new Date(e.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Guardrail settings */}
       <BotGuardrailSettings />

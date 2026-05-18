@@ -221,9 +221,14 @@ async def backfill_conversations(current_user: User = Depends(get_current_user))
 # ─── Activity feed + thread reply log + screenshot review ───────────────
 
 @router.get('/activity')
-async def activity_feed(limit: int = 50, current_user: User = Depends(get_current_user)):
+async def activity_feed(limit: int = 50, kind: Optional[str] = None, current_user: User = Depends(get_current_user)):
+    """Recent bot activity log. Optional `kind` filter (e.g. `?kind=error`)
+    surfaces only entries of that kind — used by the Errors card so admins
+    can see exactly what's failing without the noisy info/replied rows in
+    the way."""
     require_admin(current_user)
-    docs = await db.ig_activity.find({}, {'_id': 0}).sort('ts', -1).limit(min(limit, 200)).to_list(200)
+    q = {'kind': kind} if kind else {}
+    docs = await db.ig_activity.find(q, {'_id': 0}).sort('ts', -1).limit(min(limit, 200)).to_list(200)
     return docs
 
 
