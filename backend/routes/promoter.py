@@ -1034,16 +1034,64 @@ async def get_head_promoters(store_id: str = None, category: str = None,
 
 @router.get('/head/promoter-requests')
 async def get_head_promoter_requests(current_user: User = Depends(get_current_user)):
+    """Pending promoter add/remove/brand-change requests for stores this
+    head manages.
+
+    Routing rule (revised after `head_mobile` users were sometimes set up
+    without `assignedStores`, causing Mobile-category requests to vanish
+    from every head dashboard):
+
+      • `head_mobile` sees: requests where `reviewHeadType == 'head_mobile'`
+        AND the store is in their `assignedStores`.
+
+      • `head` (the generic retail head) sees: requests with
+        `reviewHeadType in ['head', None]` for their assigned stores, PLUS
+        any `reviewHeadType == 'head_mobile'` requests for their stores
+        that no `head_mobile` user is actually configured to handle (so
+        Mobile requests don't get orphaned).
+
+      • `head_marketing` / `head_accounts` see only their own type.
+
+    This guarantees no request stays invisible even when the head_*
+    role distribution is incomplete in the users collection.
+    """
     require_head(current_user)
     store_ids = current_user.assignedStores or []
-    # Filter by head type
-    query = {'storeId': {'$in': store_ids}, 'status': 'pending'}
-    if current_user.role == 'head_mobile':
-        query['reviewHeadType'] = 'head_mobile'
-    else:
-        query['reviewHeadType'] = {'$in': ['head', None]}
+    if not store_ids:
+        return []
 
-    return await db.promoter_requests.find(query, {'_id': 0}).sort('requestedAt', -1).to_list(100)
+    base = {'storeId': {'$in': store_ids}, 'status': 'pending'}
+
+    role = current_user.role
+    if role == 'head_mobile':
+        base['reviewHeadType'] = 'head_mobile'
+    elif role == 'head':
+        # Find which stores actually have a `head_mobile` user covering
+        # them. For everything else, the generic head should see the
+        # Mobile requests too (otherwise they're orphaned).
+        head_mobile_covered: set[str] = set()
+        cur = db.users.find(
+            {'role': 'head_mobile', 'assignedStores': {'$in': store_ids}},
+            {'_id': 0, 'assignedStores': 1},
+        )
+        async for u in cur:
+            for s in (u.get('assignedStores') or []):
+                head_mobile_covered.add(s)
+        orphan_mobile_stores = [s for s in store_ids if s not in head_mobile_covered]
+        # OR clause: regular head requests for ANY assigned store, OR
+        # Mobile requests for stores that have no head_mobile assignee.
+        or_clauses = [{'reviewHeadType': {'$in': ['head', None]}}]
+        if orphan_mobile_stores:
+            or_clauses.append({
+                'reviewHeadType': 'head_mobile',
+                'storeId': {'$in': orphan_mobile_stores},
+            })
+        base['$or'] = or_clauses
+    else:
+        # head_marketing / head_accounts → only own type, no fallback.
+        base['reviewHeadType'] = role
+
+    return await db.promoter_requests.find(base, {'_id': 0}).sort('requestedAt', -1).to_list(100)
 
 
 @router.post('/head/promoter-request-review')
