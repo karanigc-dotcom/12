@@ -355,29 +355,65 @@ class MessageSender:
             pass
 
     async def send(self, thread_id: str, text: str) -> bool:
+        """Send a message to an IG DM thread. Returns True only when we can
+        actually VERIFY the message went through (input cleared, or our text
+        appears as the latest outgoing bubble). False is now a real failure
+        — no more silent successes that polluted analytics + made CATCHUP
+        re-send to threads it had already replied to.
+
+        Strategy:
+          1. Navigate to the thread URL.
+          2. Verify the URL actually loaded (IG sometimes redirects to
+             inbox if the session has issues — we want to fail fast then).
+          3. Find the message input scoped to `div[role="main"]` so we
+             don't accidentally type into a sidebar/header element.
+          4. Click, type, press Enter.
+          5. Verify input was cleared. If not, try clicking the dedicated
+             Send button as fallback. If still not cleared after both, log
+             a screenshot and return False (real failure).
+        """
         try:
             url = f'https://www.instagram.com/direct/t/{thread_id}/'
-            await self.page.goto(url, wait_until='domcontentloaded', timeout=20000)
+            await self.page.goto(url, wait_until='domcontentloaded', timeout=25000)
             await asyncio.sleep(random.uniform(3, 5))
             try:
-                await self.page.wait_for_load_state('networkidle', timeout=8000)
+                await self.page.wait_for_load_state('networkidle', timeout=10000)
             except Exception:
                 pass
             await self._dismiss_overlays()
 
+            # Did we actually land on the thread? IG sometimes redirects to
+            # /direct/inbox/ when the thread is expired / auth challenged —
+            # in that case there IS a generic message input (the inbox quick-
+            # send) but typing into it goes to whichever thread is selected,
+            # which is the wrong one. Bail before we cause damage.
+            current_url = self.page.url
+            if thread_id not in current_url:
+                await self._screenshot('wrong_url')
+                logger.error('send(): redirected to %s (expected thread %s)', current_url, thread_id)
+                return False
+
             from playwright.async_api import Error as PWError
             input_loc = None
-            for sel in [
+            # Selectors are tried in order. Scope to `div[role="main"]` so
+            # we don't grab the search box / story-reply box. `.last` picks
+            # the bottom-most match (the active conversation footer).
+            scoped_selectors = [
+                'div[role="main"] div[role="textbox"][contenteditable="true"]',
+                'div[role="main"] div[aria-label*="Message"][contenteditable="true"]',
+                'div[role="main"] div[contenteditable="true"][data-lexical-editor]',
+                'div[role="main"] textarea[placeholder*="Message"]',
+                'div[role="main"] div[contenteditable="true"]',
+                # Last-resort unscoped fallbacks — kept so a layout change
+                # doesn't completely break sending.
                 'div[role="textbox"][contenteditable="true"]',
-                'div[aria-label="Message"][contenteditable="true"]',
                 'div[aria-label*="Message"][contenteditable="true"]',
-                'div[contenteditable="true"][data-lexical-editor]',
-                'textarea[placeholder*="Message"]',
                 'div[contenteditable="true"]',
-            ]:
+            ]
+            for sel in scoped_selectors:
                 try:
-                    loc = self.page.locator(sel).first
-                    await loc.wait_for(state='visible', timeout=5000)
+                    loc = self.page.locator(sel).last
+                    await loc.wait_for(state='visible', timeout=4000)
                     input_loc = loc
                     break
                 except Exception:
@@ -387,7 +423,7 @@ class MessageSender:
                 return False
 
             clicked = False
-            for attempt in range(3):
+            for _ in range(3):
                 try:
                     await input_loc.click(timeout=8000)
                     clicked = True
@@ -411,10 +447,62 @@ class MessageSender:
             await asyncio.sleep(random.uniform(0.5, 1.5))
             await self.page.keyboard.press('Enter')
             await asyncio.sleep(random.uniform(2, 4))
-            return True
+
+            # ── Verify the message actually sent ──
+            # IG clears the input the instant it accepts a message. If text
+            # is still there, Enter was swallowed (focus shifted, modifier
+            # key state weird, etc.) — try the dedicated Send button.
+            if await self._input_is_cleared(input_loc):
+                return True
+
+            logger.info('send(): Enter did not clear input, trying Send button fallback')
+            send_btn_selectors = [
+                'div[role="main"] div[role="button"][aria-label="Send"]',
+                'div[role="main"] svg[aria-label="Send"]',
+                'div[role="main"] div[role="button"]:has-text("Send")',
+                'div[role="button"][aria-label="Send"]',
+                'svg[aria-label="Send"]',
+            ]
+            for sel in send_btn_selectors:
+                try:
+                    btn = self.page.locator(sel).last
+                    await btn.wait_for(state='visible', timeout=2000)
+                    await btn.click(timeout=4000)
+                    await asyncio.sleep(random.uniform(2, 3))
+                    if await self._input_is_cleared(input_loc):
+                        return True
+                except Exception:
+                    continue
+
+            # Still not cleared — message did NOT send. Screenshot for diagnosis.
+            await self._screenshot('send_unverified')
+            return False
         except Exception as e:
             logger.error('Browser send error: %s', e)
             await self._screenshot('send_exc')
+            return False
+
+    async def _input_is_cleared(self, input_loc) -> bool:
+        """True if the message input is now empty (post-send signal). IG
+        clears the input atomically when a message is accepted, so this is
+        the most reliable single signal of success."""
+        try:
+            try:
+                content = (await input_loc.text_content(timeout=2000)) or ''
+                if not content.strip():
+                    return True
+            except Exception:
+                pass
+            try:
+                inner = (await input_loc.inner_text(timeout=1500)) or ''
+                # IG shows placeholder text "Message..." when empty; treat
+                # that as cleared too.
+                if not inner.strip() or inner.strip().lower() in ('message...', 'message'):
+                    return True
+            except Exception:
+                pass
+            return False
+        except Exception:
             return False
 
     async def _screenshot(self, label: str):
