@@ -382,18 +382,20 @@ class MessageSender:
                 pass
             await self._dismiss_overlays()
 
-            # Did we actually land on the thread? IG sometimes redirects to
-            # /direct/inbox/ when the thread is expired / auth challenged —
-            # in that case there IS a generic message input (the inbox quick-
-            # send) but typing into it goes to whichever thread is selected,
-            # which is the wrong one. Bail before we cause damage.
-            current_url = self.page.url
-            if thread_id not in current_url:
+            # Did we actually land on the thread? We only treat the
+            # navigation as failed when IG redirected us to a KNOWN-bad
+            # destination (login wall, generic inbox, or security
+            # checkpoint). A strict `thread_id in url` check produced false
+            # positives in cases where IG's SPA router rewrites the URL or
+            # appends query params — wasting a Playwright cold-start and
+            # logging spurious wrong_url errors. The input-clear
+            # verification below is the authoritative success signal; this
+            # check only catches the clear "lost session" cases.
+            current_url = (self.page.url or '').lower()
+            bad_destinations = ('/accounts/login', '/challenge/', '/checkpoint', '/direct/inbox')
+            if any(b in current_url for b in bad_destinations) and thread_id not in current_url:
                 await self._screenshot('wrong_url')
                 logger.error('send(): redirected to %s (expected thread %s)', current_url, thread_id)
-                # Surface as an activity error so auto-recovery classifies
-                # this as SESSION (it almost always means cookies expired
-                # and IG is bouncing us to login/inbox).
                 await _log_activity(
                     'error',
                     f'wrong_url — IG redirected away from thread {thread_id}: {current_url[:120]} (likely session expired)',
