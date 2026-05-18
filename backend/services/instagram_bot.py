@@ -98,6 +98,42 @@ async def is_thread_closed(thread_id: str) -> bool:
     return False
 
 
+# Hinglish + English words that indicate the customer is giving us SOMETHING
+# we can act on — a city, an area, a product. If a customer's reply
+# contains any of these, the AI should be trusted to handle the response;
+# force-close (the state-wide directory dump) should NOT fire.
+_USEFUL_CUSTOMER_HINTS = (
+    # cities (only need a couple of letters to match — re.search prefix match)
+    'lucknow', 'kanpur', 'allahabad', 'prayagraj', 'varanasi', 'banaras',
+    'gorakhpur', 'bareilly', 'meerut', 'agra', 'ghaziabad', 'noida',
+    'aligarh', 'mathura', 'moradabad', 'jhansi', 'saharanpur',
+    'dehradun', 'haldwani', 'rishikesh', 'haridwar', 'roorkee',
+    'jaipur', 'jodhpur', 'udaipur', 'kota', 'ajmer', 'bikaner',
+    'kolkata', 'howrah', 'siliguri', 'durgapur', 'asansol',
+    # generic geo hints
+    ' city ', ' area ', ' near ', 'mein hu', 'mein hoon', 'se hu', 'se hoon',
+    'from ', "i'm in", 'live in', 'live at',
+    # product mentions — if they're asking about a product, the AI can respond
+    'mobile', 'phone', 'samsung', 'iphone', 'redmi', 'realme', 'oppo', 'vivo',
+    'oneplus', 'tv ', 'television', 'fridge', 'refrigerator', 'ac ',
+    'air conditioner', 'washing machine', 'laptop', 'tablet', 'speaker',
+    'earphone', 'headphone', 'price', 'cost', 'rate', 'discount', 'offer',
+    'emi', 'finance', 'exchange',
+)
+
+
+def _customer_gave_useful_info(text: str) -> bool:
+    """True if the customer's message has at least one signal the AI can
+    work with (city/area/product). Used to suppress force-close mode when
+    the customer DID engage meaningfully but we'd otherwise have dumped a
+    state-wide directory."""
+    if not text:
+        return False
+    low = text.lower()
+    return any(h in low for h in _USEFUL_CUSTOMER_HINTS)
+
+
+
 async def find_unreplied_customer_message(thread: dict, our_user_id) -> Optional[dict]:
     """Inspect an IG inbox thread and decide whether our bot owes a reply.
 
@@ -1202,27 +1238,32 @@ class InstagramBot:
                 except ValueError:
                     pass
 
-            # Decide whether to force-close — true when the bot has
-            # previously sent a non-closing reply >2h ago and the customer
-            # came back asking variants of the same thing (typically: bot
-            # asked for city, customer never gave a useful answer).
+            # Decide whether to force-close — true when:
+            #   1. bot's previous reply was a non-closing question
+            #   2. bot's previous reply was >2h ago
+            #   3. AND customer's latest message has NO useful info (no
+            #      city / area / product mention). If they DID give us a
+            #      city like "im from Ghaziabad", let the AI handle it
+            #      normally — dumping a state-wide store directory in that
+            #      case is awful UX (and was the Samaira Agarwal bug).
             force_close = False
-            tr_doc = await db.ig_thread_replies.find_one(
-                {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
-            )
-            if tr_doc and tr_doc.get('replies'):
-                last_reply = tr_doc['replies'][-1] or {}
-                last_reply_text = (last_reply.get('reply') or '').strip()
-                if last_reply_text and not _reply_is_closing(last_reply_text):
-                    try:
-                        last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
-                        if last_reply_dt.tzinfo is None:
-                            last_reply_dt = last_reply_dt.replace(tzinfo=IST)
-                        age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
-                        if age_hours >= 2:
-                            force_close = True
-                    except ValueError:
-                        pass
+            if not _customer_gave_useful_info(text):
+                tr_doc = await db.ig_thread_replies.find_one(
+                    {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
+                )
+                if tr_doc and tr_doc.get('replies'):
+                    last_reply = tr_doc['replies'][-1] or {}
+                    last_reply_text = (last_reply.get('reply') or '').strip()
+                    if last_reply_text and not _reply_is_closing(last_reply_text):
+                        try:
+                            last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
+                            if last_reply_dt.tzinfo is None:
+                                last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+                            age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
+                            if age_hours >= 2:
+                                force_close = True
+                        except ValueError:
+                            pass
 
             to_handle.append({
                 'threadId': thread_id,
@@ -1659,25 +1700,29 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
             except ValueError:
                 pass
 
-        # Force-close when the bot already sent a non-closing reply >2h
-        # ago but the customer hasn't gotten a useful answer.
+        # Force-close only when the bot already sent a non-closing reply
+        # >2h ago AND the customer's latest message has no useful info
+        # (no city / area / product mention). Otherwise let the regular
+        # AI handle the reply — dumping a state-wide directory when the
+        # customer DID give us their city is bad UX.
         force_close = False
-        tr_doc = await db.ig_thread_replies.find_one(
-            {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
-        )
-        if tr_doc and tr_doc.get('replies'):
-            last_reply = tr_doc['replies'][-1] or {}
-            last_reply_text = (last_reply.get('reply') or '').strip()
-            if last_reply_text and not _reply_is_closing(last_reply_text):
-                try:
-                    last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
-                    if last_reply_dt.tzinfo is None:
-                        last_reply_dt = last_reply_dt.replace(tzinfo=IST)
-                    age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
-                    if age_hours >= 2:
-                        force_close = True
-                except ValueError:
-                    pass
+        if not _customer_gave_useful_info(text):
+            tr_doc = await db.ig_thread_replies.find_one(
+                {'threadId': thread_id}, {'_id': 0, 'replies': {'$slice': -1}},
+            )
+            if tr_doc and tr_doc.get('replies'):
+                last_reply = tr_doc['replies'][-1] or {}
+                last_reply_text = (last_reply.get('reply') or '').strip()
+                if last_reply_text and not _reply_is_closing(last_reply_text):
+                    try:
+                        last_reply_dt = datetime.fromisoformat((last_reply.get('ts') or '').replace('Z', '+00:00'))
+                        if last_reply_dt.tzinfo is None:
+                            last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+                        age_hours = (now_utc - last_reply_dt.astimezone(timezone.utc)).total_seconds() / 3600
+                        if age_hours >= 2:
+                            force_close = True
+                    except ValueError:
+                        pass
 
         to_handle.append({
             'threadId': thread_id,

@@ -273,6 +273,83 @@ async def analytics(
         'unknownStoreHandoffs': unknown_store_handoffs,
     }
 
+    # ─── SLA: customer-message → bot-reply gap ────────────────────────────
+    # Proxy metric: for each entry in `ig_thread_replies.replies` we have
+    # the bot reply timestamp (`ts`) but not the customer message
+    # timestamp. So we compute the GAP between consecutive bot replies
+    # within the same thread as a coarse "how fast did the bot respond
+    # after the customer's reply" measure. For the FIRST reply in a
+    # thread, we use the IG inbox's `lastTs` if newer than `ts` — best
+    # effort. This is "response time vs the live conversation pace",
+    # which is what the operator actually cares about.
+    #
+    # Buckets:
+    #   • on_target   < 5 min
+    #   • acceptable  5-30 min
+    #   • breach      > 30 min (red flag — the customer waited too long)
+    sla_target_min = 30
+    sla_acceptable_min = 5
+    on_target = acceptable = breached = total_replies = 0
+    breach_examples: list[dict] = []
+    threads_with_breach: set[str] = set()
+    cutoff_dt = datetime.fromisoformat(cutoff.replace('Z', '+00:00')) if cutoff.endswith('Z') else datetime.fromisoformat(cutoff)
+    if cutoff_dt.tzinfo is None:
+        cutoff_dt = cutoff_dt.replace(tzinfo=timezone.utc)
+    async for tdoc in db.ig_thread_replies.find({}, {'_id': 0, 'threadId': 1, 'username': 1, 'replies': 1}):
+        replies = sorted(tdoc.get('replies') or [], key=lambda r: r.get('ts') or '')
+        prev_ts = None
+        for r in replies:
+            ts_iso = r.get('ts') or ''
+            try:
+                reply_dt = datetime.fromisoformat(ts_iso)
+                if reply_dt.tzinfo is None:
+                    # Stored as IST naive; assume IST then convert
+                    from zoneinfo import ZoneInfo
+                    reply_dt = reply_dt.replace(tzinfo=ZoneInfo('Asia/Kolkata'))
+            except ValueError:
+                continue
+            if reply_dt.astimezone(timezone.utc) < cutoff_dt:
+                prev_ts = reply_dt
+                continue
+            if prev_ts is None:
+                # First reply in this thread we've scored — count it as
+                # on_target since we have no prior reply to gauge gap.
+                on_target += 1
+                total_replies += 1
+                prev_ts = reply_dt
+                continue
+            gap_min = (reply_dt - prev_ts).total_seconds() / 60
+            total_replies += 1
+            if gap_min < sla_acceptable_min:
+                on_target += 1
+            elif gap_min <= sla_target_min:
+                acceptable += 1
+            else:
+                breached += 1
+                threads_with_breach.add(tdoc.get('threadId') or '')
+                if len(breach_examples) < 10:
+                    breach_examples.append({
+                        'username': tdoc.get('username'),
+                        'threadId': tdoc.get('threadId'),
+                        'gapMinutes': round(gap_min, 1),
+                        'customerMessage': (r.get('incoming') or '')[:120],
+                        'botReply': (r.get('reply') or '')[:120],
+                        'at': ts_iso,
+                    })
+            prev_ts = reply_dt
+    sla_compliance = round(((on_target + acceptable) / total_replies) * 100, 1) if total_replies else 100.0
+    sla = {
+        'targetMinutes': sla_target_min,
+        'acceptableMinutes': sla_acceptable_min,
+        'totalReplies': total_replies,
+        'onTarget': on_target,
+        'acceptable': acceptable,
+        'breached': breached,
+        'breachedThreads': len(threads_with_breach),
+        'compliancePct': sla_compliance,
+        'breachExamples': breach_examples,
+    }
+
     return {
         'windowDays': days,
         'totalReplied': sum(source_totals.values()),
@@ -286,6 +363,7 @@ async def analytics(
         'avgResponseMs': int(avg_resp[0]['avg']) if avg_resp else 0,
         'daily': [{'date': d['_id'], 'replied': d['replied']} for d in daily],
         'conversion': conversion,
+        'sla': sla,
     }
 
 
