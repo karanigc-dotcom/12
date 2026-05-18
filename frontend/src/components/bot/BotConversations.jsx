@@ -38,6 +38,11 @@ const BotConversations = () => {
         const { data } = await axios.get(`${API}/bot/automation/inbox-snapshot`, { timeout: 90_000 });
         setInboxSnap(data);
         setList([]);
+        // Surface backend-reported errors (e.g. "IG session expired") so
+        // the admin sees the REAL reason, not a generic "check cookies"
+        if (data?.error) {
+          toast.error(`Inbox: ${data.error}`, { duration: 6000 });
+        }
       } else {
         const params = new URLSearchParams({
           kind: useKind,
@@ -51,7 +56,12 @@ const BotConversations = () => {
       // eslint-disable-next-line no-console
       console.debug('conv list failed', e?.message);
       if (useKind === 'awaiting') {
-        toast.error('Could not fetch IG inbox snapshot — check session cookies');
+        // Show the REAL underlying reason — timeout, 5xx, network — not a
+        // misleading "check cookies" hint when cookies are actually fine.
+        const reason = e?.code === 'ECONNABORTED'
+          ? 'IG inbox fetch timed out (>90s) — server is overloaded or IG is slow. Try again.'
+          : e?.response?.data?.detail || e?.response?.data?.error || e?.message || 'unknown error';
+        toast.error(`Could not fetch IG inbox snapshot: ${reason}`, { duration: 8000 });
       }
     } finally {
       setLoading(false);

@@ -956,6 +956,14 @@ async def get_inbox_snapshot() -> dict:
     classified into 'needs_reply' / 'already_replied' / 'no_customer_msg'.
     Powers the "Awaiting Reply" tab in Bot · Conversations so admins can
     see exactly what the bot sees, regardless of whether catch-up has run.
+
+    PERFORMANCE: ig_thread_replies was being read 3 times per thread
+    (find_unreplied_customer_message + is_thread_closed + lastBotReply/
+    inFlight). With 100 threads that's 300+ sequential DB round trips,
+    which exceeded the 90s frontend timeout on production network
+    latency. Now we BULK-FETCH all matching `ig_thread_replies` docs in
+    a single query keyed by threadId and look them up from the
+    in-memory dict.
     """
     session = await load_session()
     if not session:
@@ -969,8 +977,24 @@ async def get_inbox_snapshot() -> dict:
         ok = await reader.load()
         if not ok:
             return {'error': 'Could not load IG session cookies', 'threads': []}
-    primary = await reader.get_inbox_paginated(total=100)
-    pending = await reader.get_pending_inbox(limit=50) or []
+    try:
+        primary = await reader.get_inbox_paginated(total=100)
+    except Exception as e:
+        logger.error('inbox-snapshot primary fetch failed: %s', e)
+        return {'error': f'Primary inbox fetch failed: {str(e)[:160]}', 'threads': []}
+    try:
+        pending = await reader.get_pending_inbox(limit=50) or []
+    except Exception as e:
+        logger.error('inbox-snapshot pending fetch failed: %s', e)
+        pending = []
+    # `get_inbox_paginated` may return a sentinel string on auth/rate errors
+    if primary == 'session_expired':
+        return {'error': 'IG session expired — re-import cookies.', 'threads': []}
+    if primary == 'rate_limited':
+        return {'error': 'IG rate-limited — try again in 10 minutes.', 'threads': []}
+    if primary is None:
+        return {'error': 'IG inbox unreachable — check network/session.', 'threads': []}
+
     all_threads = list(primary or [])
     existing = {t.get('thread_id') for t in all_threads}
     for p in pending:
@@ -983,8 +1007,25 @@ async def get_inbox_snapshot() -> dict:
     except Exception:
         pass
 
+    # ── Bulk-fetch ig_thread_replies for ALL thread IDs in one query ──
+    thread_ids = [t.get('thread_id') for t in all_threads if t.get('thread_id')]
+    tr_docs_by_tid: dict[str, dict] = {}
+    if thread_ids:
+        try:
+            cur = db.ig_thread_replies.find(
+                {'threadId': {'$in': thread_ids}},
+                {'_id': 0, 'threadId': 1, 'replies': 1, 'inFlight': 1, 'inFlightOwner': 1, 'inFlightSince': 1},
+            )
+            async for doc in cur:
+                tr_docs_by_tid[doc.get('threadId') or ''] = doc
+        except Exception as e:
+            logger.error('inbox-snapshot bulk thread_replies fetch failed: %s', e)
+            # Continue with empty dict — every thread will be treated as
+            # never-replied (status='needs_reply'), which is the safe default.
+
     out = []
     needs_reply_count = already_replied_count = no_msg_count = 0
+    now_utc = datetime.now(timezone.utc)
     for t in all_threads:
         tid = t.get('thread_id') or ''
         users = t.get('users') or []
@@ -996,8 +1037,18 @@ async def get_inbox_snapshot() -> dict:
                 last_act_iso = datetime.fromtimestamp(last_act_us / 1_000_000, tz=IST).isoformat()
             except Exception:
                 pass
-        customer_msg = await find_unreplied_customer_message(t, reader.user_id)
-        thread_closed = await is_thread_closed(tid)
+
+        # Resolve thread reply doc from the bulk-fetched dict
+        tr_doc = tr_docs_by_tid.get(tid) or {}
+        all_replies = tr_doc.get('replies') or []
+        last_reply = all_replies[-1] if all_replies else None
+
+        # ── Inline find_unreplied_customer_message (avoids per-thread DB hit) ──
+        customer_msg = _find_unreplied_customer_message_sync(t, reader.user_id, last_reply)
+
+        # ── Inline is_thread_closed (avoids per-thread DB hit) ──
+        thread_closed = any(_reply_is_closing(r.get('reply') or '') for r in all_replies)
+
         if not customer_msg:
             status = 'already_replied'
             already_replied_count += 1
@@ -1013,35 +1064,27 @@ async def get_inbox_snapshot() -> dict:
                 customer_at = datetime.fromtimestamp(ts_us / 1_000_000, tz=IST).isoformat() if ts_us else ''
             except Exception:
                 customer_at = ''
-        # Also look up last bot reply (from our own audit log) + the
-        # inFlight lock state so the UI can show a "🔒 In progress"
-        # badge per row.
+
+        # Last bot reply + inFlight badge state from the same in-memory doc
         last_bot_reply = ''
         last_bot_ts = ''
         in_flight = False
         in_flight_owner = ''
         in_flight_since = ''
-        tr_doc = await db.ig_thread_replies.find_one(
-            {'threadId': tid},
-            {'_id': 0, 'replies': {'$slice': -1}, 'inFlight': 1, 'inFlightOwner': 1, 'inFlightSince': 1},
-        )
-        if tr_doc:
-            if tr_doc.get('replies'):
-                r = tr_doc['replies'][-1] or {}
-                last_bot_reply = (r.get('reply') or '')[:200]
-                last_bot_ts = r.get('ts') or ''
-            # Treat stale inFlight (>_INFLIGHT_STALE_SECONDS old) as not-locked
-            if tr_doc.get('inFlight'):
-                since_iso = tr_doc.get('inFlightSince') or ''
-                try:
-                    since_dt = datetime.fromisoformat(since_iso.replace('Z', '+00:00'))
-                    age = (datetime.now(timezone.utc) - since_dt).total_seconds()
-                    if age < _INFLIGHT_STALE_SECONDS:
-                        in_flight = True
-                        in_flight_owner = tr_doc.get('inFlightOwner') or ''
-                        in_flight_since = since_iso
-                except (ValueError, AttributeError):
-                    pass
+        if last_reply:
+            last_bot_reply = (last_reply.get('reply') or '')[:200]
+            last_bot_ts = last_reply.get('ts') or ''
+        if tr_doc.get('inFlight'):
+            since_iso = tr_doc.get('inFlightSince') or ''
+            try:
+                since_dt = datetime.fromisoformat(since_iso.replace('Z', '+00:00'))
+                age = (now_utc - since_dt).total_seconds()
+                if age < _INFLIGHT_STALE_SECONDS:
+                    in_flight = True
+                    in_flight_owner = tr_doc.get('inFlightOwner') or ''
+                    in_flight_since = since_iso
+            except (ValueError, AttributeError):
+                pass
 
         out.append({
             'threadId': tid,
@@ -1068,6 +1111,45 @@ async def get_inbox_snapshot() -> dict:
         'pendingFolderCount': sum(1 for x in out if x['source'] == 'pending'),
         'threads': out,
     }
+
+
+def _find_unreplied_customer_message_sync(thread: dict, our_user_id, last_reply: dict | None) -> Optional[dict]:
+    """In-memory variant of `find_unreplied_customer_message` — caller
+    passes the last bot reply doc (or None) so we avoid a per-thread DB
+    hit. Same authoritative logic: returns the most-recent customer
+    text item iff it's newer than our last sent reply.
+    """
+    items = thread.get('items') or []
+    if not items:
+        return None
+    customer_msg = None
+    for item in items:
+        if str(item.get('user_id', '')) == str(our_user_id):
+            continue
+        if item.get('item_type') != 'text':
+            continue
+        if not (item.get('text') or '').strip():
+            continue
+        customer_msg = item
+        break
+    if not customer_msg:
+        return None
+    customer_ts_us = int(customer_msg.get('timestamp') or 0)
+    if customer_ts_us <= 0:
+        return customer_msg
+    customer_dt = datetime.fromtimestamp(customer_ts_us / 1_000_000, tz=IST)
+    if not last_reply:
+        return customer_msg
+    last_reply_iso = (last_reply or {}).get('ts') or ''
+    try:
+        last_reply_dt = datetime.fromisoformat(last_reply_iso)
+        if last_reply_dt.tzinfo is None:
+            last_reply_dt = last_reply_dt.replace(tzinfo=IST)
+    except ValueError:
+        return customer_msg
+    if last_reply_dt >= customer_dt:
+        return None
+    return customer_msg
 
 
 async def reply_all_awaiting(max_threads: int = 30) -> dict:
