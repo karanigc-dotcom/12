@@ -562,6 +562,131 @@ async def _log_thread_reply(thread_id: str, username: str, incoming: str, reply:
     )
 
 
+async def backfill_missing_conversations() -> dict:
+    """One-time admin-triggered repair for the historical "silent send"
+    bug — when `MessageSender.send()` returned True after pressing Enter
+    without verification, every successful delivery wrote to
+    `ig_thread_replies` (the per-thread audit log) but the matching mirror
+    to `ig_messages` + `ig_conversations` (the Phase-4 UI collections) was
+    only triggered on `success=True`. Many real sends never persisted to
+    the UI collections because of the false-failure bug in v1 of `send()`.
+
+    For each reply entry in `ig_thread_replies` we now:
+      • Look for a matching `ig_messages` doc by (threadId, reply text
+        prefix). If absent, create it.
+      • Ensure a `ig_conversations` doc exists for the thread (kind=live)
+        and that the customer+bot message pair is present in `messages[]`.
+
+    Returns counts so the admin can see exactly what was backfilled.
+    Idempotent — re-running won't create duplicates because we match on
+    threadId + replyText prefix before inserting."""
+    threads = await db.ig_thread_replies.find({}, {'_id': 0}).to_list(2000)
+    scanned_threads = 0
+    scanned_replies = 0
+    backfilled_messages = 0
+    created_conversations = 0
+    skipped_existing = 0
+
+    for t in threads:
+        thread_id = t.get('threadId')
+        username = t.get('username') or 'unknown'
+        replies = t.get('replies') or []
+        if not thread_id or not replies:
+            continue
+        scanned_threads += 1
+
+        # Ensure a live conversation doc exists for this thread.
+        conv = await db.ig_conversations.find_one(
+            {'kind': 'live', 'senderId': username},
+            {'_id': 0, 'id': 1, 'messages': 1},
+        )
+        if not conv:
+            conv_id = str(uuid.uuid4())
+            now_iso = datetime.now(timezone.utc).isoformat()
+            await db.ig_conversations.insert_one({
+                'id': conv_id,
+                'kind': 'live',
+                'senderId': username,
+                'threadId': thread_id,
+                'messages': [],
+                'createdAt': now_iso,
+                'updatedAt': now_iso,
+            })
+            existing_msg_texts: set[str] = set()
+            created_conversations += 1
+        else:
+            conv_id = conv['id']
+            existing_msg_texts = {
+                (m.get('text') or '')[:100]
+                for m in (conv.get('messages') or [])
+                if (m.get('role') or '') == 'bot'
+            }
+
+        # For each historical reply entry, ensure both ig_messages and
+        # ig_conversations.messages have a record. Match by threadId +
+        # reply text prefix so re-running doesn't duplicate.
+        for r in replies:
+            scanned_replies += 1
+            reply_text = (r.get('reply') or '').strip()
+            if not reply_text:
+                continue
+            reply_prefix = reply_text[:100]
+            existing_msg = await db.ig_messages.find_one(
+                {
+                    'threadId': thread_id,
+                    'replyText': {'$regex': f'^{re.escape(reply_prefix[:60])}'},
+                },
+                {'_id': 0, 'id': 1},
+            )
+            if existing_msg:
+                skipped_existing += 1
+                continue
+
+            ts_iso = r.get('ts') or datetime.now(timezone.utc).isoformat()
+            incoming = (r.get('incoming') or '').strip()
+            source = r.get('source') or 'ai'
+
+            # Insert into ig_messages — historical so responseTimeMs=0
+            await db.ig_messages.insert_one({
+                'id': str(uuid.uuid4()),
+                'senderId': username,
+                'threadId': thread_id,
+                'conversationId': conv_id,
+                'inboundText': incoming,
+                'replyText': reply_text,
+                'source': source,
+                'status': 'replied',
+                'responseTimeMs': 0,
+                'createdAt': ts_iso,
+                'backfilled': True,
+            })
+            backfilled_messages += 1
+
+            # Push the user+bot pair onto ig_conversations.messages if not
+            # already there (dedupe on text prefix).
+            if reply_prefix not in existing_msg_texts:
+                push_msgs = []
+                if incoming:
+                    push_msgs.append({'role': 'user', 'text': incoming, 'ts': ts_iso})
+                push_msgs.append({'role': 'bot', 'text': reply_text, 'source': source, 'ts': ts_iso})
+                await db.ig_conversations.update_one(
+                    {'id': conv_id},
+                    {
+                        '$push': {'messages': {'$each': push_msgs}},
+                        '$set': {'updatedAt': ts_iso},
+                    },
+                )
+                existing_msg_texts.add(reply_prefix)
+
+    return {
+        'scannedThreads': scanned_threads,
+        'scannedReplies': scanned_replies,
+        'backfilledMessages': backfilled_messages,
+        'createdConversations': created_conversations,
+        'skippedAlreadyPresent': skipped_existing,
+    }
+
+
 # ─── Auto-recovery — classify recent errors and react ────────────────────
 
 # Window over which we count error frequency. 10 minutes is short enough

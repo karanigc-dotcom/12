@@ -212,6 +212,33 @@ const BotAutomation = () => {
     } finally { setActing(false); }
   };
 
+  const backfillMissing = async () => {
+    setActing(true);
+    const slow = toast.loading('Backfilling missing conversations from thread audit log…');
+    try {
+      const { data } = await axios.post(
+        `${API}/bot/automation/backfill-missing`,
+        {},
+        { timeout: 5 * 60_000 },
+      );
+      toast.dismiss(slow);
+      const summary = (
+        `Backfill complete:\n` +
+        `  threads scanned: ${data.scannedThreads}\n` +
+        `  replies scanned: ${data.scannedReplies}\n` +
+        `  messages added: ${data.backfilledMessages}\n` +
+        `  conversations created: ${data.createdConversations}\n` +
+        `  already present (skipped): ${data.skippedAlreadyPresent}`
+      );
+      window.alert(summary);
+      toast.success(`Backfill: ${data.backfilledMessages} message(s) restored, ${data.createdConversations} conversation(s) created`);
+      loadAll();
+    } catch (e) {
+      toast.dismiss(slow);
+      toast.error(e.response?.data?.detail || e.message || 'Backfill failed');
+    } finally { setActing(false); }
+  };
+
   if (!status) {
     return <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   }
@@ -266,6 +293,16 @@ const BotAutomation = () => {
               data-testid="bot-catchup-run"
             >
               <RefreshCcw className="w-3.5 h-3.5 mr-1" />Run catch-up now
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={backfillMissing}
+              disabled={acting}
+              title="One-time repair: restore missing Conversations / Analytics entries for historical sends that the old buggy code never persisted. Idempotent — safe to re-run."
+              data-testid="bot-backfill-missing"
+            >
+              <RefreshCcw className="w-3.5 h-3.5 mr-1" />Backfill missing
             </Button>
             <Button size="sm" variant="outline" onClick={installBrowser} disabled={acting} title="Reinstall Chromium" data-testid="bot-auto-install">
               <Cookie className="w-3.5 h-3.5 mr-1" />Install browser

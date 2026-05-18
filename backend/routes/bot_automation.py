@@ -108,6 +108,16 @@ async def catchup_now(dry_run: bool = False, current_user: User = Depends(get_cu
     return await bot.run_catchup_now(dry_run=dry_run)
 
 
+@router.post('/backfill-missing')
+async def backfill_missing(current_user: User = Depends(get_current_user)):
+    """One-time admin-triggered repair for the "silent send" bug — backfill
+    `ig_messages` + `ig_conversations` from the `ig_thread_replies` audit
+    log for historical sends that weren't persisted to the UI collections.
+    Idempotent — safe to re-run; existing entries are skipped."""
+    require_admin(current_user)
+    return await bot.backfill_missing_conversations()
+
+
 @router.post('/stop')
 async def stop(current_user: User = Depends(get_current_user)):
     require_admin(current_user)
