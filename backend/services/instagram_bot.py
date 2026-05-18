@@ -325,11 +325,14 @@ class InboxReader:
         }
         return bool(self.cookies.get('sessionid'))
 
-    async def get_inbox(self):
+    async def get_inbox(self, limit: int = 20):
+        """Fetch the Primary inbox top page (default 20 threads).
+        Returns thread list, or sentinel strings 'session_expired' / 'rate_limited'."""
         try:
             timeout = aiohttp.ClientTimeout(total=15)
+            params = {'limit': str(min(limit, 50)), 'visual_message_return_type': 'unseen'}
             async with aiohttp.ClientSession(timeout=timeout, cookies=self.cookies, headers=self.headers) as s:
-                async with s.get(f'{self.BASE}/direct_v2/inbox/') as r:
+                async with s.get(f'{self.BASE}/direct_v2/inbox/', params=params) as r:
                     if r.status == 200:
                         body = await r.json()
                         return body.get('inbox', {}).get('threads', [])
@@ -341,6 +344,64 @@ class InboxReader:
         except Exception as e:
             logger.error('Inbox read error: %s', e)
             return None
+
+    async def get_pending_inbox(self, limit: int = 50):
+        """Fetch the pending message-requests inbox. NEW customers who don't
+        follow us send their first DM here — IG hides these from the
+        Primary inbox until accepted. Without this, we'd never see a
+        non-follower's first 'Hi'."""
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            params = {'limit': str(min(limit, 50))}
+            async with aiohttp.ClientSession(timeout=timeout, cookies=self.cookies, headers=self.headers) as s:
+                async with s.get(f'{self.BASE}/direct_v2/pending_inbox/', params=params) as r:
+                    if r.status == 200:
+                        body = await r.json()
+                        return body.get('inbox', {}).get('threads', [])
+                    return None
+        except Exception as e:
+            logger.error('Pending inbox read error: %s', e)
+            return None
+
+    async def get_inbox_paginated(self, total: int = 100):
+        """Walk the Primary inbox with `cursor` to grab `total` threads
+        (typically 100). Used by catch-up only — the live loop sticks to
+        the top page since IG promotes any thread with a new message to
+        the top automatically. Catch-up needs the deep view to find old
+        unreplied messages buried under newer activity."""
+        all_threads: list = []
+        cursor: Optional[str] = None
+        seen_thread_ids: set = set()
+        # Each page = 20 threads, so /20 pages max. Hard-cap at 10 pages.
+        for _ in range(max(1, total // 20 + 1)):
+            try:
+                timeout = aiohttp.ClientTimeout(total=20)
+                params = {'limit': '20', 'visual_message_return_type': 'unseen'}
+                if cursor:
+                    params['cursor'] = cursor
+                async with aiohttp.ClientSession(timeout=timeout, cookies=self.cookies, headers=self.headers) as s:
+                    async with s.get(f'{self.BASE}/direct_v2/inbox/', params=params) as r:
+                        if r.status != 200:
+                            break
+                        body = await r.json()
+                        inbox = body.get('inbox', {}) or {}
+                        threads = inbox.get('threads', []) or []
+                        for t in threads:
+                            tid = t.get('thread_id')
+                            if tid and tid not in seen_thread_ids:
+                                seen_thread_ids.add(tid)
+                                all_threads.append(t)
+                        if not inbox.get('has_older') or not threads:
+                            break
+                        cursor = inbox.get('oldest_cursor')
+                        if not cursor:
+                            break
+                        if len(all_threads) >= total:
+                            break
+            except Exception as e:
+                logger.error('Paginated inbox read error: %s', e)
+                break
+        return all_threads
 
 
 # ─── Browser sender (Playwright) ──────────────────────────────────────────
@@ -1180,25 +1241,29 @@ class InstagramBot:
         """
         now_utc = datetime.now(timezone.utc)
 
-        # ── IG-inbox-driven catchup ──
+        # ── IG-inbox-driven catchup (deep scan) ──
         # Previous version queried `db.ig_conversations` which only knew
         # about threads the bot had ALREADY processed. That was a huge
-        # blind spot: when a customer messaged during off-hours (or hit
-        # IG's own "Quick Reply" auto-welcome which marked us as last
-        # sender), the bot never recorded the thread → catchup couldn't
-        # find them. Now we read the live IG inbox directly using the
-        # same path the live loop uses, and apply the same
-        # `find_unreplied_customer_message()` helper. Result: every thread
-        # IG knows about gets a fair shot — including yesterday's missed
-        # overnight messages.
+        # blind spot. Now we read the live IG inbox directly, paginating
+        # through ~100 threads + the pending requests inbox, so old
+        # threads buried below the top 20 (like Pooja Kundra's "Hi" from
+        # yesterday) are still found.
         if not self.reader:
             await self._log('warn', 'Catch-up: inbox reader not ready yet, skipping')
             return
-        inbox = await self.reader.get_inbox()
-        if inbox in (None, 'session_expired', 'rate_limited'):
-            await self._log('warn', f'Catch-up: inbox fetch returned {inbox} — skipping')
+        threads = await self.reader.get_inbox_paginated(total=100)
+        # ALSO scan pending requests — new (non-following) customers' first
+        # DMs land there. Many "missed" messages are stuck in this folder.
+        pending = await self.reader.get_pending_inbox(limit=50)
+        if isinstance(pending, list) and pending:
+            existing_ids = {t.get('thread_id') for t in threads}
+            for p in pending:
+                if p.get('thread_id') and p['thread_id'] not in existing_ids:
+                    threads.append(p)
+        if not threads:
+            await self._log('warn', 'Catch-up: inbox empty or fetch failed, skipping')
             return
-        threads = inbox or []
+        await self._log('info', f'Catch-up: deep-scanned {len(threads)} threads (Primary + Pending)')
 
         # Sort newest-first so 30-min-old threads get replied to before
         # 6-hour-old threads (better UX for recent customers).
@@ -1640,8 +1705,8 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
         reader = _bot.reader
     else:
         from services.instagram_bot import InboxReader  # local import — class lives in this same module
-        reader = InboxReader(session)
-        ok_r = await reader.start()
+        reader = InboxReader()
+        ok_r = await reader.load()
         if not ok_r:
             return {
                 'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
@@ -1649,22 +1714,20 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
                 'error': 'Could not connect to IG inbox — re-import cookies and try again.',
                 'details': [],
             }
-    try:
-        inbox = await reader.get_inbox()
-    finally:
-        if not use_existing_for_read:
-            try:
-                await reader.close()
-            except Exception:
-                pass
-    if inbox in (None, 'session_expired', 'rate_limited'):
+    threads = await reader.get_inbox_paginated(total=100)
+    pending = await reader.get_pending_inbox(limit=50)
+    if isinstance(pending, list) and pending:
+        existing_ids = {t.get('thread_id') for t in threads}
+        for p in pending:
+            if p.get('thread_id') and p['thread_id'] not in existing_ids:
+                threads.append(p)
+    if not threads:
         return {
             'scanned': 0, 'queued': 0, 'sent': 0, 'errors': 0,
             'dryRun': dry_run,
-            'error': f'IG inbox fetch returned: {inbox}',
+            'error': 'IG inbox returned no threads',
             'details': [],
         }
-    threads = inbox or []
     try:
         threads.sort(key=lambda t: int(t.get('last_activity_at') or 0), reverse=True)
     except Exception:
