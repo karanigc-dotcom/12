@@ -12,6 +12,7 @@ import {
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const KIND_TABS = [
+  { id: 'awaiting', label: 'Awaiting Reply' },
   { id: 'all', label: 'All' },
   { id: 'live', label: 'Live IG' },
   { id: 'simulation', label: 'Simulator' },
@@ -19,27 +20,63 @@ const KIND_TABS = [
 
 const BotConversations = () => {
   const [list, setList] = useState([]);
+  const [inboxSnap, setInboxSnap] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedDoc, setSelectedDoc] = useState(null);
-  const [kind, setKind] = useState('all');
+  const [kind, setKind] = useState('awaiting');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [replyingThreadId, setReplyingThreadId] = useState('');
   const debounceRef = useRef(null);
 
   const loadList = async (override) => {
     setLoading(true);
+    const useKind = override?.kind ?? kind;
     try {
-      const params = new URLSearchParams({
-        kind: override?.kind ?? kind,
-        search: override?.search ?? search,
-      });
-      const { data } = await axios.get(`${API}/bot/conversations?${params}`);
-      setList(data || []);
+      if (useKind === 'awaiting') {
+        // Live IG inbox snapshot — independent of any catch-up runs.
+        const { data } = await axios.get(`${API}/bot/automation/inbox-snapshot`, { timeout: 90_000 });
+        setInboxSnap(data);
+        setList([]);
+      } else {
+        const params = new URLSearchParams({
+          kind: useKind,
+          search: override?.search ?? search,
+        });
+        const { data } = await axios.get(`${API}/bot/conversations?${params}`);
+        setList(data || []);
+        setInboxSnap(null);
+      }
     } catch (e) {
       // eslint-disable-next-line no-console
       console.debug('conv list failed', e?.message);
+      if (useKind === 'awaiting') {
+        toast.error('Could not fetch IG inbox snapshot — check session cookies');
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const replyToInboxThread = async (t) => {
+    setReplyingThreadId(t.threadId);
+    try {
+      const { data } = await axios.post(`${API}/bot/automation/reply-thread`, {
+        threadId: t.threadId,
+        username: t.username,
+        customerText: t.customerMessage,
+      }, { timeout: 120_000 });
+      if (data.sent) {
+        toast.success(`Sent (${data.source}, ${data.responseMs}ms): ${(data.reply || '').slice(0, 80)}`);
+        // Refresh inbox + main list
+        await loadList();
+      } else {
+        toast.error(data.error || 'Send failed — check Recent Errors on Bot · DM Automation');
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || e.message || 'Reply failed');
+    } finally {
+      setReplyingThreadId('');
     }
   };
   useEffect(() => { loadList(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -129,6 +166,75 @@ const BotConversations = () => {
           </div>
         </CardHeader>
         <CardContent className="p-0">
+          {/* AWAITING REPLY tab — live IG snapshot view */}
+          {kind === 'awaiting' ? (
+            <div data-testid="bot-conv-awaiting-view">
+              {loading && (
+                <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <RefreshCw className="w-4 h-4 animate-spin inline mr-2" />
+                  Scanning IG inbox (Primary + Pending, up to 150 threads)…
+                </div>
+              )}
+              {!loading && inboxSnap && (
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-2 px-4 py-3 border-b bg-muted/30 text-xs">
+                    <div data-testid="awaiting-stat-total"><span className="font-semibold">{inboxSnap.totalThreads}</span> threads scanned</div>
+                    <div className="text-amber-700" data-testid="awaiting-stat-needs"><span className="font-semibold">{inboxSnap.needsReplyCount}</span> awaiting reply</div>
+                    <div className="text-green-700" data-testid="awaiting-stat-closed"><span className="font-semibold">{inboxSnap.closedCount}</span> closed (handoff sent)</div>
+                    <div className="text-muted-foreground" data-testid="awaiting-stat-replied"><span className="font-semibold">{inboxSnap.alreadyRepliedCount}</span> already replied</div>
+                    <div className="text-pink-700" data-testid="awaiting-stat-pending"><span className="font-semibold">{inboxSnap.pendingFolderCount}</span> from Requests folder</div>
+                  </div>
+                  {inboxSnap.error && <p className="px-4 py-4 text-sm text-red-700">{inboxSnap.error}</p>}
+                  <ul className="divide-y max-h-[65vh] overflow-y-auto" data-testid="awaiting-thread-list">
+                    {(inboxSnap.threads || []).map((t) => {
+                      const waitMs = t.customerMessageAt ? Math.max(0, Date.now() - new Date(t.customerMessageAt).getTime()) : 0;
+                      const waitMin = Math.floor(waitMs / 60000);
+                      const waitLabel = waitMin >= 1440 ? `${Math.floor(waitMin / 1440)}d` : waitMin >= 60 ? `${Math.floor(waitMin / 60)}h ${waitMin % 60}m` : `${waitMin}m`;
+                      const isUrgent = t.status === 'needs_reply' && waitMin > 30;
+                      return (
+                        <li key={t.threadId} className={`px-4 py-3 ${isUrgent ? 'border-l-4 border-red-500 bg-red-50/30' : t.status === 'needs_reply' ? 'border-l-4 border-amber-400' : ''}`} data-testid={`awaiting-row-${t.threadId}`}>
+                          <div className="flex items-start gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                <span className="font-semibold text-sm">@{t.username || '?'}</span>
+                                {t.source === 'pending' && <Badge className="text-[9px] bg-pink-100 text-pink-700 border-pink-300" variant="outline">📥 Requests folder</Badge>}
+                                {t.status === 'needs_reply' && <Badge className={`text-[9px] ${isUrgent ? 'bg-red-100 text-red-700 border-red-300' : 'bg-amber-100 text-amber-700 border-amber-300'}`} variant="outline">⏱ {waitLabel} waiting</Badge>}
+                                {t.status === 'closed_handoff_sent' && <Badge className="text-[9px] bg-green-100 text-green-700 border-green-300" variant="outline">✓ closed</Badge>}
+                                {t.status === 'already_replied' && <Badge className="text-[9px]" variant="outline">replied</Badge>}
+                              </div>
+                              {t.customerMessage && (
+                                <p className="text-xs text-foreground/80"><span className="text-muted-foreground">customer:</span> {t.customerMessage}</p>
+                              )}
+                              {t.lastBotReply && (
+                                <p className="text-xs text-muted-foreground line-clamp-1"><span className="text-foreground/70">last bot reply:</span> {t.lastBotReply}</p>
+                              )}
+                              <p className="text-[10px] text-muted-foreground/70 mt-1">
+                                {t.customerMessageAt && <>customer @ {new Date(t.customerMessageAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</>}
+                                {t.lastBotReplyAt && <> · bot @ {new Date(t.lastBotReplyAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</>}
+                              </p>
+                            </div>
+                            {t.status === 'needs_reply' && (
+                              <Button
+                                size="sm"
+                                onClick={() => replyToInboxThread(t)}
+                                disabled={replyingThreadId === t.threadId}
+                                data-testid={`awaiting-reply-${t.threadId}`}
+                              >
+                                {replyingThreadId === t.threadId ? <Send className="w-3.5 h-3.5 animate-pulse" /> : <><Send className="w-3.5 h-3.5 mr-1" />Reply now</>}
+                              </Button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                    {(!inboxSnap.threads || inboxSnap.threads.length === 0) && (
+                      <li className="px-4 py-8 text-center text-sm text-muted-foreground">No threads in inbox.</li>
+                    )}
+                  </ul>
+                </>
+              )}
+            </div>
+          ) : (
           <div className="grid md:grid-cols-[1fr_1.5fr] divide-x min-h-[60vh]">
             {/* Left: list */}
             <ul className="divide-y overflow-y-auto max-h-[70vh]" data-testid="bot-conv-list">
@@ -215,6 +321,7 @@ const BotConversations = () => {
               )}
             </div>
           </div>
+          )}
         </CardContent>
       </Card>
     </div>

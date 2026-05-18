@@ -730,6 +730,103 @@ async def _log_thread_reply(thread_id: str, username: str, incoming: str, reply:
     )
 
 
+async def get_inbox_snapshot() -> dict:
+    """Return a live diagnostic snapshot of the IG inbox — every thread,
+    classified into 'needs_reply' / 'already_replied' / 'no_customer_msg'.
+    Powers the "Awaiting Reply" tab in Bot · Conversations so admins can
+    see exactly what the bot sees, regardless of whether catch-up has run.
+    """
+    session = await load_session()
+    if not session:
+        return {'error': 'No Instagram session — import cookies first.', 'threads': []}
+    # Borrow live bot's reader if available, else build an ephemeral one
+    use_existing = bool(_bot and _bot.running and _bot.reader)
+    if use_existing:
+        reader = _bot.reader
+    else:
+        reader = InboxReader()
+        ok = await reader.load()
+        if not ok:
+            return {'error': 'Could not load IG session cookies', 'threads': []}
+    primary = await reader.get_inbox_paginated(total=100)
+    pending = await reader.get_pending_inbox(limit=50) or []
+    all_threads = list(primary or [])
+    existing = {t.get('thread_id') for t in all_threads}
+    for p in pending:
+        if p.get('thread_id') and p['thread_id'] not in existing:
+            p['_source'] = 'pending'
+            all_threads.append(p)
+    # Sort newest-first
+    try:
+        all_threads.sort(key=lambda t: int(t.get('last_activity_at') or 0), reverse=True)
+    except Exception:
+        pass
+
+    out = []
+    needs_reply_count = already_replied_count = no_msg_count = 0
+    for t in all_threads:
+        tid = t.get('thread_id') or ''
+        users = t.get('users') or []
+        username = users[0].get('username') if users else 'unknown'
+        last_act_us = int(t.get('last_activity_at') or 0)
+        last_act_iso = ''
+        if last_act_us > 0:
+            try:
+                last_act_iso = datetime.fromtimestamp(last_act_us / 1_000_000, tz=IST).isoformat()
+            except Exception:
+                pass
+        customer_msg = await find_unreplied_customer_message(t, reader.user_id)
+        thread_closed = await is_thread_closed(tid)
+        if not customer_msg:
+            status = 'already_replied'
+            already_replied_count += 1
+            last_text = ''
+            customer_at = ''
+        else:
+            status = 'closed_handoff_sent' if thread_closed else 'needs_reply'
+            if not thread_closed:
+                needs_reply_count += 1
+            last_text = (customer_msg.get('text') or '')[:200]
+            ts_us = int(customer_msg.get('timestamp') or 0)
+            try:
+                customer_at = datetime.fromtimestamp(ts_us / 1_000_000, tz=IST).isoformat() if ts_us else ''
+            except Exception:
+                customer_at = ''
+        # Also look up last bot reply (from our own audit log)
+        last_bot_reply = ''
+        last_bot_ts = ''
+        tr_doc = await db.ig_thread_replies.find_one(
+            {'threadId': tid}, {'_id': 0, 'replies': {'$slice': -1}},
+        )
+        if tr_doc and tr_doc.get('replies'):
+            r = tr_doc['replies'][-1] or {}
+            last_bot_reply = (r.get('reply') or '')[:200]
+            last_bot_ts = r.get('ts') or ''
+
+        out.append({
+            'threadId': tid,
+            'username': username,
+            'source': t.get('_source', 'primary'),
+            'lastActivityAt': last_act_iso,
+            'status': status,
+            'customerMessage': last_text,
+            'customerMessageAt': customer_at,
+            'lastBotReply': last_bot_reply,
+            'lastBotReplyAt': last_bot_ts,
+        })
+
+    no_msg_count = sum(1 for x in out if x['status'] == 'already_replied' and not x['customerMessage'])
+    return {
+        'totalThreads': len(out),
+        'needsReplyCount': needs_reply_count,
+        'alreadyRepliedCount': already_replied_count,
+        'closedCount': sum(1 for x in out if x['status'] == 'closed_handoff_sent'),
+        'noCustomerMsgCount': no_msg_count,
+        'pendingFolderCount': sum(1 for x in out if x['source'] == 'pending'),
+        'threads': out,
+    }
+
+
 async def backfill_missing_conversations() -> dict:
     """One-time admin-triggered repair for the historical "silent send"
     bug — when `MessageSender.send()` returned True after pressing Enter

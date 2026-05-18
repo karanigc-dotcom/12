@@ -118,6 +118,46 @@ async def backfill_missing(current_user: User = Depends(get_current_user)):
     return await bot.backfill_missing_conversations()
 
 
+@router.get('/inbox-snapshot')
+async def inbox_snapshot(current_user: User = Depends(get_current_user)):
+    """Return a live snapshot of the IG inbox (Primary + Pending), with
+    each thread classified into needs-reply / already-replied. Used by
+    the "Awaiting Reply" tab on Bot · Conversations so admins can see
+    every thread the bot can see, even before catch-up runs.
+
+    Cached by the live bot when running (reuses its inbox reader); spins
+    up an ephemeral reader otherwise."""
+    require_admin(current_user)
+    return await bot.get_inbox_snapshot()
+
+
+@router.post('/reply-thread')
+async def reply_thread(payload: dict, current_user: User = Depends(get_current_user)):
+    """One-shot manual reply for a specific IG thread. Body: {threadId,
+    username, customerText, forceClose?}. Used by the Awaiting Reply tab's
+    per-row "Reply now" button."""
+    require_admin(current_user)
+    thread_id = (payload or {}).get('threadId')
+    username = (payload or {}).get('username') or 'unknown'
+    customer_text = (payload or {}).get('customerText') or ''
+    if not thread_id or not customer_text:
+        raise HTTPException(400, 'threadId and customerText required')
+    # Build a minimal conversation history from our audit log (so the LLM
+    # has context for the reply).
+    from services import instagram_bot as ig_bot_mod
+    history: list[dict] = []
+    tr_doc = await ig_bot_mod.db.ig_thread_replies.find_one(
+        {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+    )
+    for r in (tr_doc or {}).get('replies', [])[-3:]:
+        if (r.get('incoming') or '').strip():
+            history.append({'role': 'user', 'text': r['incoming']})
+        if (r.get('reply') or '').strip():
+            history.append({'role': 'bot', 'text': r['reply']})
+    history.append({'role': 'user', 'text': customer_text})
+    return await bot.manual_send_to_thread(thread_id, username, customer_text, history)
+
+
 @router.post('/stop')
 async def stop(current_user: User = Depends(get_current_user)):
     require_admin(current_user)
