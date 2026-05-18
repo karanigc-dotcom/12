@@ -101,8 +101,16 @@ async def check_deadline_notifications():
                     for manager in eligible:
                         if not manager.get('storeId'):
                             continue
+                        # Match by storeId — a task is "done" for a store the
+                        # moment ANY manager (regardless of role) submits it.
+                        # The previous check on `storeManagerId` failed when
+                        # the submitter and the alert-target user had
+                        # different roles at the same store (common when a
+                        # store has both `manager` and `manager_mobile`
+                        # users), causing duplicate alerts to fire even
+                        # after the task was submitted/approved.
                         existing = await db.submissions.find_one({
-                            'storeManagerId': manager['id'],
+                            'storeId': manager['storeId'],
                             'taskTemplateId': task['id'],
                             'date': today,
                         })
@@ -126,8 +134,9 @@ async def check_deadline_notifications():
                     for manager in eligible:
                         if not manager.get('storeId'):
                             continue
+                        # Same store-level check as above — see note.
                         existing = await db.submissions.find_one({
-                            'storeManagerId': manager['id'],
+                            'storeId': manager['storeId'],
                             'taskTemplateId': task['id'],
                             'date': today,
                         })
