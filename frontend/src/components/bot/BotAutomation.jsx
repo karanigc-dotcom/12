@@ -44,6 +44,12 @@ const formatRelative = (iso) => {
 // admins can scan the list at a glance instead of squinting at stack-traces.
 const errorSummary = (raw) => {
   const m = (raw || '').toLowerCase();
+  if (m.includes('wrong_url') || m.includes('wrong url')) {
+    return { tag: 'SESSION', what: 'IG redirected away from the thread — cookies almost certainly expired. Re-import them.' };
+  }
+  if (m.includes('send_unverified')) {
+    return { tag: 'SEND', what: 'Bot typed the reply but couldn’t verify it sent (input never cleared) — check the debug screenshot' };
+  }
   if (m.includes('send failed')) {
     if (m.includes('manual')) return { tag: 'MANUAL', what: 'Send AI reply now failed — thread navigation/send button not reachable' };
     if (m.includes('catchup')) return { tag: 'CATCHUP', what: 'Catch-up send failed — IG thread page didn’t load or send button missing' };
@@ -238,6 +244,27 @@ const BotAutomation = () => {
       toast.error(e.response?.data?.detail || e.message || 'Backfill failed');
     } finally { setActing(false); }
   };
+
+  // The screenshot endpoint requires a Bearer token; <img> tags don't send
+  // it, so we fetch via axios as a blob and turn it into an object URL.
+  const [shotBlobUrl, setShotBlobUrl] = useState('');
+  useEffect(() => {
+    let revoke = '';
+    if (shotPreview) {
+      axios.get(`${API}/bot/automation/screenshots/${shotPreview.id}`, { responseType: 'blob' })
+        .then((res) => {
+          const blob = new Blob([res.data], { type: 'image/png' });
+          const url = URL.createObjectURL(blob);
+          revoke = url;
+          setShotBlobUrl(url);
+        })
+        .catch(() => setShotBlobUrl(''));
+    } else {
+      setShotBlobUrl('');
+    }
+    return () => { if (revoke) URL.revokeObjectURL(revoke); };
+  }, [shotPreview]);
+
 
   if (!status) {
     return <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 animate-spin" /></div>;
@@ -449,11 +476,17 @@ const BotAutomation = () => {
             <DialogTitle>{shotPreview?.label}</DialogTitle>
           </DialogHeader>
           {shotPreview && (
-            <img
-              src={`${API}/bot/automation/screenshots/${shotPreview.id}`}
-              alt={shotPreview.label}
-              className="w-full rounded border"
-            />
+            shotBlobUrl ? (
+              <img
+                src={shotBlobUrl}
+                alt={shotPreview.label}
+                className="w-full rounded border"
+              />
+            ) : (
+              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin mr-2" />Loading screenshot…
+              </div>
+            )
           )}
         </DialogContent>
       </Dialog>

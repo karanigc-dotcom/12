@@ -391,6 +391,13 @@ class MessageSender:
             if thread_id not in current_url:
                 await self._screenshot('wrong_url')
                 logger.error('send(): redirected to %s (expected thread %s)', current_url, thread_id)
+                # Surface as an activity error so auto-recovery classifies
+                # this as SESSION (it almost always means cookies expired
+                # and IG is bouncing us to login/inbox).
+                await _log_activity(
+                    'error',
+                    f'wrong_url — IG redirected away from thread {thread_id}: {current_url[:120]} (likely session expired)',
+                )
                 return False
 
             from playwright.async_api import Error as PWError
@@ -704,13 +711,19 @@ def _classify_recovery(msg: str) -> str:
     m = (msg or '').lower()
     if 'challenge' in m or 'verify' in m or 'checkpoint' in m:
         return 'IG_CHALLENGE'
+    # wrong_url = IG redirected away from /direct/t/{thread} → almost
+    # always a session/cookie issue (auth lost mid-flight, IG bounced the
+    # request to /direct/inbox/ or /accounts/login/). Treat as SESSION so
+    # auto-recovery pauses + Telegram-pings admins to re-import cookies.
+    if 'wrong_url' in m or 'wrong url' in m:
+        return 'SESSION'
     if ('login' in m or 'logged out' in m) or ('cookie' in m and 'expired' in m):
         return 'SESSION'
     if 'chromium' in m or 'playwright' in m or ('browser' in m and 'fail' in m):
         return 'BROWSER'
     if 'rate' in m and ('429' in m or 'limit' in m):
         return 'RATE_LIMIT'
-    if 'send failed' in m or 'send_button' in m or 'send button' in m:
+    if 'send failed' in m or 'send_button' in m or 'send button' in m or 'send_unverified' in m:
         return 'SEND'
     return 'OTHER'
 
@@ -795,19 +808,39 @@ async def _auto_recovery_tick(bot_instance) -> None:
                 await _mark_recovery('ig_challenge_lastAt')
             return
 
-        # 2. SESSION expired — pause + notify
-        if counts['SESSION'] >= 2:
+        # 2. SESSION expired — pause + notify. `wrong_url` (IG redirected
+        # us away from a thread) is a single-shot definitive signal, so we
+        # also pause if we've seen ≥1 of those even without other SESSION
+        # hits. Otherwise standard threshold of 2 to avoid flapping.
+        wrong_url_hits = 0
+        try:
+            cursor2 = db.ig_activity.find(
+                {
+                    'kind': 'error',
+                    'ts': {'$gte': cutoff_ist_iso},
+                    'message': {'$regex': 'wrong_url', '$options': 'i'},
+                },
+                {'_id': 0, 'id': 1},
+            )
+            async for _ in cursor2:
+                wrong_url_hits += 1
+        except Exception:
+            pass
+        session_trigger = (counts['SESSION'] >= 2) or (wrong_url_hits >= 1)
+        if session_trigger:
             last = await _last_recovery_ts('session_lastAt')
             if not last or (now_dt - last) > timedelta(minutes=30):
                 bot_instance.paused = True
-                bot_instance.pause_reason = 'Instagram session expired — re-import cookies'
+                reason_detail = 'IG redirected away from thread URL — cookies likely expired' if wrong_url_hits else 'session expired'
+                bot_instance.pause_reason = f'Instagram session likely expired — re-import cookies ({reason_detail})'
                 bot_instance.stats['status'] = 'paused: session expired'
                 await bot_instance._save_state()
-                await _log_activity('warn', '[AUTO-RECOVERY] Paused — session expired.')
+                await _log_activity('warn', f'[AUTO-RECOVERY] Paused — {reason_detail}.')
                 await _alert_admins(
                     'Bot paused — IG session expired',
                     'The saved Instagram cookies are no longer valid.\n\n'
-                    'Re-export cookies from Cookie Editor and re-import in Bot · DM Automation.',
+                    f'Detected via: {reason_detail}\n\n'
+                    'Re-export cookies from Cookie Editor and re-import in Bot · DM Automation → Instagram Session, then click Start.',
                 )
                 await _mark_recovery('session_lastAt')
             return

@@ -27,6 +27,14 @@ def test_classify_session_expired():
     assert _classify_recovery('cookie has expired') == 'SESSION'
 
 
+def test_classify_wrong_url_is_session():
+    """`wrong_url` (IG redirected away from /direct/t/{thread}) is the most
+    common signature of an expired session. Must classify as SESSION so
+    auto-recovery pauses + pings admins to re-import cookies."""
+    assert _classify_recovery('wrong_url — IG redirected away from thread ABC123 to /direct/inbox/') == 'SESSION'
+    assert _classify_recovery('wrong url detected') == 'SESSION'
+
+
 def test_classify_browser():
     assert _classify_recovery('Chromium executable missing at /pw-browsers') == 'BROWSER'
     assert _classify_recovery('Playwright browser failed to launch') == 'BROWSER'
