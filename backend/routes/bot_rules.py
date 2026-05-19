@@ -230,6 +230,7 @@ async def simulate_message(
     return {
         'message': payload.message,
         'response': reply['response'],
+        'messages': reply.get('messages'),  # populated only for concierge handoff (3-bubble)
         'source': reply['source'],
         'ruleName': reply['ruleName'],
         'ruleId': reply['ruleId'],

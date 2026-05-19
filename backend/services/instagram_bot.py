@@ -298,8 +298,25 @@ def materialise_session_file(session_doc: dict) -> str:
     return path
 
 
-# ─── Per-thread send guard (race-condition protection) ───────────────────
-# Five paths can try to reply to the same IG thread concurrently:
+async def _send_reply_with_msgs(sender, thread_id: str, reply: dict) -> bool:
+    """Single utility that every send site now routes through. If the
+    reply payload includes a `messages: list[str]` (deterministic
+    concierge handoff = Maps card → prose → WhatsApp card), fan out via
+    `send_multi`; otherwise fall back to single-message `send`.
+
+    Keeps the call sites unchanged in behaviour for the common AI/rule
+    path, while transparently enabling 3-bubble handoff when
+    `bot_rule_engine.generate_reply` produces it.
+    """
+    if not sender:
+        return False
+    msgs = reply.get('messages') if isinstance(reply, dict) else None
+    if msgs and isinstance(msgs, list) and len(msgs) > 1:
+        return await sender.send_multi(thread_id, msgs)
+    return await sender.send(thread_id, reply['response'])
+
+
+# ─── Per-thread send guard (race-condition protection) ───────────────────# Five paths can try to reply to the same IG thread concurrently:
 #   1. InstagramBot._loop()             (live inbox poll)
 #   2. InstagramBot._catchup_missed_threads()  (start-of-run sweep)
 #   3. run_catchup_now()                (manual catch-up button)
@@ -733,6 +750,39 @@ class MessageSender:
             await self.page.keyboard.press('Escape')
         except Exception:
             pass
+
+    async def send_multi(self, thread_id: str, messages: list) -> bool:
+        """Send multiple messages to the same thread in order. Used by the
+        deterministic concierge handoff (Maps URL → prose → wa.me URL),
+        where each bubble triggers its own IG-side rendering (Maps card,
+        WhatsApp card). Stops at the first failure.
+
+        Spacing: 1.5–2.5s between bubbles. Short enough that the
+        customer perceives them as a single coherent reply, long enough
+        that IG's WebSocket pipeline doesn't merge or reorder them.
+
+        Returns True iff every non-empty message in the list went
+        through. A single failure aborts the remaining sends so a half-
+        delivered handoff doesn't confuse the customer (e.g. Maps card
+        with no follow-up prose).
+        """
+        if not messages:
+            return False
+        last_idx = len(messages) - 1
+        for idx, msg in enumerate(messages):
+            text = (msg or '').strip()
+            if not text:
+                continue
+            ok = await self.send(thread_id, text)
+            if not ok:
+                logger.error(
+                    'send_multi(%s/%s) failed on thread %s; aborting remaining messages',
+                    idx + 1, len(messages), thread_id[:12],
+                )
+                return False
+            if idx < last_idx:
+                await asyncio.sleep(random.uniform(1.5, 2.5))
+        return True
 
     async def send(self, thread_id: str, text: str) -> bool:
         """Send a message to an IG DM thread. Returns True only when we can
@@ -1936,7 +1986,7 @@ class InstagramBot:
                     customer_name=username,
                     force_close=force_close,
                 )
-                success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                success = await _send_reply_with_msgs(self.sender, thread_id, reply)
                 response_ms = int((time.time() - reply_start) * 1000)
                 if success:
                     handled += 1
@@ -2092,7 +2142,7 @@ class InstagramBot:
                         reply = await generate_reply(text, customer_name=username)
                         self.stats['status'] = f'sending to @{username}…'
                         await self._save_state()
-                        success = await self.sender.send(thread_id, reply['response']) if self.sender else False
+                        success = await _send_reply_with_msgs(self.sender, thread_id, reply)
                         response_ms = int((time.time() - reply_start) * 1000)
                         if success:
                             self.replies_this_hour += 1
@@ -2536,7 +2586,7 @@ async def run_catchup_now(dry_run: bool = False) -> dict:
                     customer_name=username,
                     force_close=force_close,
                 )
-                success = await sender.send(thread_id, reply['response'])
+                success = await _send_reply_with_msgs(sender, thread_id, reply)
                 elapsed_ms = int((time.time() - t0) * 1000)
                 if success:
                     sent += 1
@@ -2701,7 +2751,7 @@ async def manual_send_to_thread(thread_id: str, username: str, last_incoming: st
         start = time.time()
         try:
             reply = await generate_reply(latest_text, conversation_history=conv_history, customer_name=username)
-            success = await sender.send(thread_id, reply['response'])
+            success = await _send_reply_with_msgs(sender, thread_id, reply)
             elapsed_ms = int((time.time() - start) * 1000)
 
             if success:
@@ -2731,6 +2781,7 @@ async def manual_send_to_thread(thread_id: str, username: str, last_incoming: st
                 'syncedFromIg': synced,
                 'originalText': original_text,
                 'latestText': latest_text,
+                'messageCount': len(reply.get('messages') or [reply['response']]),
             }
         finally:
             # Always tear down the one-shot sender so we don't leak a

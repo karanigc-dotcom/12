@@ -443,6 +443,95 @@ async def _get_store_manager_contact(store: dict) -> dict:
     return blank
 
 
+def _build_concierge_handoff_messages(
+    matched: dict,
+    mc: dict,
+    detected_lang: str,
+    customer_name: str = '',
+) -> list[str]:
+    """Deterministic 3-message handoff used when we have a matched store
+    WITH a Maps link AND a manager mobile. Splits the closing reply into
+    three IG bubbles so each gets its own native rendering:
+
+      • Msg 1 — Maps URL ALONE → IG renders a Google Maps preview card
+        with thumbnail + title. One tap opens the map.
+      • Msg 2 — Friendly prose: confirms "📍 location upar share ki hai",
+        names the store + manager, and lists the call number as
+        '+91 XXXXX XXXXX' so the IG Android client auto-attaches a
+        Phone-number card with a CORRECT dial intent (no `//91…` bug).
+      • Msg 3 — wa.me URL ALONE → IG renders a WhatsApp link preview /
+        button. One tap opens WhatsApp directly, never the dialer.
+
+    Background on the dialer bug we're solving (Feb 23, 2026 prod
+    report): when the wa.me URL sits INLINE with the phone number, IG's
+    Android renderer occasionally fires a `tel://wa.me/918448292233`
+    intent on tap. The dialer strips letters, leaving `//918448292233` in
+    the dial field. Splitting the URL into its own message removes that
+    ambiguity entirely.
+
+    Falls back to a single-message string list `['<prose with no urls>']`
+    if either `mapsLink` or `mobile` is missing — the caller can choose
+    to keep using the AI path in that case.
+    """
+    store_name = matched.get('name') or 'our store'
+    maps_link = (matched.get('mapsLink') or '').strip()
+    mgr_name = mc.get('name') or 'Store team'
+    mobile = (mc.get('mobile') or '').strip()
+    wa_link = (mc.get('whatsappLink') or '').strip()
+
+    if not maps_link or not mobile or not wa_link:
+        return []  # caller falls back to AI
+
+    # Format the call number as '+91 XXXXX XXXXX'. Two whitespace tokens
+    # is what IG's Android client recognises as a "single contact" — runs
+    # of 5+5 split keeps it readable and the leading '+91' anchors the
+    # country code so the dialer never has to guess.
+    if len(mobile) == 10 and mobile.isdigit():
+        formatted_phone = f'+91 {mobile[:5]} {mobile[5:]}'
+    else:
+        formatted_phone = f'+91 {mobile}'
+
+    # Personalised greeting fragment — uses the customer's IG handle name
+    # when we have one, otherwise stays neutral.
+    name_frag = ''
+    if customer_name and customer_name not in ('unknown', '?'):
+        clean = customer_name.lstrip('@').strip()
+        if clean and len(clean) <= 22:
+            name_frag = f'{clean} ji, '
+
+    if detected_lang == 'english':
+        prose = (
+            f"{name_frag.capitalize() if name_frag else ''}"
+            f"I've shared the 📍 location of {store_name} above. "
+            f"At the store, {mgr_name} ji will personally guide you and "
+            f"share the best deal + live availability. You can call "
+            f"directly on {formatted_phone}, or tap the WhatsApp link "
+            f"in the next message — whichever is faster for you."
+        )
+    elif detected_lang == 'hindi':
+        # Pure Devanagari Hindi — store name, manager name and the
+        # phone number stay in their original form (transliteration-safe).
+        prose = (
+            f"{name_frag}ऊपर 📍 {store_name} का location share कर दिया है। "
+            f"Store पर {mgr_name} ji aapko personally guide karenge — "
+            f"best deal aur live availability dono confirm kar denge. "
+            f"Aap seedha call kar lo {formatted_phone} par, ya neeche wale "
+            f"WhatsApp link par message bhej do — jo aapko comfortable lage."
+        )
+    else:  # 'hinglish' — default for IG India audience
+        prose = (
+            f"{name_frag}📍 {store_name} ka location upar share kar diya hai. "
+            f"Store par {mgr_name} ji aapko personally guide karenge — best "
+            f"deal aur live availability dono confirm kar denge. Aap "
+            f"seedha call kar lo {formatted_phone} par, ya neeche wala "
+            f"WhatsApp link tap karke message bhej do — jo aapko "
+            f"comfortable lage."
+        )
+
+    # Final structure: Maps card → prose → WhatsApp card.
+    return [maps_link, prose.strip(), wa_link]
+
+
 HINDI_HINGLISH_TOKENS = {
     # Devanagari is auto-detected by codepoint
     # Common Hinglish tokens — even ONE of these in the message → Hinglish/Hindi
@@ -777,14 +866,24 @@ async def parse_nl_to_rule(instruction: str) -> dict:
 async def generate_reply(message: str, conversation_history: list | None = None, customer_name: str = '', force_close: bool = False) -> dict:
     """End-to-end reply pipeline used by both /simulate and the live bot:
     1. try keyword rules → if match, expand template vars
-    2. else fall back to GPT-5.2
+    2. else if a matched store + maps link + manager mobile are all on
+       file → deterministic 3-message concierge handoff (no LLM, no
+       inline wa.me URL that confuses IG's Android dialer)
+    3. else fall back to GPT-5.2
 
     `force_close=True` is set by the catch-up sweep for threads where the
     bot has asked for city repeatedly without progress. Bypasses rules
     (those keep asking the same questions) and pushes the AI into a
     direct "here's our directory" closing mode.
 
-    Returns {response, source: 'rule'|'ai', ruleName, ruleId}."""
+    Returns:
+      Single-message: {response, source, ruleName, ruleId}
+      Multi-message:  {response, messages: list[str], source: 'concierge_handoff',
+                       ruleName: 'concierge_handoff_3msg', ruleId: None}
+        — `response` is the '\n\n'-joined preview so downstream logging /
+          closing detection / analytics keep working unchanged.
+        — Sender uses `messages` when present, else `response`.
+    """
     if not force_close:
         rule = await match_rules(message)
         if rule:
@@ -798,6 +897,37 @@ async def generate_reply(message: str, conversation_history: list | None = None,
                 'ruleName': rule.get('name', 'Unnamed Rule'),
                 'ruleId': rule.get('id'),
             }
+
+    # ── Deterministic concierge handoff (3 separate IG bubbles) ──
+    # Only kicks in when we have HIGH confidence: a matched store with
+    # both Maps link AND a manager mobile uploaded. Skipped for
+    # force_close (need the multi-store directory dump) and skipped
+    # whenever the customer's message is too short to count as a real
+    # intent signal (handled implicitly by _pick_best_store returning
+    # None for noise like 'hi' / 'ok').
+    if not force_close:
+        try:
+            stores = await db.stores.find({}, {'_id': 0}).to_list(200)
+            matched = _pick_best_store(stores, message, conversation_history)
+            if matched:
+                mc = await _get_store_manager_contact(matched)
+                msgs = _build_concierge_handoff_messages(
+                    matched, mc,
+                    detected_lang=detect_language_preference(message, conversation_history),
+                    customer_name=customer_name,
+                )
+                if msgs:
+                    joined = '\n\n'.join(msgs)
+                    return {
+                        'response': joined,
+                        'messages': msgs,
+                        'source': 'concierge_handoff',
+                        'ruleName': 'concierge_handoff_3msg',
+                        'ruleId': None,
+                    }
+        except Exception as e:
+            logger.warning('concierge handoff bypass failed (falling back to AI): %s', e)
+
     response = await get_ai_reply(message, conversation_history, force_close=force_close)
     return {
         'response': response,

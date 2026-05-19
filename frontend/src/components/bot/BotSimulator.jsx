@@ -32,16 +32,37 @@ const BotSimulator = () => {
         conversationId,
       });
       setConversationId(data.conversationId);
-      setMessages((m) => [
-        ...m,
-        {
-          role: 'bot',
-          text: data.response,
-          source: data.source,
-          ruleName: data.ruleName,
-          ms: data.responseTimeMs,
-        },
-      ]);
+      // If the bot produced a deterministic 3-message concierge handoff
+      // (Maps URL → prose → wa.me URL), render each as its own bubble so
+      // the simulator preview matches what the customer actually sees on
+      // Instagram. The first/last bubbles will be raw URLs — IG renders
+      // them as Maps / WhatsApp preview cards in the real client.
+      const msgs = Array.isArray(data.messages) && data.messages.length > 1 ? data.messages : null;
+      if (msgs) {
+        setMessages((m) => [
+          ...m,
+          ...msgs.map((text, idx) => ({
+            role: 'bot',
+            text,
+            source: data.source,
+            ruleName: data.ruleName,
+            ms: idx === 0 ? data.responseTimeMs : null,
+            bubbleIdx: idx + 1,
+            bubbleTotal: msgs.length,
+          })),
+        ]);
+      } else {
+        setMessages((m) => [
+          ...m,
+          {
+            role: 'bot',
+            text: data.response,
+            source: data.source,
+            ruleName: data.ruleName,
+            ms: data.responseTimeMs,
+          },
+        ]);
+      }
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Simulator failed');
       setMessages((m) => m.slice(0, -1));
@@ -82,11 +103,14 @@ const BotSimulator = () => {
                 <div className={`max-w-[75%] rounded-lg px-3 py-2 text-sm ${m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background border'}`}>
                   <p className="whitespace-pre-wrap">{m.text}</p>
                   {m.role === 'bot' && (
-                    <div className="flex items-center gap-1.5 mt-1.5 text-[10px]">
-                      <Badge variant="outline" className={m.source === 'rule' ? 'border-amber-300 text-amber-700' : 'border-purple-300 text-purple-700'}>
-                        {m.source === 'rule' ? `rule · ${m.ruleName || 'unnamed'}` : 'GPT-5.2'}
+                    <div className="flex items-center gap-1.5 mt-1.5 text-[10px] flex-wrap">
+                      <Badge variant="outline" className={m.source === 'rule' ? 'border-amber-300 text-amber-700' : m.source === 'concierge_handoff' ? 'border-emerald-300 text-emerald-700' : 'border-purple-300 text-purple-700'}>
+                        {m.source === 'rule' ? `rule · ${m.ruleName || 'unnamed'}` : m.source === 'concierge_handoff' ? `concierge · 3-bubble handoff` : 'GPT-5.2'}
                       </Badge>
-                      <span className="text-muted-foreground">{m.ms}ms</span>
+                      {m.bubbleTotal > 1 && (
+                        <Badge variant="outline" className="border-emerald-300 text-emerald-700 text-[9px]">bubble {m.bubbleIdx}/{m.bubbleTotal}</Badge>
+                      )}
+                      {m.ms != null && <span className="text-muted-foreground">{m.ms}ms</span>}
                     </div>
                   )}
                 </div>

@@ -19,6 +19,20 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **InstaReply Bot — Deterministic 3-Bubble Concierge Handoff (Maps card → prose → WhatsApp card)** (Feb 23, 2026 · production hotfix #3) ✅
+  - **Production bug 1 — Dialer broken**: When a customer tapped IG's "Call" button on a bot-sent message, the Android dialer received `//918448292233` (literal `//` prefix). The bot was embedding `https://wa.me/918448292233` INLINE next to the phone number; IG's renderer mis-fired a `tel://wa.me/918448292233` intent on tap, the OS stripped letters, leaving the spurious `//91…` in the dial field. Customers could not place a working call.
+  - **Production bug 2 — Hidden Maps link UX**: The Maps URL was buried inside a multi-line prose paragraph alongside the phone, the manager name, and the wa.me URL. Customers had to hunt for the link.
+  - **Fix**: When `generate_reply` detects a matched store with BOTH a `mapsLink` AND a manager mobile, it BYPASSES the AI and returns a 3-message structured reply:
+    1. **Msg 1** — Maps URL ALONE → IG auto-renders a Google Maps preview card with thumbnail.
+    2. **Msg 2** — Warm prose (Hinglish / Hindi / English based on detected language) confirming "📍 location upar share kar diya hai" and listing the manager name + `+91 84482 92233` formatted phone (5+5 split so IG auto-attaches a correct Phone-number card — no `//` prefix bug).
+    3. **Msg 3** — wa.me URL ALONE → IG auto-renders a WhatsApp link card. One tap opens WhatsApp directly, dialer never gets involved.
+  - **MessageSender.send_multi()**: New method on the Playwright sender that sends each message in sequence with a 1.5–2.5s gap. Aborts remaining sends if any single send fails, so a half-delivered handoff (Maps card with no follow-up) never reaches the customer. Wraps existing per-message verify-input-cleared logic for atomic correctness.
+  - **`_send_reply_with_msgs(sender, thread_id, reply)`** dispatcher routes every send-site (live loop, startup catchup, manual catchup, manual send-now) through one function — chooses `send_multi` when `reply.messages` is present, else falls back to single-message `send`.
+  - **Simulator UI**: BotSimulator now renders the 3-bubble preview as 3 separate IG-style bubbles with `bubble 1/3`, `bubble 2/3`, `bubble 3/3` badges so admins can verify the layout before sending real DMs.
+  - **Closing detection preserved**: `_reply_is_closing` runs against the joined `response` string (which always contains both Maps + wa.me URLs), so `is_thread_closed` keeps working unchanged.
+  - **Falls back to AI gracefully**: when the store has no Maps link OR no manager mobile, `_build_concierge_handoff_messages` returns `[]` and the AI path takes over so we never send a broken half-handoff.
+  - **Tests**: New `/app/backend/tests/test_bot_concierge_handoff_3msg.py` — 16 regression tests covering the templates, the AI bypass logic, the send_multi orchestration, and the dispatcher. Full bot suite: **73/73** pass.
+
 - **InstaReply Bot — Persistent Stop Reason + Heartbeat Watchdog + Auto-Resume + Poll Warning** (Feb 23, 2026 · production hotfix #2) ✅
   - **Production bug**: Bot reported "Stopped" at ~8:26 PM IST despite active hours being 9–23. No `stopReason` was ever persisted, so the admin had zero visibility into WHY the bot vanished. Most likely cause: FastAPI process restart (deploy/OOM/kube-eviction) killing the asyncio task silently while `running=True` remained stuck in DB.
   - **Fix 1 — Heartbeat watchdog**: Every `_save_state()` call now stamps `lastHeartbeatAt`. `get_status()` auto-flags `stopReason='process_died'` when DB says running=True but the heartbeat is >60s old. The UI is now truthful even when the bot dies mid-loop.
