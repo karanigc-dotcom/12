@@ -157,6 +157,28 @@ const UsersManagement = () => {
                 />
               </div>
               <div>
+                <Label>Mobile Number {(['manager', 'manager_mobile', 'manager_accounts'].includes(formData.role)) && <span className="text-red-600">*</span>}</Label>
+                <Input
+                  type="tel"
+                  value={formData.mobile}
+                  // Strip everything that isn't a digit so paste-from-anywhere
+                  // (`+91 98765 43210`, `+91-98765-43210`, etc.) lands clean
+                  // for the backend. Backend `_normalize_mobile` does a final
+                  // pass too, but doing it here gives instant visual feedback.
+                  onChange={(e) => setFormData({ ...formData, mobile: e.target.value.replace(/\D/g, '').slice(-10) })}
+                  placeholder="9876543210"
+                  inputMode="numeric"
+                  maxLength={10}
+                  data-testid="user-mobile-input"
+                />
+                {(['manager', 'manager_mobile', 'manager_accounts'].includes(formData.role)) && (
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    ⚠️ The Instagram bot routes customers to this manager's mobile via WhatsApp.
+                    Update this number whenever the manager changes — old numbers reach customers otherwise.
+                  </p>
+                )}
+              </div>
+              <div>
                 <Label>Role</Label>
                 <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value, assignedRetailHeads: [] })}>
                   <SelectTrigger data-testid="user-role-select">
