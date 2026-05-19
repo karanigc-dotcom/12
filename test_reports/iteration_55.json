@@ -1,0 +1,47 @@
+{
+  "summary": "End-to-end testing of the Promoter Incentive Payout flow. Wrote 23 pytest tests covering bank details (GET/POST + IFSC uppercase + RBAC), Incharge template/upload (incl. case-insensitive Login ID match + error reporting), list/filter/cancel (incl. cancel guard + hide-from-promoter), Promoter PayMe flow (status flip + bank guard + re-click 400), Manager pending/confirm (incl. cross-role 403), and Accounts Excel export (12 columns + markEmailed audit). All 23 backend tests PASSED. Frontend smoke-tested on all 3 roles via Playwright: promoter dashboard (4 tabs + bank summary visible), incharge dashboard (template/upload/export/search/5 filter pills with live counts), manager dashboard (4 tabs incl. Payouts). Login + navigation + data binding all working.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Promoter Incharge — Incentive Payouts page",
+        "issues": [
+          "Multiple React hydration console warnings ('<span> cannot be a child of <tr>/<tbody>'). Wrappers carry x-ve-dynamic / x-excluded attributes so they appear to come from a dev/debug instrumentation layer in DetailTable, NOT user-authored code. No visible UI breakage but adds noise to the console and is technically invalid HTML."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_promoter_payout_flow.py",
+    "/app/test_reports/pytest/pytest_promoter_payout_flow.xml"
+  ],
+  "action_items": [
+    "Optional: Investigate the React hydration warnings on incharge payouts page (DetailTable component wraps <th>/<tr>/<td> in <span> elements with display:contents — invalid HTML, dev-tool artefact)."
+  ],
+  "critical_code_review_comments": [
+    "promoter_payout.py:_find_promoter_by_login — correctly handles case-insensitive match for both 'RKVPS25' and 'rkvps25@vp.com' forms; verified end-to-end with lowercase Login ID in Excel.",
+    "Accounts export sets emailedToAccountsAt + emailedBy when markEmailed=true — re-exporting would still include them unless caller filters. Acceptable per spec (manual trigger, no idempotency required).",
+    "Manager confirm correctly enforces storeId match (403 cross-store) and status guard (400 if not awaiting_manager).",
+    "Cancel guard correctly limits to awaiting_promoter status only — prevents cancelling after promoter has clicked PayMe.",
+    "IFSC code is normalized to uppercase on save and persisted — verified via GET.",
+    "Cancelled payouts correctly excluded from promoter's GET /api/promoter/payouts list — verified."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_promoter_payout_flow.py (NEW — 23 tests, all passing)"
+  ],
+  "success_rate": {
+    "backend": "100% (23/23 pytest)",
+    "frontend": "100% on smoke-tested flows (promoter/incharge/manager dashboards all render correct testids, navigation works, 4 tabs each as expected)"
+  },
+  "test_credentials": "admin@retailflow.com/admin123, incharge1@vp.com/incharge123, rkvps25@vp.com/promo123 (Login ID RKVPS25, STR001), manager@retailflow.com/manager123 (STR001 — geofenced at 28.6139,77.209)",
+  "seed_data_creation": "Saved bank details for promoter RKVPS25 (HDFC0001234, A/C 50100123456789). Uploaded multiple TEST_-prefixed payouts via Excel during tests (some cancelled, some PayMe'd, some confirmed, some exported & marked emailed). State after test run: 2 confirmed (already emailed), 2 cancelled — all visible in incharge list with correct counts.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "All Promoter Payout backend endpoints are verified passing via /app/backend/tests/test_promoter_payout_flow.py. Frontend manually inspected on all 3 roles — all data-testids match spec (bank-prompt-banner, promo-tab-*, bank-details-summary, payme-btn-*, download-template-btn, upload-incentives-btn, accounts-export-btn, incharge-payouts-search, filter-*, cancel-payout-*, manager-pending-payouts, confirm-payout-*, mgr-payout-*, bank-details-dialog and 5 form fields). NOTE: backend tests are stateful and consume awaiting_promoter rows — if re-running, expect 'No awaiting_promoter payout' visual state on promoter page (test creates fresh rows on upload).",
+  "rca of the issue": "N/A — no bugs found in the feature under test."
+}

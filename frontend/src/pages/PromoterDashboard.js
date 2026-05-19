@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
-import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign, Zap } from 'lucide-react';
+import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign, Zap, Landmark, IndianRupee } from 'lucide-react';
 import MyIncentives from '@/components/promoter/MyIncentives';
+import MyPayouts from '@/components/promoter/MyPayouts';
+import BankDetailsDialog from '@/components/promoter/BankDetailsDialog';
 import PromoterLeads from '@/components/promoter/PromoterLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import { devLog } from '@/utils/logger';
@@ -26,6 +28,8 @@ const PromoterDashboardPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [activeTab, setActiveTab] = useState('attendance');
+  const [bankDetails, setBankDetails] = useState(null);
+  const [bankDialogOpen, setBankDialogOpen] = useState(false);
   const fileRef = useRef(null);
 
   const fetchToday = useCallback(async () => {
@@ -35,7 +39,18 @@ const PromoterDashboardPage = () => {
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { fetchToday(); }, [fetchToday]);
+  const fetchBank = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API}/promoter/bank-details`);
+      // Endpoint returns either the full doc OR {promoterId, configured:false}
+      // — only treat as "configured" when bankAccNo is actually present.
+      setBankDetails(r.data?.bankAccNo ? r.data : null);
+    } catch (err) {
+      devLog('Bank details fetch error:', err.message);
+    }
+  }, []);
+
+  useEffect(() => { fetchToday(); fetchBank(); }, [fetchToday, fetchBank]);
 
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
@@ -86,6 +101,22 @@ const PromoterDashboardPage = () => {
         {/* Newsflash */}
         <NewsflashBanner />
 
+        {/* Bank details prompt — non-blocking; dismissible by visiting Payouts tab */}
+        {!bankDetails && (
+          <Card className="border-amber-300 bg-amber-50/50" data-testid="bank-prompt-banner">
+            <CardContent className="py-3 flex items-center gap-3">
+              <Landmark className="w-5 h-5 text-amber-600 flex-shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium text-amber-900">Add your bank details</div>
+                <div className="text-[11px] text-amber-700">Required to receive incentive payouts.</div>
+              </div>
+              <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white" onClick={() => setBankDialogOpen(true)} data-testid="bank-prompt-cta">
+                Add now
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Info Card */}
         <Card>
           <CardContent className="py-4">
@@ -101,16 +132,17 @@ const PromoterDashboardPage = () => {
         </Card>
 
         {/* Tab Navigation */}
-        <div className="flex gap-2 bg-white rounded-lg p-1 border border-border">
+        <div className="flex gap-2 bg-white rounded-lg p-1 border border-border overflow-x-auto">
           {[
             { key: 'attendance', label: 'Attendance', icon: Clock },
-            { key: 'leads', label: 'My Leads', icon: Zap },
+            { key: 'leads', label: 'Leads', icon: Zap },
             { key: 'incentives', label: 'Incentives', icon: DollarSign },
+            { key: 'payouts', label: 'Payouts', icon: IndianRupee },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
               <Button key={tab.key} variant={activeTab === tab.key ? 'default' : 'ghost'} size="sm"
-                className="flex-1 text-xs" onClick={() => setActiveTab(tab.key)}
+                className="flex-1 text-xs whitespace-nowrap" onClick={() => setActiveTab(tab.key)}
                 data-testid={`promo-tab-${tab.key}`}>
                 <Icon className="w-3.5 h-3.5 mr-1" />{tab.label}
               </Button>
@@ -170,7 +202,20 @@ const PromoterDashboardPage = () => {
 
         {/* Incentives Tab */}
         {activeTab === 'incentives' && <MyIncentives />}
+
+        {/* Payouts Tab */}
+        {activeTab === 'payouts' && (
+          <MyPayouts bankDetails={bankDetails} onBankSaved={fetchBank} />
+        )}
       </main>
+
+      {/* Root-level dialog — opened from the dismiss-prompt banner above */}
+      <BankDetailsDialog
+        open={bankDialogOpen}
+        onOpenChange={setBankDialogOpen}
+        initialData={bankDetails}
+        onSaved={fetchBank}
+      />
     </div>
   );
 };

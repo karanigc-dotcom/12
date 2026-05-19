@@ -11,10 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import {
-  LogOut, UserCheck, BarChart3, ClipboardList, Key, Search, CheckCircle, XCircle, UserPlus, UserMinus, Loader2, FileText
+  LogOut, UserCheck, BarChart3, ClipboardList, Key, Search, CheckCircle, XCircle, UserPlus, UserMinus, Loader2, FileText, IndianRupee
 } from 'lucide-react';
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
+import InchargePayouts from '@/components/incharge/InchargePayouts';
 import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -228,6 +229,7 @@ const PromoterInchargeDashboard = () => {
   const navItems = [
     { path: '/incharge', label: 'Dashboard', icon: BarChart3 },
     { path: '/incharge/promoters', label: 'Promoter Master', icon: UserCheck },
+    { path: '/incharge/payouts', label: 'Incentive Payouts', icon: IndianRupee },
     { path: '/incharge/pending', label: 'Set Login IDs', icon: Key },
     { path: '/incharge/requests', label: 'Requests', icon: ClipboardList },
     { path: '/incharge/activity-log', label: 'Activity Log', icon: FileText },
@@ -267,6 +269,7 @@ const PromoterInchargeDashboard = () => {
         <Routes>
           <Route path="/" element={<PromoterDashboard apiPrefix="/api/incharge" />} />
           <Route path="/promoters" element={<InchargePromoterMaster />} />
+          <Route path="/payouts" element={<InchargePayouts />} />
           <Route path="/pending" element={<PendingCredentials />} />
           <Route path="/requests" element={<InchargeRequests />} />
           <Route path="/activity-log" element={<PromoterAuditLog apiPrefix="/api/incharge" />} />

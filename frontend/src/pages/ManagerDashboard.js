@@ -14,6 +14,7 @@ import LocationTracker from '@/components/manager/LocationTracker';
 import PromoterAttendance from '@/components/manager/PromoterAttendance';
 import ManagerIncentives from '@/components/manager/ManagerIncentives';
 import ManagerLeads from '@/components/manager/ManagerLeads';
+import ManagerPayouts from '@/components/manager/ManagerPayouts';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 import TaskCard from '@/components/manager/TaskCard';
@@ -227,9 +228,10 @@ const ManagerDashboard = () => {
         <ManagerProgressCard todayStatus={todayStatus} completionPercentage={completionPercentage} />
 
         <Tabs defaultValue="today" className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="today" data-testid="tab-today">Tasks</TabsTrigger>
             <TabsTrigger value="leads" data-testid="tab-leads">Leads</TabsTrigger>
+            <TabsTrigger value="payouts" data-testid="tab-payouts">Payouts</TabsTrigger>
             <TabsTrigger value="history" data-testid="tab-history">History</TabsTrigger>
           </TabsList>
 
@@ -250,6 +252,10 @@ const ManagerDashboard = () => {
 
           <TabsContent value="leads" className="mt-6">
             <ManagerLeads />
+          </TabsContent>
+
+          <TabsContent value="payouts" className="mt-6">
+            <ManagerPayouts />
           </TabsContent>
 
           <TabsContent value="history" className="space-y-4 mt-6">
