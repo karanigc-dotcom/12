@@ -96,6 +96,20 @@ const BotGuardrailSettings = () => {
     if (settings.lowPriorityDelayMin > settings.lowPriorityDelayMax) errs.push('Low-priority min must be ≤ max');
     if (errs.length) { toast.error(errs[0]); return; }
 
+    // Soft warning — aggressive poll intervals trigger IG rate-limits + shadow bans.
+    // We don't BLOCK the save (admins may want fast polling for tests), just warn.
+    if (settings.pollMin < 30) {
+      const ok = window.confirm(
+        `⚠️ Risky poll interval\n\n` +
+        `Min poll = ${settings.pollMin}s is below the safe threshold of 30s. ` +
+        `Polling Instagram this often (~${Math.round(60 / settings.pollMin)}× per minute) is well above what a single IG account can sustain — ` +
+        `it commonly triggers session_expired errors and shadow-bans within hours.\n\n` +
+        `Recommended: 60–120s. Default: 90s.\n\n` +
+        `Save anyway?`
+      );
+      if (!ok) { return; }
+    }
+
     setSaving(true);
     try {
       const { data } = await axios.put(`${API}/bot/automation/settings`, settings);
@@ -144,6 +158,18 @@ const BotGuardrailSettings = () => {
               <p className="text-sm font-semibold">{group.title}</p>
               <p className="text-xs text-muted-foreground">{group.desc}</p>
             </div>
+            {/* Inline warning when the saved poll interval is below the
+                30-second safe threshold — surfaces the risk without
+                blocking power-user overrides. */}
+            {group.title === 'Rate limits' && settings.pollMin < 30 && (
+              <div className="flex items-start gap-2 p-2.5 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-800" data-testid="bot-aggressive-poll-warning">
+                <span className="text-base leading-none">⚠️</span>
+                <div>
+                  <p className="font-medium">Aggressive poll interval ({settings.pollMin}s)</p>
+                  <p className="opacity-90">Polling Instagram every {settings.pollMin}s is ~{Math.round(60 / Math.max(1, settings.pollMin))}× per minute — far above what a single account can sustain. Common consequences: `session_expired` errors, shadow-ban, account flag. <span className="font-medium">Recommended: 60–120s.</span></p>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
               {group.fields.map((f) => (
                 <div key={f.key}>

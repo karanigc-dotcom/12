@@ -295,6 +295,16 @@ const BotAutomation = () => {
                   {status.errors ? <> · <span className="text-red-600">{status.errors} errors</span></> : null}
                 </p>
               )}
+              {!running && status.stopReason && (
+                <p className="text-xs mt-1 text-red-700" data-testid="bot-stop-reason">
+                  <span className="font-medium">Stopped reason:</span>{' '}
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-red-100 border border-red-200 text-[10px] uppercase tracking-wide mr-1.5">{status.stopReason.replace(/_/g, ' ')}</span>
+                  {status.stopDetail || ''}
+                  {status.stoppedAt && (
+                    <span className="block text-muted-foreground mt-0.5">at {new Date(status.stoppedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (IST)</span>
+                  )}
+                </p>
+              )}
               {status.pauseReason && (
                 <p className="text-xs text-red-700 mt-0.5">{status.pauseReason}</p>
               )}

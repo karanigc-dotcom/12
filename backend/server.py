@@ -34,6 +34,17 @@ async def lifespan(app: FastAPI):
     await start_background_tasks()
     logger.info("Background tasks started: photo cleanup, deadline notifications")
 
+    # Auto-resume the Instagram bot if it was running before the previous
+    # process died (container restart / deploy / OOM). Idempotent — does
+    # nothing if the bot was manually stopped, has no session cookies, or
+    # we're outside active hours.
+    try:
+        from services.instagram_bot import autoresume_on_startup
+        resume_result = await autoresume_on_startup()
+        logger.info("InstaBot autoresume: %s", resume_result)
+    except Exception as e:
+        logger.exception("InstaBot autoresume failed: %s", e)
+
     yield
 
     # Shutdown

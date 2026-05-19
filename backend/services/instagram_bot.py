@@ -1633,9 +1633,40 @@ class InstagramBot:
         await _persist_message_and_conversation(thread_id, username, incoming, reply, response_ms)
 
     async def _save_state(self) -> None:
+        """Persist counters + status to MongoDB. ALWAYS bumps
+        `lastHeartbeatAt` so a watchdog at startup can detect "process
+        died" (running=True flag in DB but heartbeat is stale > 60s).
+        """
         await db.ig_config.update_one(
             {'_id': 'bot_state'},
-            {'$set': {**self.stats, 'updatedAt': datetime.now(timezone.utc).isoformat()}},
+            {'$set': {
+                **self.stats,
+                'running': self.running,
+                'paused': self.paused,
+                'pauseReason': self.pause_reason,
+                'lastHeartbeatAt': datetime.now(timezone.utc).isoformat(),
+                'updatedAt': datetime.now(timezone.utc).isoformat(),
+            }},
+            upsert=True,
+        )
+
+    async def _save_stop_reason(self, reason: str, detail: str = '') -> None:
+        """Persist a definitive stop reason + timestamp to the bot_state
+        doc so the UI can render WHY the bot stopped (not just THAT it
+        stopped). Called from the `start()` finally-block when the loop
+        exits — covers session_expired, IG_CHALLENGE, manual stop,
+        uncaught exception, and asyncio.CancelledError (container
+        restart) cases.
+        """
+        await db.ig_config.update_one(
+            {'_id': 'bot_state'},
+            {'$set': {
+                'stopReason': reason,
+                'stopDetail': detail[:300],
+                'stoppedAt': datetime.now(timezone.utc).isoformat(),
+                'running': False,
+                'lastHeartbeatAt': datetime.now(timezone.utc).isoformat(),
+            }},
             upsert=True,
         )
 
@@ -1643,6 +1674,12 @@ class InstagramBot:
         self.running = True
         self.stats['startedAt'] = now_ist().isoformat()
         self.stats['status'] = 'starting'
+        # Clear any prior stop reason — we're alive again.
+        await db.ig_config.update_one(
+            {'_id': 'bot_state'},
+            {'$unset': {'stopReason': '', 'stopDetail': '', 'stoppedAt': ''}},
+            upsert=True,
+        )
         await self._save_state()
         await self._log('info', 'Bot starting…')
 
@@ -1651,6 +1688,7 @@ class InstagramBot:
             self.pause_reason = 'No session — import cookies first.'
             self.paused = True
             await self._save_state()
+            await self._save_stop_reason('needs_login', 'No IG session cookies found')
             await self._log('error', 'No session found — import cookies first')
             self.running = False
             return
@@ -1669,6 +1707,7 @@ class InstagramBot:
             self.pause_reason = f'Browser failed to start. {err[:300]}'
             self.paused = True
             await self._save_state()
+            await self._save_stop_reason('browser_failed', err[:200])
             await self._log('error', f'Browser failed: {err[:200]}')
             self.running = False
             try:
@@ -1685,6 +1724,7 @@ class InstagramBot:
                 self.pause_reason = 'Session expired — re-import cookies.'
                 self.paused = True
                 await self._save_state()
+                await self._save_stop_reason('session_expired', 'IG returned 401/403 on first inbox read after start')
                 await self._log('error', 'Session expired — re-import cookies')
                 if self.sender:
                     await self.sender.close()
@@ -1708,6 +1748,22 @@ class InstagramBot:
 
         try:
             await self._loop()
+            # Loop returned cleanly (e.g. session_expired exit path
+            # already set pause_reason).
+            await self._save_stop_reason(
+                'session_expired' if self.pause_reason and 'session' in self.pause_reason.lower() else 'loop_exited',
+                self.pause_reason or self.stats.get('status', ''),
+            )
+        except asyncio.CancelledError:
+            # Container restart / explicit task.cancel() — the asyncio
+            # task was killed (uvicorn reload, deploy, OOM, etc.). The
+            # session is still valid; we just lost the in-process state.
+            await self._save_stop_reason('process_died', 'asyncio task cancelled (likely container/uvicorn restart)')
+            raise
+        except Exception as e:
+            # Uncaught exception that escaped the per-iteration try/except.
+            logger.exception('Bot.start() crashed: %s', e)
+            await self._save_stop_reason('crashed', f'{type(e).__name__}: {str(e)[:200]}')
         finally:
             self.running = False
             self.stats['status'] = 'stopped'
@@ -2068,6 +2124,7 @@ class InstagramBot:
         self.running = False
         self.stats['status'] = 'stopping'
         await self._save_state()
+        await self._save_stop_reason('manual', 'Admin clicked Stop')
         if self.sender:
             await self.sender.close()
 
@@ -2087,6 +2144,80 @@ async def start_bot() -> dict:
     return {'message': 'Bot started'}
 
 
+async def autoresume_on_startup() -> dict:
+    """Called from the FastAPI lifespan startup hook. If the DB still
+    says the bot was `running=True` but the heartbeat is stale (>60s),
+    the previous process died (container restart, deploy, OOM, etc.).
+
+    Decision matrix:
+      • No prior state at all              → do nothing, return.
+      • `running=False` (manual stop)       → respect the admin's intent, do not auto-start.
+      • `running=True` + recent heartbeat   → another worker already has it (won't happen with --workers 1).
+      • `running=True` + stale heartbeat    → process died. If session cookies exist AND we're inside active hours,
+                                              auto-call start_bot() and write an `auto_resumed_after_restart`
+                                              activity entry. Otherwise mark `stopReason=process_died_*` so the UI can show why.
+    """
+    try:
+        state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0}) or {}
+    except Exception as e:
+        logger.error('autoresume: state read failed: %s', e)
+        return {'resumed': False, 'reason': 'db_unavailable'}
+
+    if not state:
+        return {'resumed': False, 'reason': 'no_prior_state'}
+    if not state.get('running'):
+        return {'resumed': False, 'reason': 'previously_stopped_manually'}
+
+    hb_iso = state.get('lastHeartbeatAt') or ''
+    hb_stale = True
+    if hb_iso:
+        try:
+            hb_dt = datetime.fromisoformat(hb_iso.replace('Z', '+00:00'))
+            age_s = (datetime.now(timezone.utc) - hb_dt).total_seconds()
+            hb_stale = age_s > 60
+        except ValueError:
+            hb_stale = True
+
+    if not hb_stale:
+        # Heartbeat is fresh — should not happen with --workers 1, but be safe.
+        return {'resumed': False, 'reason': 'heartbeat_fresh_other_worker'}
+
+    # Process died. Mark `running=False` + stop reason so the UI is accurate
+    # while we attempt the resume.
+    await db.ig_config.update_one(
+        {'_id': 'bot_state'},
+        {'$set': {
+            'running': False,
+            'stopReason': 'process_died',
+            'stopDetail': f'Heartbeat stale since {hb_iso} — FastAPI process restarted',
+            'stoppedAt': datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    await _log_activity('warn', f'[AUTORESUME] Detected process_died (heartbeat stale since {hb_iso[:19]})')
+
+    # Verify session cookies exist
+    session_exists = await db.ig_config.count_documents({'_id': 'session'}) > 0
+    if not session_exists:
+        await _log_activity('warn', '[AUTORESUME] Skipped — no IG session cookies on file.')
+        return {'resumed': False, 'reason': 'no_session_cookies'}
+
+    # Respect active hours so we don't fire the bot at 4 AM after a redeploy.
+    settings = await get_settings()
+    if not is_active(settings):
+        await _log_activity('info', '[AUTORESUME] Skipped — outside active hours; admin can Start manually.')
+        return {'resumed': False, 'reason': 'outside_active_hours'}
+
+    # All good — fire it up.
+    await _log_activity('info', '[AUTORESUME] Restoring bot after process restart')
+    result = await start_bot()
+    return {
+        'resumed': 'error' not in result,
+        'reason': 'auto_resumed_after_process_died',
+        **(result or {}),
+    }
+
+
 async def stop_bot() -> dict:
     global _bot, _task
     if _bot:
@@ -2103,7 +2234,23 @@ async def stop_bot() -> dict:
 
 async def get_status() -> dict:
     settings = await get_settings()
-    if _bot:
+    state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0}) or {}
+    session_exists = await db.ig_config.count_documents({'_id': 'session'}) > 0
+    # Heartbeat-based watchdog: if the DB still says running=True but the
+    # last heartbeat is >60s old, the in-process task is dead (e.g. the
+    # container restarted between heartbeats). Surface this as a definitive
+    # stop reason so the operator knows WHY the bot vanished.
+    hb_iso = state.get('lastHeartbeatAt') or ''
+    hb_stale = True
+    if hb_iso:
+        try:
+            hb_dt = datetime.fromisoformat(hb_iso.replace('Z', '+00:00'))
+            age_s = (datetime.now(timezone.utc) - hb_dt).total_seconds()
+            hb_stale = age_s > 60
+        except ValueError:
+            hb_stale = True
+
+    if _bot and not hb_stale:
         return {
             **_bot.stats,
             'running': _bot.running,
@@ -2113,16 +2260,16 @@ async def get_status() -> dict:
             'activeHours': is_active(settings),
             'currentTimeIst': now_ist().strftime('%Y-%m-%d %H:%M:%S'),
             'settings': settings,
+            'stopReason': state.get('stopReason') or '',
+            'stopDetail': state.get('stopDetail') or '',
+            'stoppedAt': state.get('stoppedAt') or '',
+            'lastHeartbeatAt': hb_iso,
         }
-    # Bot is NOT running. We still pull the cumulative counters from the
-    # persisted state doc so historical stats survive a restart, but we
-    # NEVER surface its `status` text — that field is set by the live loop
-    # (e.g. "sleeping (outside active hours)", "checking inbox", etc.) and
-    # whatever value was last persisted is stale and misleading once the
-    # bot has been stopped. The UI should simply read "stopped" until the
-    # admin presses Start again.
-    state = await db.ig_config.find_one({'_id': 'bot_state'}, {'_id': 0}) or {}
-    session_exists = await db.ig_config.count_documents({'_id': 'session'}) > 0
+
+    # Bot is NOT running (or the in-process task died — heartbeat is stale).
+    # Pull cumulative counters from persisted state so historical stats
+    # survive restart. Surface `stopReason` so the UI can explain WHY
+    # the bot is down.
     return {
         'running': False,
         'paused': False,
@@ -2138,6 +2285,11 @@ async def get_status() -> dict:
         'lastPoll': state.get('lastPoll'),
         'startedAt': state.get('startedAt'),
         'settings': settings,
+        # The 4 new fields the UI uses to render the "Stopped — reason: …" line.
+        'stopReason': state.get('stopReason') or ('process_died' if (state.get('running') and hb_stale) else ''),
+        'stopDetail': state.get('stopDetail') or ('Heartbeat went stale; FastAPI process likely restarted (deploy/OOM)' if (state.get('running') and hb_stale) else ''),
+        'stoppedAt': state.get('stoppedAt') or '',
+        'lastHeartbeatAt': hb_iso,
     }
 
 
