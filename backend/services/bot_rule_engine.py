@@ -556,10 +556,22 @@ HINDI_HINGLISH_TOKENS = {
     'paisa', 'paise', 'lena', 'leni', 'lijiye', 'dijiye', 'dena', 'deni',
     'puchna', 'puchhna', 'batao', 'bata', 'batane', 'kuch', 'kuchh', 'sab',
     'sabhi', 'kuldeep', 'bhaiya', 'didi', 'ji', 'sahab', 'sa', 'se', 'ka',
-    'ki', 'ke', 'ko', 'ne', 'tha', 'thi', 'the', 'lagta', 'lagti', 'lagte',
-    'milega', 'milegi', 'milta', 'milti', 'paas', 'paisa', 'rahega', 'rahegi',
-    'samjha', 'samjhi', 'samjhe', 'bata', 'rahein', 'rahenge', 'aata', 'aati',
+    'ki', 'ke', 'ko', 'ne', 'tha', 'thi', 'lagta', 'lagti', 'lagte',
+    # ── NOTE: 'the' was REMOVED 26 Feb 2026 — it's a high-frequency English
+    # article that incorrectly Hinglish-detected pure-English customer DMs
+    # like "Where is the store?". The Hindi "the" (थे) only appears in
+    # Devanagari script, which is already auto-detected by codepoint above.
+    'milega', 'milegi', 'milta', 'milti', 'paas', 'rahega', 'rahegi',
+    'samjha', 'samjhi', 'samjhe', 'rahein', 'rahenge', 'aata', 'aati',
     'aate', 'jaata', 'jaati', 'jaate', 'kal', 'aaj', 'abhi', 'phir', 'fir',
+    # ── Added 26 Feb 2026 — surfaced via the screenshot showing customer
+    # typed "Main meerut hu" which had ZERO Hinglish trigger tokens before.
+    # 'hu' / 'hun' (हूं romanised) and 'hoga'/'hogi' (होगा/होगी) are
+    # essentially never used in English DMs. 'main' is INTENTIONALLY NOT
+    # added — it's a common English adjective ("main store", "main road")
+    # so adding it would create more false-positives than it fixes; 'hu'
+    # is enough to catch "Main meerut hu" via the same message.
+    'hu', 'hun', 'hota', 'hoti', 'hote', 'hoga', 'hogi', 'hoge',
 }
 
 ENGLISH_REQUEST_PHRASES = (

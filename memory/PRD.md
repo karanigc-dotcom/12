@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **IG Bot — Language detection cleanup** (Feb 26, 2026) ✅
+  - **Removed `'the'` from `HINDI_HINGLISH_TOKENS`** — English article was tipping every "Where is the store?" / "What is the warranty?" message into Hinglish detection, so English-only customers got Hinglish replies ("aap kahan ho ji" instead of "where are you based"). Devanagari "थे" is still detected via codepoint, so no Hindi coverage lost.
+  - **Added missing Hinglish romanizations**: `'hu'`, `'hun'`, `'hota'`, `'hoti'`, `'hote'`, `'hoga'`, `'hogi'`, `'hoge'` — surfaced from the screenshot where customer typed "Main meerut hu" but had ZERO Hinglish triggers. Now `'hu'` catches it.
+  - **Deliberately NOT added `'main'`**: it's a common English adjective ("main store", "main road") so adding it would create more false-positives than it fixes. `'hu'` alone handles the customer's "Main meerut hu" case via the same message.
+  - **Deduplicated** stray `'bata'` and `'paisa'` (harmless — sets dedupe — but tidied up).
+  - **Verification**: New regression file `tests/test_bot_language_detection.py` with 15 cases pinning behaviour: 6 pure-English DMs with "the" → english, 6 Hinglish DMs (including "Main meerut hu") → hinglish/hindi, 3 Devanagari → hindi, plus history-fallback + Hinglish-stickiness tests. All 145 bot tests pass. Real-world smoke: 8/8 cases route correctly.
+
+
 - **IG Bot — Maps card lost + "kaunsi city" re-ask** (Feb 26, 2026) ✅
   - **Bug 1: Maps URL bubble dropped by IG**. Customer in Meerut saw the prose ("location upar share kar diya hai") but no Maps card above it — IG was silently filtering bare-URL messages as spam. Fix: `_build_concierge_handoff_messages` now prepends a tiny `📍 Store location 👇\n` label above the URL so it's a normal label-+-URL message that IG reliably delivers AND still renders the Maps card preview.
   - **Bug 2: Live loop didn't pass conversation history** to `generate_reply`. When customer sent 4 messages ("Mujhe Ac chahiye" → "Main meerut hu" → "Kya down payment jayegi ac me" → "Career ki ac chahiye") and the bot polled, the matcher only saw the LATEST message ("Career ki ac chahiye" — no city), so `_pick_best_store` returned None and the AI asked "kaunsi city/area me ho?" again. Fix: `_core._loop` now builds `live_history` from `thread.items` (most recent 8 text items, reversed to chronological) and passes it to `generate_reply` — exactly what the catchup/manual paths already did. The matcher now sees "Main meerut hu" in history and picks Meerut.
