@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { Loader2, Upload, Download, FileSpreadsheet, X, Search, AlertTriangle, Send, BadgeCheck, Clock, Mail, IndianRupee } from 'lucide-react';
+import { Loader2, Upload, Download, FileSpreadsheet, X, Search, AlertTriangle, Send, BadgeCheck, Clock, Mail, IndianRupee, MessageSquare } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -59,6 +59,13 @@ export default function InchargePayouts() {
   const [cancelling, setCancelling] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  // Weekly digest state
+  const [digestOpen, setDigestOpen] = useState(false);
+  const [digestPreview, setDigestPreview] = useState(null);
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestSending, setDigestSending] = useState(false);
+  const [digestLastRun, setDigestLastRun] = useState(null);
+
   const fetchList = useCallback(async () => {
     setLoading(true);
     try {
@@ -73,6 +80,45 @@ export default function InchargePayouts() {
   }, [statusFilter, search]);
 
   useEffect(() => { fetchList(); }, [fetchList]);
+
+  // Fetch last digest-run summary so we can show a small badge below.
+  const fetchDigestLastRun = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API}/incharge/payouts/digest-last-run`);
+      setDigestLastRun(r.data || null);
+    } catch { /* harmless */ }
+  }, []);
+  useEffect(() => { fetchDigestLastRun(); }, [fetchDigestLastRun]);
+
+  const openDigestPreview = async () => {
+    setDigestOpen(true);
+    setDigestLoading(true);
+    setDigestPreview(null);
+    try {
+      const r = await axios.get(`${API}/incharge/payouts/digest-preview`);
+      setDigestPreview(r.data);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Failed to load preview');
+      setDigestOpen(false);
+    } finally { setDigestLoading(false); }
+  };
+
+  const handleSendDigest = async () => {
+    if (!window.confirm('Send the weekly payout digest now to every promoter with a linked Telegram? This also fires automatically every Monday 9:30 AM IST.')) return;
+    setDigestSending(true);
+    try {
+      const r = await axios.post(`${API}/incharge/payouts/send-weekly-digest`);
+      const { sent, totalPromoters, skipped_no_content, failures } = r.data;
+      toast.success(`Digest dispatched · sent=${sent}/${totalPromoters} · skipped (quiet week)=${skipped_no_content}`);
+      if (failures?.length > 0) {
+        toast.warning(`${failures.length} delivery failure(s) — check digest log`, { duration: 6000 });
+      }
+      fetchDigestLastRun();
+      setDigestOpen(false);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Failed to send digest');
+    } finally { setDigestSending(false); }
+  };
 
   const downloadTemplate = async () => {
     try {
@@ -205,8 +251,34 @@ export default function InchargePayouts() {
               ? <><Loader2 className="w-4 h-4 mr-1.5 animate-spin" />Generating…</>
               : <><Mail className="w-4 h-4 mr-1.5" />Accounts Excel ({confirmedCount})</>}
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-sky-300 text-sky-700 hover:bg-sky-50"
+            onClick={openDigestPreview}
+            data-testid="weekly-digest-btn"
+            title="Preview & send the weekly Telegram digest"
+          >
+            <MessageSquare className="w-4 h-4 mr-1.5" />Weekly Digest
+          </Button>
         </div>
       </div>
+
+      {/* Last digest run badge */}
+      {digestLastRun?.ranAt && (
+        <div className="text-[11px] text-muted-foreground -mt-2 flex items-center gap-2" data-testid="digest-last-run">
+          <MessageSquare className="w-3 h-3" />
+          Last digest: {digestLastRun.isoWeek}
+          {' · '}sent {digestLastRun.sent}/{digestLastRun.totalPromoters}
+          {digestLastRun.skipped_no_content > 0 && (
+            <span> · {digestLastRun.skipped_no_content} skipped (quiet week)</span>
+          )}
+          {digestLastRun.failures?.length > 0 && (
+            <span className="text-red-700"> · {digestLastRun.failures.length} failed</span>
+          )}
+          <span>· {formatDate(digestLastRun.ranAt)}</span>
+        </div>
+      )}
 
       {/* Upload report */}
       {uploadResult && (
@@ -368,6 +440,49 @@ export default function InchargePayouts() {
               {cancelling
                 ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Cancelling…</>
                 : <><X className="w-4 h-4 mr-2" />Cancel Payout</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Weekly Digest preview + send dialog */}
+      <Dialog open={digestOpen} onOpenChange={setDigestOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sky-700">
+              <MessageSquare className="w-5 h-5" />Weekly Payout Digest
+            </DialogTitle>
+            <DialogDescription>
+              Sent every Monday 9:30 AM IST via Telegram to every promoter who has linked their account. Below is a preview using the most recent eligible promoter.
+            </DialogDescription>
+          </DialogHeader>
+          {digestLoading ? (
+            <div className="py-8 text-center"><Loader2 className="w-5 h-5 mx-auto animate-spin" /></div>
+          ) : digestPreview ? (
+            <div className="space-y-2">
+              <div className="text-xs text-muted-foreground">
+                Preview for: <span className="font-medium text-foreground">{digestPreview.promoter?.name}</span>
+                {digestPreview.promoter?.storeName && <span> · {digestPreview.promoter.storeName}</span>}
+                {!digestPreview.wouldSend && (
+                  <span className="ml-2 text-amber-700">(Quiet week — would be skipped)</span>
+                )}
+              </div>
+              <pre className="text-xs bg-muted/50 rounded p-3 max-h-96 overflow-auto whitespace-pre-wrap font-sans" data-testid="digest-preview-text">
+                {digestPreview.text}
+              </pre>
+            </div>
+          ) : null}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setDigestOpen(false)} disabled={digestSending}>Close</Button>
+            <Button
+              onClick={handleSendDigest}
+              disabled={digestSending || digestLoading}
+              className="bg-sky-600 hover:bg-sky-700 text-white"
+              data-testid="digest-send-now-btn"
+            >
+              {digestSending
+                ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Sending…</>
+                : <><Send className="w-4 h-4 mr-2" />Send Now to All</>}
             </Button>
           </DialogFooter>
         </DialogContent>

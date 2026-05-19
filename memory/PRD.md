@@ -19,6 +19,16 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Weekly Promoter Payout Telegram Digest** (Feb 26, 2026) ✅
+  - **Cron**: Every Monday 09:30 AM IST (= 04:00 UTC) via APScheduler. Now 9 background jobs total (was 8).
+  - **Content per promoter**: 🔔 Action-needed PayMe clicks · 🆕 New incentives this week · ⏳ With store manager · ✅ Confirmed this week · 🎯 YTD earned (confirmed) total · ⚠️ Bank-details-missing warning · Unsubscribe footer. Quiet weeks where bank is on file + no activity + no outstanding + no YTD → silently skipped (no spam).
+  - **Smart guards**: Idempotent within ISO-week via `dedupe_key='weekly_payout_digest:<pid>:<iso-week>'`. Promoters without linked Telegram gracefully skipped (no errors). Last-run summary persisted to `ig_config.payout_digest_last_run` so the UI can display sent/skipped/failure counts + timestamp.
+  - **Manual trigger + preview**: Incharge dashboard gets a new "Weekly Digest" button → opens a dialog showing the live HTML preview text for a sample promoter, plus a "Send Now to All" button (idempotent, dedupes correctly).
+  - **Frontend**: New badge under header showing last digest run (`Last digest: 2026-W08 · sent 12/15 · 3 skipped (quiet week) · 19 May, 08:46`). Compact, optional, hides when no run yet.
+  - **Files**: `backend/services/promoter_payout_digest.py` (NEW, 217 lines), `backend/services/background.py` (+15 lines for the cron), 3 new endpoints in `backend/routes/promoter_payout.py` (send-weekly-digest, digest-preview, digest-last-run), `frontend/src/components/incharge/InchargePayouts.jsx` (+digest panel + dialog).
+  - **Verification**: 7 new pytest tests (`test_promoter_payout_digest.py`) covering week-window math, skip-clean-state, bank-missing warning, awaiting-promoter signal, YTD aggregation, cron registration via source inspection, and graceful no-Telegram-linked end-to-end. All 42 tests pass (7 digest + 23 payout flow + 12 instagram_bot refactor structural). Playwright smoke confirms the dialog renders correctly with live preview text.
+
+
 - **Promoter Incentive Payout flow — full end-to-end** (Feb 26, 2026) ✅
   - **Bank Details (one-time per promoter)**: Non-blocking amber banner on Promoter Dashboard + Bank Details dialog (5 fields: Name on Account, Bank Name, Bank Acc No., IFSC Code, Bank Branch). IFSC normalised to UPPERCASE on save with regex validation (`^[A-Z]{4}0[A-Z0-9]{6}$`). Stored in new `promoter_bank_details` collection.
   - **Incharge Excel Upload**: 3-column template (Login ID, Narration, Amount). Login ID matches `users.email` case-insensitively in TWO forms — `RKVPS25` (prefix-before-@) AND `rkvps25@vp.com` (full). Per-row error reporting (unknown login, invalid amount, empty narration) returned to UI so incharge can fix and re-upload.

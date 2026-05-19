@@ -568,3 +568,81 @@ async def accounts_export(
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers=extra_headers,
     )
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Weekly digest — manual trigger + preview (cron lives in background.py)
+# ────────────────────────────────────────────────────────────────────────
+
+@router.post('/incharge/payouts/send-weekly-digest')
+async def trigger_weekly_digest(current_user: User = Depends(get_current_user)):
+    """Fire the weekly payout digest immediately. Useful for testing the
+    template or pushing an out-of-cycle reminder. Idempotent within the
+    same ISO week via the digest's `dedupe_key`.
+    """
+    require_promoter_incharge(current_user)
+    from services.promoter_payout_digest import send_weekly_digest_to_all
+    result = await send_weekly_digest_to_all()
+    return result
+
+
+@router.get('/incharge/payouts/digest-preview')
+async def preview_digest(
+    promoter_id: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Preview the digest text WITHOUT sending it. If `promoter_id` is
+    provided, generate for that promoter; otherwise pick the first active
+    promoter with a Telegram link so the incharge sees a realistic sample."""
+    require_promoter_incharge(current_user)
+    from services.promoter_payout_digest import (
+        _last_completed_week_ist,
+        build_digest_for_promoter,
+    )
+    start_iso, end_iso, w_start, w_end = _last_completed_week_ist()
+
+    target_promoter_id = promoter_id
+    if not target_promoter_id:
+        # Auto-pick — first active promoter with linked Telegram. If none,
+        # fall back to first active promoter so the incharge can still
+        # preview what the format looks like.
+        chat_uids = await db.telegram_chats.distinct('userId', {'active': True})
+        p = None
+        if chat_uids:
+            p = await db.promoters.find_one(
+                {'userId': {'$in': chat_uids}, 'status': 'active'},
+                {'_id': 0, 'id': 1, 'name': 1},
+            )
+        if not p:
+            p = await db.promoters.find_one(
+                {'status': 'active'}, {'_id': 0, 'id': 1, 'name': 1},
+            )
+        if not p:
+            raise HTTPException(status_code=404, detail='No active promoter to preview')
+        target_promoter_id = p['id']
+
+    promoter = await db.promoters.find_one(
+        {'id': target_promoter_id}, {'_id': 0, 'id': 1, 'name': 1, 'userId': 1, 'storeName': 1},
+    )
+    if not promoter:
+        raise HTTPException(status_code=404, detail='Promoter not found')
+
+    text = await build_digest_for_promoter(target_promoter_id, start_iso, end_iso, w_start, w_end)
+    return {
+        'promoter': promoter,
+        'weekStart': w_start.isoformat(),
+        'weekEnd': w_end.isoformat(),
+        'text': text or '(No digest content — quiet week, everything in order, bank details on file.)',
+        'wouldSend': bool(text),
+    }
+
+
+@router.get('/incharge/payouts/digest-last-run')
+async def digest_last_run(current_user: User = Depends(get_current_user)):
+    """Return the most recent digest-run summary (saved by
+    `send_weekly_digest_to_all`). Lets the UI display a last-run badge."""
+    require_promoter_incharge(current_user)
+    doc = await db.ig_config.find_one(
+        {'_id': 'payout_digest_last_run'}, {'_id': 0},
+    )
+    return doc or {}

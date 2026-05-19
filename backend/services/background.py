@@ -290,6 +290,21 @@ async def start_background_tasks() -> None:
     # 9 AM IST attendance summary — daily at 03:30 UTC (9:00 AM IST)
     scheduler.add_job(daily_attendance_summary_notification, CronTrigger(hour=3, minute=30), id='attendance_summary', replace_existing=True)
 
+    # Weekly Promoter Payout Digest — every Monday at 04:00 UTC (09:30 AM IST)
+    async def _weekly_payout_digest_job():
+        try:
+            from .promoter_payout_digest import send_weekly_digest_to_all
+            result = await send_weekly_digest_to_all()
+            logger.info('[PAYOUT-DIGEST] weekly run: %s', result)
+        except Exception as e:
+            logger.exception('weekly payout digest job error: %s', e)
+
+    scheduler.add_job(
+        _weekly_payout_digest_job,
+        CronTrigger(day_of_week='mon', hour=4, minute=0),
+        id='weekly_payout_digest', replace_existing=True,
+    )
+
     scheduler.start()
 
     logger.info(
