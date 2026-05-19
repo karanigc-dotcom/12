@@ -19,6 +19,26 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Refactor — Instagram bot package split** (Feb 26, 2026) ✅
+  - **Why**: `services/instagram_bot.py` had grown to 2,794 lines — single-file monolith mixing orchestration, sender, reader, recovery, snapshot, and lifecycle responsibilities. Hard to navigate, hard to test individual concerns.
+  - **What**: Converted to a Python PACKAGE at `services/instagram_bot/` with 11 focused submodules + a re-export `__init__.py`:
+    - `_state.py` (32L) — shared mutable singletons (`_bot`, `_task`, `_thread_send_locks`)
+    - `_helpers.py` (269L) — constants + pure helpers (closing detection, time/settings, find_unreplied_customer_message)
+    - `_session.py` (65L) — cookie persistence (save/load IG session)
+    - `_messages.py` (115L) — activity log, per-thread reply log, persist+dispatch
+    - `_locks.py` (195L) — per-thread send guard (race-condition protection)
+    - `_reader.py` (146L) — aiohttp inbox reader (private API)
+    - `_sender.py` (347L) — Playwright sender (headless Chromium)
+    - `_recovery.py` (235L) — auto-recovery (error classification + pause/notify)
+    - `_snapshot.py` (389L) — get_inbox_snapshot, reply_all_awaiting, backfill
+    - `_core.py` (573L) — `InstagramBot` orchestrator class
+    - `_lifecycle.py` (650L) — start/stop/status/autoresume + manual one-shot APIs
+    - `__init__.py` (177L) — public API re-exports + PEP 562 `__getattr__` for read-access to `_state` singletons
+  - **Backward compatibility**: 100% preserved. All 5 production route files + 9 existing test files keep their original `from services import instagram_bot as bot` and `from services.instagram_bot import MessageSender` imports unchanged. Three test sites that mutated `bot._bot = None` updated to `bot._state._bot = None` (the only intentional test-side change).
+  - **Verification**: 106 existing tests still pass + 12 new structural tests pinned at `tests/test_instagram_bot_package_refactor.py` + 12 backend smoke tests by the testing agent verified all 8 bot route endpoints respond with sane HTTP status (no 500s).
+  - **Result**: Largest file is now 650 lines (`_lifecycle.py`) — down from 2,794. Average submodule size ~270 lines. Far easier to navigate, test, and extend.
+
+
 - **InstaReply Bot — Deterministic 3-Bubble Concierge Handoff (Maps card → prose → WhatsApp card)** (Feb 23, 2026 · production hotfix #3) ✅
   - **Production bug 1 — Dialer broken**: When a customer tapped IG's "Call" button on a bot-sent message, the Android dialer received `//918448292233` (literal `//` prefix). The bot was embedding `https://wa.me/918448292233` INLINE next to the phone number; IG's renderer mis-fired a `tel://wa.me/918448292233` intent on tap, the OS stripped letters, leaving the spurious `//91…` in the dial field. Customers could not place a working call.
   - **Production bug 2 — Hidden Maps link UX**: The Maps URL was buried inside a multi-line prose paragraph alongside the phone, the manager name, and the wa.me URL. Customers had to hunt for the link.
