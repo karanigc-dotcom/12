@@ -114,3 +114,55 @@ def test_history_with_one_hinglish_msg_flips_to_hinglish():
         ],
     )
     assert detected in ('hinglish', 'hindi')
+
+
+# ─── Smart-scoring rule (added 26 Feb 2026) ──────────────────────────────
+#
+# Goal: differentiate English-skeleton messages with a single Hinglish-leaning
+# noun ("What is the price of iPhone 15?" — 1 Hinglish "price" amid 5 English
+# grammar words) from Hinglish-skeleton messages ("kya price hai" — 3 Hinglish
+# tokens). The naive "any Hinglish token → hinglish" rule was too eager.
+
+@pytest.mark.parametrize('msg', [
+    'What is the price of iPhone 15?',         # 1 Hinglish (price) + 5 English grammar
+    'What is the price of the Samsung TV?',    # 1 Hinglish + 6 English grammar
+    'Can you tell me the price please?',       # 1 Hinglish + 5 English grammar
+    'How much is the discount?',               # 1 Hinglish (discount) + 4 English grammar
+])
+def test_english_skeleton_with_one_hinglish_noun_stays_english(msg):
+    """A solitary Hinglish-leaning noun amid an English grammar skeleton
+    must NOT flip the language. Before this fix, "What is the price of
+    iPhone 15?" got a Hinglish reply because of `price` alone."""
+    detected = detect_language_preference(msg, history=None)
+    assert detected == 'english', (
+        f'expected english for {msg!r} (English skeleton dominates a single '
+        f'Hinglish noun); got {detected!r}'
+    )
+
+
+@pytest.mark.parametrize('msg', [
+    'Mujhe price chahiye',                     # 3 Hinglish, 0 English grammar
+    'Kya price hai bhai',                      # 4 Hinglish, 0 English grammar
+    'Kitna discount milega',                   # 3 Hinglish, 0 English grammar
+    'Price kya rahega',                        # 3 Hinglish, 0 English grammar
+])
+def test_hinglish_skeleton_with_price_still_hinglish(msg):
+    """The flip side: Hinglish skeleton with `price` must still detect as
+    Hinglish. Smart scoring requires 2+ Hinglish tokens OR Hinglish-dominant
+    ratio — both of these examples easily clear that bar."""
+    detected = detect_language_preference(msg, history=None)
+    assert detected in ('hinglish', 'hindi'), (
+        f'expected hinglish for {msg!r}; got {detected!r}'
+    )
+
+
+def test_two_hinglish_tokens_always_hinglish_regardless_of_english_grammar():
+    """Even if the message contains a lot of English grammar words, 2+ explicit
+    Hinglish tokens is a strong enough signal that we commit to Hinglish."""
+    # "Aap mujhe please tell me the price?" — 2 Hinglish ('aap', 'mujhe')
+    # + 5 English grammar — but the dual Hinglish hits commit us.
+    detected = detect_language_preference(
+        'Aap mujhe please tell me the price?',
+        history=None,
+    )
+    assert detected == 'hinglish'

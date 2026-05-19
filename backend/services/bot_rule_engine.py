@@ -574,6 +574,41 @@ HINDI_HINGLISH_TOKENS = {
     'hu', 'hun', 'hota', 'hoti', 'hote', 'hoga', 'hogi', 'hoge',
 }
 
+
+# English-grammar / structure words. Used by the smart-scoring rule in
+# `detect_language_preference` to differentiate "What is the price of
+# iPhone 15?" (English skeleton + 1 Hinglish-leaning noun "price") from
+# "kya price hai" (Hinglish skeleton). These are the high-frequency
+# English function words — articles, copulas, pronouns, prepositions,
+# auxiliaries, common question words.
+#
+# Kept narrow on purpose — we don't want every noun a customer might
+# type ("phone", "store", "address") in this set, only the structural
+# tokens that signal "this person is writing in English".
+ENGLISH_GRAMMAR_WORDS = {
+    # articles
+    'a', 'an',
+    # copulas + aux
+    'is', 'am', 'are', 'was', 'were', 'be', 'been', 'being',
+    'do', 'does', 'did', 'have', 'has', 'had',
+    'can', 'could', 'will', 'would', 'should', 'may', 'might', 'must', 'shall',
+    # pronouns
+    'i', 'you', 'he', 'she', 'we', 'they', 'it',
+    'my', 'your', 'his', 'her', 'our', 'their', 'its',
+    'me', 'us', 'them', 'him',
+    # prepositions
+    'of', 'in', 'on', 'at', 'to', 'for', 'with', 'from', 'by', 'about',
+    'into', 'over', 'under', 'between',
+    # question words
+    'what', 'where', 'when', 'why', 'how', 'who', 'which',
+    # common English politeness / connectors
+    'please', 'thanks', 'thank', 'hi', 'hello', 'hey', 'and', 'or', 'but',
+    'if', 'so', 'because', 'just', 'also', 'too',
+    # English-skeleton "the" — moved here on 26 Feb 2026 from the
+    # Hinglish set (where it was a long-standing false-positive trigger).
+    'the',
+}
+
 ENGLISH_REQUEST_PHRASES = (
     'english only', 'in english', 'reply in english', 'speak english',
     'i dont understand hindi', "i don't understand hindi",
@@ -620,17 +655,35 @@ def detect_language_preference(message: str, history: list | None = None) -> str
             if t in ('english', 'eng') or any(p in t for p in ENGLISH_REQUEST_PHRASES):
                 return 'english'
 
-    # 3. Hinglish tokens in current message?
+    # 3. Hinglish tokens in current message — smart scoring.
+    #
+    # Naive rule "any Hinglish token → hinglish" caused English DMs to be
+    # misclassified when they happened to contain a single Hinglish-leaning
+    # noun ("What is the price of iPhone 15?" — `price` is in our Hinglish
+    # set because Hinglish customers say "kya price hai"). Smart rule:
+    #   • 2+ Hinglish tokens                                 → hinglish (strong)
+    #   • 1 Hinglish token AND <=2 English-grammar words     → hinglish
+    #   • 1 Hinglish token AND >=3 English-grammar words     → english
+    #     (the English skeleton dominates a stray Hinglish noun)
+    #   • 0 Hinglish tokens                                  → fall through
     tokens = set(''.join(c.lower() if c.isalnum() else ' ' for c in msg).split())
-    if tokens & HINDI_HINGLISH_TOKENS:
+    hinglish_hits = tokens & HINDI_HINGLISH_TOKENS
+    english_hits = tokens & ENGLISH_GRAMMAR_WORDS
+    if len(hinglish_hits) >= 2:
+        return 'hinglish'
+    if len(hinglish_hits) == 1 and len(english_hits) <= 2:
         return 'hinglish'
 
-    # 4. Hinglish in history (sticky)
+    # 4. Hinglish in history (sticky) — also gets the smart-scoring upgrade.
+    # If a past message had 2+ Hinglish triggers OR was Hinglish-dominant
+    # (>= Hinglish tokens than English-grammar words), it's a Hinglish thread.
     if history:
         for m in (history[-6:] or []):
             t = (m.get('text') or '')
             ht = set(''.join(c.lower() if c.isalnum() else ' ' for c in t).split())
-            if ht & HINDI_HINGLISH_TOKENS:
+            h_hits = ht & HINDI_HINGLISH_TOKENS
+            e_hits = ht & ENGLISH_GRAMMAR_WORDS
+            if len(h_hits) >= 2 or (len(h_hits) >= 1 and len(h_hits) >= len(e_hits)):
                 return 'hinglish'
 
     # 5. Pure-English path

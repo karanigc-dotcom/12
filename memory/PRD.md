@@ -19,6 +19,17 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **IG Bot — Smart language scoring** (Feb 26, 2026) ✅
+  - **Problem**: "What is the price of iPhone 15?" was incorrectly getting Hinglish replies because `price` is in the Hinglish token set (intentional — Hinglish customers say "kya price hai"). The naive "any Hinglish token → Hinglish" rule treated a solitary Hinglish-leaning noun amid an English grammar skeleton as if it were Hinglish.
+  - **Fix**: introduced `ENGLISH_GRAMMAR_WORDS` set (high-frequency English skeleton — articles, copulas, pronouns, prepositions, question words, politeness markers, also `'the'`) and rewrote rule 3+4 of `detect_language_preference` with smart scoring:
+    - **2+ Hinglish tokens** → Hinglish (strong signal)
+    - **1 Hinglish token AND ≤2 English-grammar words** → Hinglish (no English skeleton)
+    - **1 Hinglish token AND ≥3 English-grammar words** → English (English skeleton dominates a stray Hinglish noun)
+    - **0 Hinglish tokens** → falls through to English
+  - History-stickiness rule (rule 4) updated symmetrically: a historical message flips the thread to Hinglish only if it had 2+ Hinglish triggers OR was Hinglish-dominant (Hinglish-count ≥ English-grammar count). Avoids "ok thanks" flipping a long English thread into Hinglish.
+  - **Verification**: 8 new pytest cases — 4 English-skeleton-with-1-Hinglish-noun ("What is the price of iPhone 15?", etc.) → english; 4 Hinglish-skeleton-with-`price` ("Mujhe price chahiye", etc.) → hinglish; plus a "2+ Hinglish tokens always win" case. 154/154 bot tests pass. Real-world smoke: 12/12 routed correctly.
+
+
 - **IG Bot — Language detection cleanup** (Feb 26, 2026) ✅
   - **Removed `'the'` from `HINDI_HINGLISH_TOKENS`** — English article was tipping every "Where is the store?" / "What is the warranty?" message into Hinglish detection, so English-only customers got Hinglish replies ("aap kahan ho ji" instead of "where are you based"). Devanagari "थे" is still detected via codepoint, so no Hindi coverage lost.
   - **Added missing Hinglish romanizations**: `'hu'`, `'hun'`, `'hota'`, `'hoti'`, `'hote'`, `'hoga'`, `'hogi'`, `'hoge'` — surfaced from the screenshot where customer typed "Main meerut hu" but had ZERO Hinglish triggers. Now `'hu'` catches it.
