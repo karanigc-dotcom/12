@@ -367,7 +367,7 @@ class TestCORSConfiguration:
         resp = requests.options(
             f"{BASE_URL}/api/health",
             headers={
-                "Origin": "https://value-plus-admin.preview.emergentagent.com",
+                "Origin": "https://ig-automation-v2.preview.emergentagent.com",
                 "Access-Control-Request-Method": "GET"
             }
         )

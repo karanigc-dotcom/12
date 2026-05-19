@@ -25,7 +25,7 @@
     "VERIFIED (Q3): asyncio.gather() added to _build_promoter_dashboard (7 parallel queries) and _attendance_analytics (5 parallel queries)",
     "VERIFIED (Q4): 60s TTL cache added to get_store_ids_for_user() in store_access.py",
     "VERIFIED (Q5): power.py uses centralized store_access.py - get_visible_store_ids/get_visible_stores replaced",
-    "VERIFIED (Q6): CORS_ORIGINS locked to actual domain (https://value-plus-admin.preview.emergentagent.com,http://localhost:3000)",
+    "VERIFIED (Q6): CORS_ORIGINS locked to actual domain (https://ig-automation-v2.preview.emergentagent.com,http://localhost:3000)",
     "VERIFIED (L1): JWT now embeds role, email, storeId, assignedStores, assignedRetailHeads - get_current_user resolves from JWT claims without DB hit",
     "VERIFIED: Admin login returns valid JWT with embedded claims (role, email, store_id, assigned_stores, assigned_heads)",
     "VERIFIED: Auth/me returns correct user data from JWT claims (no DB hit for tokens with email field)",

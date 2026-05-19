@@ -1,0 +1,45 @@
+{
+  "summary": "Backend-only HTTP smoke testing of the 8 bot automation route endpoints after the structural refactor of services/instagram_bot.py into an 11-submodule package. All 12 smoke tests + all 12 existing structural refactor tests pass (24/24). No 500 errors observed — every endpoint returns sane 200/400/401/403/409 responses as designed. The refactored `from services import instagram_bot as bot` and `from services.instagram_bot import MessageSender` imports both resolve correctly. Backend logs confirm `_lifecycle.autoresume_on_startup` is being called by server.py lifespan and works (`{'resumed': False, 'reason': 'no_prior_state'}`).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_bot_automation_routes_smoke.py",
+    "/app/test_reports/pytest/pytest_iter54_bot_routes.xml",
+    "/app/backend/tests/test_instagram_bot_package_refactor.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "VERIFIED: GET /api/bot/automation/status returns 200 with {running, sessionExists, status, stopReason, lastHeartbeatAt} keys (powered by _lifecycle.get_status)",
+    "VERIFIED: POST /api/bot/automation/start returns 400 'Import Instagram cookies first' (NOT 500) when no cookies are imported — _lifecycle.start_bot dependency chain intact",
+    "VERIFIED: POST /api/bot/automation/stop returns 200 with dict body when bot is not running — _lifecycle.stop_bot handles idle state gracefully",
+    "VERIFIED: GET /api/bot/automation/inbox-snapshot returns non-500 JSON response (handled gracefully by _snapshot.get_inbox_snapshot without IG session)",
+    "VERIFIED: POST /api/bot/automation/install-browser returns 200 with {ok, output} — `from services.instagram_bot import MessageSender` resolves to the refactored _sender.MessageSender class and _ensure_chromium_installed is callable",
+    "VERIFIED: GET /api/bot/automation/install-log returns list (<=10 items) — db read works",
+    "VERIFIED: GET /api/bot/automation/settings returns DEFAULT_SETTINGS dict with startHour/endHour/maxRepliesPerHour/pollMin/pollMax keys — _helpers.get_settings works",
+    "VERIFIED: All 5 admin-only endpoints (status, inbox-snapshot, start, install-browser, settings) correctly return 401 for unauthenticated requests — FastAPI dependency chain (require_admin) intact post-refactor",
+    "VERIFIED: server.py lifespan successfully invokes _lifecycle.autoresume_on_startup at startup (per backend logs)",
+    "VERIFIED: All 12 structural refactor tests pass (test_instagram_bot_package_refactor.py) — submodule structure, re-export surface, singleton location in _state, _ThreadSendGuard context-manager contract all preserved"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_bot_automation_routes_smoke.py (new — 12 smoke tests for bot routes)"
+  ],
+  "success_rate": {
+    "backend": "100% (24/24 — 12 new smoke tests + 12 structural refactor tests)",
+    "frontend": "N/A (backend-only per request)"
+  },
+  "test_credentials": {
+    "admin": {"email": "admin@retailflow.com", "password": "admin123"}
+  },
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The instagram_bot.py monolith has been cleanly refactored into /app/backend/services/instagram_bot/ package with 11 submodules. All public API (start_bot, stop_bot, get_status, get_inbox_snapshot, reply_all_awaiting, run_catchup_now, manual_send_to_thread, save_cookies, load_session, autoresume_on_startup, backfill_missing_conversations, get_settings, MessageSender, InboxReader, InstagramBot, db, plus all private helpers used by tests) is re-exported from __init__.py. Module-level singletons (_bot, _task, _thread_send_locks, _thread_locks_mutex, _inflight_index_ensured) now live in _state.py and are proxied via PEP 562 __getattr__ for read access. Tests that mutate them should use `bot._state._bot = None` etc. The 8 production route endpoints listed in the review request all return sane HTTP responses with correct shapes — no 500s. New smoke-test file added at /app/backend/tests/test_bot_automation_routes_smoke.py serves as a regression suite for future refactors of this package.",
+  "rca of the issue": "N/A — pure structural refactor verified working; no bugs found."
+}

@@ -143,8 +143,8 @@ python seed_test_users.py
 ```
 
 ### Access Application
-- **URL**: https://value-plus-admin.preview.emergentagent.com
-- **Backend API**: https://value-plus-admin.preview.emergentagent.com/api
+- **URL**: https://ig-automation-v2.preview.emergentagent.com
+- **Backend API**: https://ig-automation-v2.preview.emergentagent.com/api
 
 ## 📝 Notes
 

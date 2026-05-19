@@ -41,7 +41,7 @@
   "seed_data_creation": "Created promoter record in promoters collection for test user promoter@test.com with userId mapping. This was required because the test user existed in users collection but had no corresponding promoter record in promoters collection.",
   "retest_needed": false,
   "should_main_agent_self_test": false,
-  "context_for_next_testing_agent": "The promoter lead visibility bug fix is verified working. The _resolve_promoter_id() helper function correctly maps user.id (from users collection) to promoter.id (from promoters collection) via the userId field. Test promoter user promoter@test.com now has a matching promoter record (id=552a6813-1420-4c62-b37c-6b6f387cc987, userId=d06302f6-7dc8-47e5-8d73-c9af33c24fc0) in the promoters collection at store STR001.",
+  "context_for_next_testing_agent": "The promoter lead visibility bug fix is verified working. The _resolve_promoter_id() helper function correctly maps user.id (from users collection) to promoter.id (from promoters collection) via the userId field. Test promoter user promoter@test.com now has a matching promoter record (id=ig-automation-v2, userId=ig-automation-v2) in the promoters collection at store STR001.",
   "features_tested": {
     "promoter_login": "PASS - promoter@test.com can log in",
     "promoter_list_leads": "PASS - GET /api/leads/list returns 200 with correct leads",

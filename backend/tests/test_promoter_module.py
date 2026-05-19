@@ -17,7 +17,7 @@ from openpyxl.styles import Font, PatternFill
 import secrets
 import string
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://value-plus-admin.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://ig-automation-v2.preview.emergentagent.com').rstrip('/')
 
 
 def get_token(email, password):

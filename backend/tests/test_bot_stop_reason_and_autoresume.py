@@ -100,12 +100,12 @@ def test_get_status_returns_stop_reason_when_present():
             }},
             upsert=True,
         )
-        prev_bot = bot._bot
-        bot._bot = None  # force the "not running" path
+        prev_bot = bot._state._bot
+        bot._state._bot = None  # force the "not running" path
         try:
             status = await bot.get_status()
         finally:
-            bot._bot = prev_bot
+            bot._state._bot = prev_bot
         await _reset_state()
         return status
 
@@ -129,12 +129,12 @@ def test_get_status_auto_flags_process_died_on_stale_heartbeat():
             }},
             upsert=True,
         )
-        prev_bot = bot._bot
-        bot._bot = None
+        prev_bot = bot._state._bot
+        bot._state._bot = None
         try:
             status = await bot.get_status()
         finally:
-            bot._bot = prev_bot
+            bot._state._bot = prev_bot
         await _reset_state()
         return status
 
@@ -157,12 +157,12 @@ def test_get_status_no_stop_reason_when_truly_stopped():
             }},
             upsert=True,
         )
-        prev_bot = bot._bot
-        bot._bot = None
+        prev_bot = bot._state._bot
+        bot._state._bot = None
         try:
             status = await bot.get_status()
         finally:
-            bot._bot = prev_bot
+            bot._state._bot = prev_bot
         await _reset_state()
         return status
 
