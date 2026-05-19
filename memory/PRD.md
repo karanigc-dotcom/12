@@ -19,6 +19,20 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Promoter Incentive Payout flow — full end-to-end** (Feb 26, 2026) ✅
+  - **Bank Details (one-time per promoter)**: Non-blocking amber banner on Promoter Dashboard + Bank Details dialog (5 fields: Name on Account, Bank Name, Bank Acc No., IFSC Code, Bank Branch). IFSC normalised to UPPERCASE on save with regex validation (`^[A-Z]{4}0[A-Z0-9]{6}$`). Stored in new `promoter_bank_details` collection.
+  - **Incharge Excel Upload**: 3-column template (Login ID, Narration, Amount). Login ID matches `users.email` case-insensitively in TWO forms — `RKVPS25` (prefix-before-@) AND `rkvps25@vp.com` (full). Per-row error reporting (unknown login, invalid amount, empty narration) returned to UI so incharge can fix and re-upload.
+  - **PayMe gated**: PayMe button on promoter's payout card is DISABLED with `<Tooltip>"Add bank details first"` when no bank details are on file (hybrid prompt per user spec). Backend ALSO refuses PayMe with 400 if bank not configured.
+  - **Manager Confirmation**: Manager Dashboard gets a 4th "Payouts" tab. Lists pending payouts (only `role='manager'` + matching `storeId` — `manager_mobile`/`manager_accounts` excluded). Cross-store payouts rejected with 403.
+  - **Cancel Guard**: Incharge can ONLY cancel payouts in `awaiting_promoter` status. Backend returns 400 once promoter has clicked PayMe.
+  - **Accounts Excel Export**: `POST /api/incharge/payouts/accounts-export` returns an Excel with 12 columns including all bank details. Returns `X-Missing-Bank-Count` header if any confirmed payouts have no bank details (so incharge knows to chase). Marks rows as `emailedToAccountsAt` when `markEmailed=true` (audit trail).
+  - **Frontend**: 4 new components (`BankDetailsDialog`, `MyPayouts`, `ManagerPayouts`, `InchargePayouts`) + nav/tab wiring in 3 dashboards.
+  - **Files**: `backend/routes/promoter_payout.py` (NEW, 451 lines, all-clean lint), `backend/tests/test_promoter_payout_flow.py` (NEW, 23 tests).
+  - **Verification**: 23/23 pytest pass + Playwright smoke test on all 3 role dashboards (promoter / incharge / manager) — all data-testids match spec, navigation works, 4-tab layouts render correctly.
+  - **Status lifecycle**: `awaiting_promoter` → `awaiting_manager` → `manager_confirmed` → (Excel exported, `emailedToAccountsAt` stamped). Cancelled branch only from `awaiting_promoter`.
+  - **DB collections**: `promoter_bank_details` (one per promoter), `promoter_payouts` (one per incentive line).
+
+
 - **Refactor — Instagram bot package split** (Feb 26, 2026) ✅
   - **Why**: `services/instagram_bot.py` had grown to 2,794 lines — single-file monolith mixing orchestration, sender, reader, recovery, snapshot, and lifecycle responsibilities. Hard to navigate, hard to test individual concerns.
   - **What**: Converted to a Python PACKAGE at `services/instagram_bot/` with 11 focused submodules + a re-export `__init__.py`:
