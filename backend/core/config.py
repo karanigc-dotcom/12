@@ -47,3 +47,9 @@ SAP_PUSH_API_KEY: str = os.environ.get('SAP_PUSH_API_KEY', '')
 # Telegram Bot — operational alerts & escalations (send-only)
 TELEGRAM_BOT_TOKEN: str = os.environ.get('TELEGRAM_BOT_TOKEN', '')
 TELEGRAM_WEBHOOK_SECRET: str = os.environ.get('TELEGRAM_WEBHOOK_SECRET', '')
+
+# Public base URL of the deployed app — used for inline-keyboard deep-links
+# on outbound Telegram messages (e.g. weekly payout digest → "Open Payouts").
+# When unset, we fall back to db.telegram_config.appBaseUrl (auto-captured
+# from the admin's request Origin on first manual digest trigger).
+APP_BASE_URL: str = os.environ.get('APP_BASE_URL', '')

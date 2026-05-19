@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 import openpyxl
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -575,30 +575,52 @@ async def accounts_export(
 # ────────────────────────────────────────────────────────────────────────
 
 @router.post('/incharge/payouts/send-weekly-digest')
-async def trigger_weekly_digest(current_user: User = Depends(get_current_user)):
+async def trigger_weekly_digest(request: Request, current_user: User = Depends(get_current_user)):
     """Fire the weekly payout digest immediately. Useful for testing the
     template or pushing an out-of-cycle reminder. Idempotent within the
     same ISO week via the digest's `dedupe_key`.
+
+    Side-effect: if the deep-link base URL isn't yet known, captures it
+    from this request's Origin header so future cron-runs include the
+    'Open Payouts' inline button without needing manual config.
     """
     require_promoter_incharge(current_user)
-    from services.promoter_payout_digest import send_weekly_digest_to_all
+    from services.promoter_payout_digest import (
+        remember_app_base_url,
+        send_weekly_digest_to_all,
+    )
+    origin = request.headers.get('origin') or request.headers.get('referer', '').split('/api/')[0]
+    if origin:
+        await remember_app_base_url(origin)
     result = await send_weekly_digest_to_all()
     return result
 
 
 @router.get('/incharge/payouts/digest-preview')
 async def preview_digest(
+    request: Request,
     promoter_id: Optional[str] = None,
     current_user: User = Depends(get_current_user),
 ):
     """Preview the digest text WITHOUT sending it. If `promoter_id` is
     provided, generate for that promoter; otherwise pick the first active
-    promoter with a Telegram link so the incharge sees a realistic sample."""
+    promoter with a Telegram link so the incharge sees a realistic sample.
+
+    Also auto-captures the request Origin into telegram_config.appBaseUrl
+    so subsequent send-now / cron runs include the inline-keyboard button
+    (one less thing for the admin to configure)."""
     require_promoter_incharge(current_user)
     from services.promoter_payout_digest import (
+        _build_inline_keyboard,
         _last_completed_week_ist,
         build_digest_for_promoter,
+        remember_app_base_url,
+        resolve_app_base_url,
     )
+    origin = request.headers.get('origin') or request.headers.get('referer', '').split('/api/')[0]
+    if origin:
+        await remember_app_base_url(origin)
+
     start_iso, end_iso, w_start, w_end = _last_completed_week_ist()
 
     target_promoter_id = promoter_id
@@ -628,12 +650,16 @@ async def preview_digest(
         raise HTTPException(status_code=404, detail='Promoter not found')
 
     text = await build_digest_for_promoter(target_promoter_id, start_iso, end_iso, w_start, w_end)
+    base_url = await resolve_app_base_url()
+    keyboard = _build_inline_keyboard(base_url)
     return {
         'promoter': promoter,
         'weekStart': w_start.isoformat(),
         'weekEnd': w_end.isoformat(),
         'text': text or '(No digest content — quiet week, everything in order, bank details on file.)',
         'wouldSend': bool(text),
+        'appBaseUrl': base_url,
+        'inlineKeyboard': keyboard,
     }
 
 

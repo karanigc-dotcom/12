@@ -17,11 +17,76 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Tuple
 
-from core.config import IST_OFFSET
+from core.config import APP_BASE_URL, IST_OFFSET
 from core.database import db
 from services.telegram import send_to_user
 
 logger = logging.getLogger(__name__)
+
+
+# ─── Deep-link helper ─────────────────────────────────────────────────────
+
+async def resolve_app_base_url() -> str:
+    """Pick the public base URL for the deployed app, in priority order:
+      1. APP_BASE_URL env var (best — deterministic, set once at deploy)
+      2. db.telegram_config.appBaseUrl (auto-captured on first manual run)
+      3. empty → no inline button attached (text-only digest still sent)
+    """
+    if APP_BASE_URL:
+        return APP_BASE_URL.rstrip('/')
+    cfg = await db.telegram_config.find_one({'_id': 'config'}, {'_id': 0, 'appBaseUrl': 1})
+    return ((cfg or {}).get('appBaseUrl') or '').rstrip('/')
+
+
+async def remember_app_base_url(origin: str) -> None:
+    """Persist the admin's request Origin into telegram_config so future
+    cron-runs get a working "Open Payouts" inline button without anyone
+    needing to set the APP_BASE_URL env var. Idempotent — only writes
+    when the new origin is different from the stored value (avoids
+    flapping if the project has multiple preview URLs).
+
+    Normalises any URL-like input to JUST scheme+host (no path/query/fragment)
+    so a Referer header like `https://app.com/incharge/payouts` correctly
+    persists as `https://app.com` — without this normalisation, the
+    inline-keyboard URL would end up double-pathed."""
+    if not origin:
+        return
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(origin.strip())
+    except ValueError:
+        return
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        return
+    canonical = f'{parsed.scheme}://{parsed.netloc}'
+    cfg = await db.telegram_config.find_one({'_id': 'config'}, {'_id': 0, 'appBaseUrl': 1})
+    if (cfg or {}).get('appBaseUrl') == canonical:
+        return
+    await db.telegram_config.update_one(
+        {'_id': 'config'},
+        {'$set': {'appBaseUrl': canonical, 'appBaseUrlCapturedAt': datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+
+
+def _payouts_deep_link(base_url: str) -> str:
+    """Return the Promoter Dashboard URL pointing at the Payouts tab. The
+    frontend reads `?tab=payouts` on mount and switches the active tab,
+    then scrolls to the awaiting-pay section. See PromoterDashboard.js."""
+    return f"{base_url}/promoter?tab=payouts&src=tg_digest"
+
+
+def _build_inline_keyboard(base_url: str) -> Optional[dict]:
+    """Inline keyboard with a single URL button. Telegram renders this
+    below the message text with one-tap action — far higher click-rate
+    than burying the link inside the prose."""
+    if not base_url:
+        return None
+    return {
+        'inline_keyboard': [[
+            {'text': '🚀 Open Payouts', 'url': _payouts_deep_link(base_url)},
+        ]],
+    }
 
 
 def _last_completed_week_ist() -> Tuple[str, str, date, date]:
@@ -184,6 +249,10 @@ async def send_weekly_digest_to_all() -> dict:
     start_iso, end_iso, w_start, w_end = _last_completed_week_ist()
     iso_week = w_start.strftime('%G-W%V')
 
+    # Resolve deep-link base URL once for the whole batch
+    base_url = await resolve_app_base_url()
+    keyboard = _build_inline_keyboard(base_url)
+
     # Active promoters whose linked user has an active Telegram chat
     chat_user_ids = await db.telegram_chats.distinct('userId', {'active': True})
     if not chat_user_ids:
@@ -196,6 +265,7 @@ async def send_weekly_digest_to_all() -> dict:
         return {
             'sent': 0, 'skipped_no_content': 0, 'totalPromoters': 0,
             'isoWeek': iso_week, 'weekStart': w_start.isoformat(), 'weekEnd': w_end.isoformat(),
+            'deepLinkConfigured': bool(base_url),
             'note': 'No promoter has linked Telegram yet — nothing sent.',
         }
 
@@ -220,6 +290,7 @@ async def send_weekly_digest_to_all() -> dict:
             ok = await send_to_user(
                 p['userId'], text,
                 dedupe_key=f"weekly_payout_digest:{p['id']}:{iso_week}",
+                reply_markup=keyboard,
             )
             if ok:
                 sent += 1
@@ -237,6 +308,7 @@ async def send_weekly_digest_to_all() -> dict:
         'isoWeek': iso_week,
         'weekStart': w_start.isoformat(),
         'weekEnd': w_end.isoformat(),
+        'deepLinkConfigured': bool(base_url),
     }
     # Persist the run summary so the UI can show "last run" + counts.
     await db.ig_config.update_one(
@@ -248,5 +320,6 @@ async def send_weekly_digest_to_all() -> dict:
         }},
         upsert=True,
     )
-    logger.info('[PAYOUT-DIGEST] week=%s sent=%s skipped=%s total=%s', iso_week, sent, skipped, len(promoters))
+    logger.info('[PAYOUT-DIGEST] week=%s sent=%s skipped=%s total=%s deepLink=%s',
+                iso_week, sent, skipped, len(promoters), bool(base_url))
     return summary

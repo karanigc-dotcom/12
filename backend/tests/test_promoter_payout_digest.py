@@ -206,3 +206,131 @@ def test_send_weekly_digest_handles_no_telegram_gracefully():
     assert 'isoWeek' in result
     assert 'weekStart' in result
     assert 'weekEnd' in result
+    assert 'deepLinkConfigured' in result  # added with the inline-keyboard work
+
+
+# ─── Deep-link helpers ───────────────────────────────────────────────────
+
+def test_resolve_app_base_url_prefers_env_over_db():
+    """APP_BASE_URL env var should take precedence over the DB-stored value
+    so a deployment can pin the URL deterministically."""
+    from services import promoter_payout_digest as digest_mod
+
+    async def run():
+        # Set both — env should win
+        await db.telegram_config.update_one(
+            {'_id': 'config'}, {'$set': {'appBaseUrl': 'https://stored-value.example.com'}}, upsert=True,
+        )
+        prev = digest_mod.APP_BASE_URL
+        try:
+            digest_mod.APP_BASE_URL = 'https://env-value.example.com'
+            url = await digest_mod.resolve_app_base_url()
+        finally:
+            digest_mod.APP_BASE_URL = prev
+        return url
+
+    url = _async_test(run)
+    assert url == 'https://env-value.example.com'
+
+
+def test_resolve_app_base_url_falls_back_to_db_when_env_empty():
+    """When env var is empty, the DB-stored appBaseUrl is used."""
+    from services import promoter_payout_digest as digest_mod
+
+    async def run():
+        await db.telegram_config.update_one(
+            {'_id': 'config'}, {'$set': {'appBaseUrl': 'https://db-value.example.com'}}, upsert=True,
+        )
+        prev = digest_mod.APP_BASE_URL
+        try:
+            digest_mod.APP_BASE_URL = ''
+            url = await digest_mod.resolve_app_base_url()
+        finally:
+            digest_mod.APP_BASE_URL = prev
+        return url
+
+    url = _async_test(run)
+    assert url == 'https://db-value.example.com'
+
+
+def test_remember_app_base_url_persists_origin():
+    """A manual digest trigger from the admin UI should auto-capture the
+    request Origin into telegram_config.appBaseUrl so future cron-runs
+    include the inline-keyboard button without manual configuration."""
+    from services.promoter_payout_digest import remember_app_base_url
+
+    async def run():
+        # Reset state
+        await db.telegram_config.update_one(
+            {'_id': 'config'}, {'$unset': {'appBaseUrl': '', 'appBaseUrlCapturedAt': ''}}, upsert=True,
+        )
+        await remember_app_base_url('https://my-app.example.com/')  # trailing slash should be stripped
+        cfg = await db.telegram_config.find_one({'_id': 'config'}, {'_id': 0, 'appBaseUrl': 1})
+        return cfg
+
+    cfg = _async_test(run)
+    assert cfg['appBaseUrl'] == 'https://my-app.example.com'
+
+
+def test_remember_app_base_url_normalises_full_url_to_scheme_host():
+    """A Referer-style URL like `https://app.com/some/path?x=1` must be
+    persisted as `https://app.com` (scheme + host only). Without this,
+    the inline-keyboard URL would be `https://app.com/some/path/promoter?…`
+    — a doubled path that 404s."""
+    from services.promoter_payout_digest import remember_app_base_url
+
+    async def run():
+        await db.telegram_config.update_one(
+            {'_id': 'config'}, {'$unset': {'appBaseUrl': ''}}, upsert=True,
+        )
+        await remember_app_base_url('https://app.example.com/incharge/payouts?x=1')
+        cfg = await db.telegram_config.find_one({'_id': 'config'}, {'_id': 0, 'appBaseUrl': 1})
+        return cfg
+
+    cfg = _async_test(run)
+    assert cfg['appBaseUrl'] == 'https://app.example.com'
+
+
+def test_remember_app_base_url_rejects_non_http_origins():
+    """Defence against the admin's browser sending some weird Origin —
+    we only persist values that look like real http(s) URLs."""
+    from services.promoter_payout_digest import remember_app_base_url
+
+    async def run():
+        await db.telegram_config.update_one(
+            {'_id': 'config'}, {'$set': {'appBaseUrl': 'https://safe.example.com'}}, upsert=True,
+        )
+        # Should NOT overwrite — input doesn't start with http(s)
+        await remember_app_base_url('ftp://attacker.example.com')
+        await remember_app_base_url('javascript:alert(1)')
+        await remember_app_base_url('')
+        cfg = await db.telegram_config.find_one({'_id': 'config'}, {'_id': 0, 'appBaseUrl': 1})
+        return cfg
+
+    cfg = _async_test(run)
+    assert cfg['appBaseUrl'] == 'https://safe.example.com'  # unchanged
+
+
+def test_build_inline_keyboard_emits_deep_link_when_base_url_set():
+    """Inline-keyboard shape must be exactly what Telegram expects:
+    {'inline_keyboard': [[{'text': str, 'url': str}]]} with the URL
+    pointing at /promoter?tab=payouts."""
+    from services.promoter_payout_digest import _build_inline_keyboard
+
+    kb = _build_inline_keyboard('https://app.example.com')
+    assert kb is not None
+    assert 'inline_keyboard' in kb
+    rows = kb['inline_keyboard']
+    assert isinstance(rows, list) and len(rows) == 1
+    assert len(rows[0]) == 1
+    btn = rows[0][0]
+    assert 'text' in btn and 'url' in btn
+    assert btn['url'].startswith('https://app.example.com/promoter')
+    assert 'tab=payouts' in btn['url']
+
+
+def test_build_inline_keyboard_returns_none_when_no_base_url():
+    """Empty base URL → no button. Digest text still sends, just text-only."""
+    from services.promoter_payout_digest import _build_inline_keyboard
+    assert _build_inline_keyboard('') is None
+    assert _build_inline_keyboard(None) is None

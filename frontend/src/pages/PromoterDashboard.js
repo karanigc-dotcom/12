@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ const getCategoryStyle = (category) => {
 
 const PromoterDashboardPage = () => {
   const { user, logout } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -30,6 +32,9 @@ const PromoterDashboardPage = () => {
   const [activeTab, setActiveTab] = useState('attendance');
   const [bankDetails, setBankDetails] = useState(null);
   const [bankDialogOpen, setBankDialogOpen] = useState(false);
+  // Bumped every time the user explicitly lands on Payouts via a deep-link;
+  // <MyPayouts> reacts to this by scrolling to the awaiting-pay action.
+  const [scrollPayoutsToken, setScrollPayoutsToken] = useState(0);
   const fileRef = useRef(null);
 
   const fetchToday = useCallback(async () => {
@@ -51,6 +56,24 @@ const PromoterDashboardPage = () => {
   }, []);
 
   useEffect(() => { fetchToday(); fetchBank(); }, [fetchToday, fetchBank]);
+
+  // ── Deep-link: ?tab=payouts (sent by Telegram digest's "Open Payouts" button)
+  // Switch to the Payouts tab on mount, bump a scroll token so MyPayouts can
+  // scroll to its action section, then strip the query params from the URL
+  // (so a refresh doesn't re-bounce the user every time).
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'payouts') {
+      setActiveTab('payouts');
+      setScrollPayoutsToken(t => t + 1);
+      // Clear params for a clean URL after the jump
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      next.delete('src');
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
@@ -205,7 +228,11 @@ const PromoterDashboardPage = () => {
 
         {/* Payouts Tab */}
         {activeTab === 'payouts' && (
-          <MyPayouts bankDetails={bankDetails} onBankSaved={fetchBank} />
+          <MyPayouts
+            bankDetails={bankDetails}
+            onBankSaved={fetchBank}
+            scrollToken={scrollPayoutsToken}
+          />
         )}
       </main>
 

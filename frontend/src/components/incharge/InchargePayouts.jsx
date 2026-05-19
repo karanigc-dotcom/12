@@ -470,6 +470,16 @@ export default function InchargePayouts() {
               <pre className="text-xs bg-muted/50 rounded p-3 max-h-96 overflow-auto whitespace-pre-wrap font-sans" data-testid="digest-preview-text">
                 {digestPreview.text}
               </pre>
+              {digestPreview.inlineKeyboard ? (
+                <div className="text-[11px] text-sky-700 bg-sky-50 border border-sky-200 rounded px-2.5 py-1.5 flex items-center gap-1.5" data-testid="digest-deep-link-badge">
+                  <Send className="w-3 h-3" />
+                  Inline button attached: <span className="font-mono">🚀 Open Payouts</span> → <span className="truncate">{digestPreview.inlineKeyboard.inline_keyboard[0][0].url}</span>
+                </div>
+              ) : (
+                <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                  Inline "Open Payouts" button NOT attached yet — app base URL unknown. Sending now will capture it automatically; the next digest will include the button.
+                </div>
+              )}
             </div>
           ) : null}
           <DialogFooter className="gap-2">

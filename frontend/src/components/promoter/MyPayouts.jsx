@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -41,11 +41,12 @@ const formatDate = iso => {
  * bank details are not yet on file — that's the hybrid prompt the user
  * approved during planning (banner is non-blocking, button is gated).
  */
-export default function MyPayouts({ bankDetails, onBankSaved }) {
+export default function MyPayouts({ bankDetails, onBankSaved, scrollToken = 0 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [clicking, setClicking] = useState(null);
   const [bankOpen, setBankOpen] = useState(false);
+  const actionAnchorRef = useRef(null);
 
   const fetchPayouts = useCallback(async () => {
     setLoading(true);
@@ -60,6 +61,21 @@ export default function MyPayouts({ bankDetails, onBankSaved }) {
   }, []);
 
   useEffect(() => { fetchPayouts(); }, [fetchPayouts]);
+
+  // Deep-link from Telegram digest: when the parent bumps `scrollToken`,
+  // scroll the first awaiting_promoter card into view. We wait until the
+  // payouts list has actually rendered (data?.payouts present) so the
+  // scroll target exists in the DOM.
+  useEffect(() => {
+    if (scrollToken === 0 || !data?.payouts) return;
+    // small delay lets the layout settle (card list fully painted)
+    const t = setTimeout(() => {
+      if (actionAnchorRef.current) {
+        actionAnchorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [scrollToken, data]);
 
   const handlePayMe = async (id) => {
     setClicking(id);
@@ -85,6 +101,10 @@ export default function MyPayouts({ bankDetails, onBankSaved }) {
   }
 
   const payouts = data?.payouts || [];
+  // Find the FIRST awaiting_promoter payout — that's where the Telegram
+  // deep-link should scroll to. Memoising by id keeps the ref stable
+  // across re-renders.
+  const firstActionableId = payouts.find(p => p.status === 'awaiting_promoter')?.id || null;
 
   return (
     <div className="space-y-4">
@@ -133,8 +153,14 @@ export default function MyPayouts({ bankDetails, onBankSaved }) {
           {payouts.map(p => {
             const canPay = p.status === 'awaiting_promoter';
             const disablePay = canPay && !bankConfigured;
+            const isFirstAction = p.id === firstActionableId;
             return (
-              <Card key={p.id} className="overflow-hidden" data-testid={`payout-card-${p.id}`}>
+              <Card
+                key={p.id}
+                ref={isFirstAction ? actionAnchorRef : undefined}
+                className={`overflow-hidden ${isFirstAction ? 'ring-2 ring-amber-200 ring-offset-1' : ''}`}
+                data-testid={`payout-card-${p.id}`}
+              >
                 <CardContent className="py-3 space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">

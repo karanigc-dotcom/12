@@ -19,6 +19,14 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Digest Deep-Link: "Open Payouts" inline button** (Feb 26, 2026) ✅
+  - **What**: Every weekly Telegram digest now ships with a Telegram-native inline-keyboard URL button (`🚀 Open Payouts`). One-tap on mobile → deep-links to `/promoter?tab=payouts&src=tg_digest`, which the frontend reads on mount, auto-switches to the Payouts tab, smooth-scrolls to the first `awaiting_promoter` payout card (ring-highlighted in amber), then strips the query params so a refresh doesn't loop.
+  - **Zero-config base URL**: 3-tier resolution — (1) `APP_BASE_URL` env var, (2) `db.telegram_config.appBaseUrl`, (3) auto-captured from the admin's request Origin/Referer header on first manual digest trigger (normalised via `urlsplit` to scheme+host only — no more doubled-path URLs).
+  - **Preview transparency**: The incharge digest dialog now shows an "Inline button attached: 🚀 Open Payouts → <url>" badge OR an amber "Inline button NOT attached yet — sending will auto-capture" prompt, so admins know whether the next send will include the deep-link.
+  - **Files**: +56 lines `services/promoter_payout_digest.py` (resolve_app_base_url, remember_app_base_url, _build_inline_keyboard), +20 lines `routes/promoter_payout.py` (Request injection + Origin/Referer capture), +30 lines `pages/PromoterDashboard.js` (useSearchParams deep-link handler + scrollToken bumper), +25 lines `components/promoter/MyPayouts.jsx` (actionAnchorRef + smooth scroll + amber ring on first actionable card), +20 lines `components/incharge/InchargePayouts.jsx` (button-attached badge).
+  - **Verification**: 7 new pytest cases pinning env vs DB precedence, URL normalisation, scheme guard, inline-keyboard shape. Full E2E Playwright smoke: admin sends digest → captured URL shown correctly in dialog (no doubled path) → promoter logs in with deep-link → Payouts tab active + URL cleaned. 49/49 tests pass.
+
+
 - **Weekly Promoter Payout Telegram Digest** (Feb 26, 2026) ✅
   - **Cron**: Every Monday 09:30 AM IST (= 04:00 UTC) via APScheduler. Now 9 background jobs total (was 8).
   - **Content per promoter**: 🔔 Action-needed PayMe clicks · 🆕 New incentives this week · ⏳ With store manager · ✅ Confirmed this week · 🎯 YTD earned (confirmed) total · ⚠️ Bank-details-missing warning · Unsubscribe footer. Quiet weeks where bank is on file + no activity + no outstanding + no YTD → silently skipped (no spam).
