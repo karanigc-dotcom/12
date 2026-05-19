@@ -532,8 +532,69 @@ class InstagramBot:
                             await asyncio.sleep(step)
                             remaining -= step
 
+                        # ── Build conversation_history from IG thread items.
+                        # IG's `items` are newest-first; we want chronological
+                        # order for the LLM/matcher. Take the most recent 8 text
+                        # items so `_pick_best_store` can see "Main meerut hu"
+                        # even when the customer's LATEST message is just
+                        # "Career ki ac chahiye" (no city). Without this, the
+                        # bot replies city-blind and asks "kaunsi city me ho"
+                        # again — the exact bug screenshot reported 26 May.
+                        live_history: list[dict] = []
+                        items = (thread.get('items') or [])[:8]
+                        for it in items:
+                            if it.get('item_type') != 'text':
+                                continue
+                            txt = (it.get('text') or '').strip()
+                            if not txt:
+                                continue
+                            role = 'bot' if str(it.get('user_id') or '') == str(self.reader.user_id) else 'user'
+                            live_history.append({'role': role, 'text': txt})
+                        live_history.reverse()
+
                         reply_start = time.time()
-                        reply = await generate_reply(text, customer_name=username)
+                        # When the thread has ALREADY received the concierge
+                        # handoff (closed=True), we short-circuit the AI to
+                        # avoid the "kaunsi city me ho" re-ask that confused
+                        # customers in prod. Send ONE warm re-ack pointing the
+                        # customer back to the manager — only the FIRST follow-
+                        # up after a handoff gets re-acked; subsequent customer
+                        # messages stay silent (manager is in the loop now).
+                        if closed:
+                            already_reacked = False
+                            doc = await db.ig_thread_replies.find_one(
+                                {'threadId': thread_id}, {'_id': 0, 'replies': 1},
+                            )
+                            for r in (doc or {}).get('replies', []):
+                                if r.get('source') == 'handoff_reack':
+                                    already_reacked = True
+                                    break
+                            if already_reacked:
+                                self.stats['status'] = f'silent — handoff complete @{username}'
+                                await self._save_state()
+                                await self._log(
+                                    'info',
+                                    f'[HANDOFF-SILENT] @{username} sent follow-up after handoff already re-acked — staying silent (manager owns this thread now)',
+                                )
+                                # Still log a no-op thread_reply so the live-
+                                # loop doesn't keep firing on the same msg
+                                await self._log_thread_reply(
+                                    thread_id, username, text,
+                                    '(silent — handoff already delivered + re-acked)',
+                                    'handoff_silent',
+                                )
+                                continue
+                            from services.bot_rule_engine import _build_handoff_reack_reply
+                            reply = await _build_handoff_reack_reply(
+                                text, conversation_history=live_history,
+                                customer_name=username,
+                            )
+                        else:
+                            reply = await generate_reply(
+                                text,
+                                conversation_history=live_history,
+                                customer_name=username,
+                            )
                         self.stats['status'] = f'sending to @{username}…'
                         await self._save_state()
                         success = await _send_reply_with_msgs(self.sender, thread_id, reply)

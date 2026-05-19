@@ -529,7 +529,16 @@ def _build_concierge_handoff_messages(
         )
 
     # Final structure: Maps card → prose → WhatsApp card.
-    return [maps_link, prose.strip(), wa_link]
+    #
+    # Bubble 1 prepends a tiny "📍 Store location 👇" label above the URL.
+    # Bare-URL messages get silently dropped by IG's spam filter for some
+    # accounts (we hit this in prod on Feb 26 — the customer saw the prose
+    # mentioning "location upar share kar diya hai" but no Maps card actually
+    # appeared above it). Adding a 1-line label makes it a normal text-+-URL
+    # message that IG reliably delivers AND still renders the URL preview as
+    # a Maps card below the label.
+    location_bubble = f'📍 Store location 👇\n{maps_link}'
+    return [location_bubble, prose.strip(), wa_link]
 
 
 HINDI_HINGLISH_TOKENS = {
@@ -861,6 +870,64 @@ async def parse_nl_to_rule(instruction: str) -> dict:
     except Exception as e:
         logger.error('NL rule parse error: %s', e)
         return fallback
+
+
+async def _build_handoff_reack_reply(
+    message: str,
+    conversation_history: list | None = None,
+    customer_name: str = '',
+) -> dict:
+    """Short, warm re-acknowledgement sent when a customer continues to
+    DM us AFTER the concierge handoff has already been delivered.
+
+    The handoff already shared Maps + Call + WhatsApp — re-running the AI
+    path would just produce "kaunsi city me ho" all over again (the AI is
+    inconsistent at re-reading earlier turns when the latest message has
+    no city signal). Instead we send a single language-mirrored ack that
+    points the customer back to the manager touchpoints we already
+    shared.
+
+    Tagged `source='handoff_reack'` so the live loop can detect we've
+    already re-acked once and stay silent on subsequent customer messages
+    in the same thread (manager is now in the loop — bot shouldn't
+    keep interrupting).
+    """
+    detected = detect_language_preference(message, conversation_history)
+    name_frag = ''
+    if customer_name and customer_name not in ('unknown', '?'):
+        clean = customer_name.lstrip('@').strip()
+        if clean and len(clean) <= 22:
+            name_frag = f'{clean} ji, '
+
+    if detected == 'english':
+        prefix = name_frag.capitalize() if name_frag else ''
+        reply_text = (
+            f"{prefix}the store manager has been looped in — please use the "
+            f"WhatsApp link or call number I shared above so they can "
+            f"personally confirm the best price and live availability for "
+            f"you. 🙏"
+        )
+    elif detected == 'hindi':
+        reply_text = (
+            f"{name_frag}store manager ji aapse personally baat karenge. "
+            f"Bas upar share kiya hua WhatsApp link tap kar do ya call "
+            f"number par message bhej do — best price aur live availability "
+            f"dono wahi pe confirm ho jaayegi. 🙏"
+        )
+    else:  # hinglish
+        reply_text = (
+            f"{name_frag}store manager ji aapko personally guide karenge. "
+            f"Aap upar share kiya hua WhatsApp link tap kar do ya call "
+            f"number pe message bhej do — best price aur availability wahi "
+            f"pe confirm kar denge. 🙏"
+        )
+    return {
+        'response': reply_text,
+        'source': 'handoff_reack',
+        'ruleName': 'handoff_reack',
+        'ruleId': None,
+    }
+
 
 
 async def generate_reply(message: str, conversation_history: list | None = None, customer_name: str = '', force_close: bool = False) -> dict:

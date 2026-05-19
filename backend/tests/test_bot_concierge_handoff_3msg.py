@@ -49,8 +49,11 @@ def test_handoff_returns_3_messages_when_all_fields_present():
     mc = {'name': 'Sarfaraz', 'mobile': '8448292233', 'whatsappLink': 'https://wa.me/918448292233'}
     msgs = _build_concierge_handoff_messages(matched, mc, 'hinglish', 'muhammad_samir')
     assert len(msgs) == 3
-    assert msgs[0] == 'https://maps.app.goo.gl/abc123'  # Maps URL alone
-    assert msgs[2] == 'https://wa.me/918448292233'      # wa.me URL alone
+    # Bubble 1: Maps URL with a label prefix (NOT a bare URL — IG drops
+    # bare-URL messages as spam. Reported in prod 26 May 2026.)
+    assert 'https://maps.app.goo.gl/abc123' in msgs[0]
+    assert not msgs[0].lstrip().startswith('http')
+    assert msgs[2] == 'https://wa.me/918448292233'      # wa.me URL alone (still bare — IG treats wa.me specially)
     # Prose middle bubble: contains formatted phone, store name, manager name
     assert '+91 84482 92233' in msgs[1]
     assert 'Ballia Sikandarpur' in msgs[1]
@@ -168,7 +171,10 @@ def test_generate_reply_returns_messages_field_when_handoff_applies(monkeypatch)
     assert reply['ruleName'] == 'concierge_handoff_3msg'
     assert 'messages' in reply
     assert len(reply['messages']) == 3
-    assert reply['messages'][0].startswith('https://maps.app.goo.gl')
+    # Bubble 1: Maps URL with a tiny label prefix so IG doesn't filter it
+    # as spam (bare-URL messages were silently dropped in prod 26 May 2026).
+    assert 'https://maps.app.goo.gl' in reply['messages'][0]
+    assert not reply['messages'][0].lstrip().startswith('http')
     assert reply['messages'][2] == 'https://wa.me/918448292233'
     # Joined response — closing detection (_reply_is_closing) relies on
     # BOTH a Maps and a WA URL being present in one searchable string.
