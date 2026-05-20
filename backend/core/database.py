@@ -108,6 +108,14 @@ async def _create_collection_indexes() -> None:
     except Exception:
         pass
 
+    # Drop legacy unique index on sales_transactions.billNo — superseded by
+    # the new compound key `lineId` (billNo + sku + branchCode), since one
+    # invoice can now hold multiple line items (different SKUs).
+    try:
+        await db.sales_transactions.drop_index("billNo_1")
+    except Exception:
+        pass
+
     # ID indexes — critical for lookups by UUID
     for coll_name in ['submissions', 'users', 'mobile_audit_tasks', 'failed_audit_resolutions', 'store_visits']:
         try:
@@ -139,9 +147,17 @@ async def _create_collection_indexes() -> None:
         (db.store_visits, "storeId", False),
         (db.store_visits, "status", False),
         (db.push_subscriptions, "userId", False),
-        (db.sales_transactions, "billNo", True),
+        # `lineId` (billNo + sku + branchCode) is the new unique key — one
+        # invoice can have many SKUs, so billNo alone is NOT unique anymore.
+        (db.sales_transactions, "lineId", True),
+        (db.sales_transactions, "billNo", False),
         (db.sales_transactions, [("promoterId", ASCENDING), ("billDate", DESCENDING)], False),
+        (db.sales_transactions, [("storeId", ASCENDING), ("billDate", DESCENDING)], False),
+        (db.sales_transactions, [("month", ASCENDING), ("billStatus", ASCENDING)], False),
         (db.sales_transactions, "billDate", False),
+        (db.sales_transactions, "uploadBatchId", False),
+        (db.sales_upload_audit, "uploadBatchId", True),
+        (db.sales_upload_audit, "uploadedAt", False),
         (db.promoters, "id", True),
         (db.promoters, "userId", False),
         (db.promoter_attendance, [("promoterId", ASCENDING), ("date", DESCENDING)], False),

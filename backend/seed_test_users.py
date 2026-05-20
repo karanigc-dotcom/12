@@ -109,10 +109,65 @@ async def seed_test_data():
         await db.task_templates.insert_one(task2)
         print('✓ Task template created: Store Cleanliness Check')
 
+    # Create Promoter Incharge (operational role used by payout tests)
+    incharge_existing = await db.users.find_one({'email': 'incharge1@vp.com'})
+    if not incharge_existing:
+        incharge = {
+            'id': str(uuid.uuid4()),
+            'email': 'incharge1@vp.com',
+            'password': hash_password('incharge123'),
+            'role': 'promoter_incharge',
+            'storeId': None,
+            'storeName': None,
+            'assignedStores': [],
+            'createdAt': datetime.now(timezone.utc).isoformat()
+        }
+        await db.users.insert_one(incharge)
+        print('✓ Promoter Incharge created: incharge1@vp.com / incharge123')
+    else:
+        print('✓ Promoter Incharge already exists')
+
+    # Create Promoter user + matching promoter doc (RKVPS25 — used by payout
+    # AND sales-ingest tests; login code follows the SAP-export convention)
+    promoter_email = 'rkvps25@vp.com'
+    promo_user = await db.users.find_one({'email': promoter_email})
+    if not promo_user:
+        promo_user_id = str(uuid.uuid4())
+        promo_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            'id': promo_user_id,
+            'email': promoter_email,
+            'password': hash_password('promo123'),
+            'role': 'promoter',
+            'storeId': 'STR001',
+            'storeName': 'Downtown Store',
+            'promoterId': promo_id,
+            'assignedStores': [],
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
+        await db.promoters.insert_one({
+            'id': promo_id,
+            'userId': promo_user_id,
+            'email': promoter_email,
+            'name': 'RKV Promoter Test',
+            'mobile': '9999999999',
+            'storeId': 'STR001',
+            'storeName': 'Downtown Store',
+            'category': 'Retail',
+            'brand': 'Samsung',
+            'status': 'active',
+            'createdAt': datetime.now(timezone.utc).isoformat(),
+        })
+        print('✓ Promoter created: rkvps25@vp.com / promo123 (Login ID: RKVPS25)')
+    else:
+        print('✓ Promoter already exists')
+
     print('\n=== Test Accounts ===')
     print('Admin: admin@retailflow.com / admin123')
     print('Retail Head: head@retailflow.com / head123')
     print('Store Manager: manager@retailflow.com / manager123')
+    print('Promoter Incharge: incharge1@vp.com / incharge123')
+    print('Promoter: rkvps25@vp.com / promo123 (Login ID: RKVPS25)')
     print('\n=== Store ===')
     print('Store: Downtown Store (STR001)')
     print('Assigned to: head@retailflow.com')
