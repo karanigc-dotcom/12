@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
   Loader2, Upload, FileSpreadsheet, X, AlertTriangle, CheckCircle2,
-  TrendingUp, Database, AlertCircle, RotateCw,
+  TrendingUp, Database, AlertCircle, RotateCw, Wand2, Copy,
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -32,6 +32,16 @@ export default function SalesDataUpload() {
   const [snapshotMonth, setSnapshotMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [autoCreating, setAutoCreating] = useState(false);
+  const [autoCreateResult, setAutoCreateResult] = useState(null);
+
+  const role = (() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || '{}');
+      return u.role || '';
+    } catch { return ''; }
+  })();
+  const isAdmin = role === 'admin';
 
   const fetchRecent = useCallback(async () => {
     try {
@@ -168,6 +178,89 @@ export default function SalesDataUpload() {
               Sheets processed: <span className="font-medium">{result.sheets.join(', ')}</span>{' '}
               · Months: <span className="font-medium">{result.months.join(', ') || '—'}</span>
             </div>
+
+            {(result.unknownBranches?.length > 0 || result.unknownPromoters?.length > 0) && isAdmin && (
+              <div className="border border-amber-200 bg-amber-50 rounded-md p-4 space-y-2" data-testid="auto-create-cta">
+                <div className="flex items-start gap-2">
+                  <Wand2 className="w-5 h-5 text-amber-700 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-medium text-sm text-amber-900">Master data gap detected</p>
+                    <p className="text-xs text-amber-800 mt-1">
+                      {result.unknownBranches.length} store(s) and {result.unknownPromoters.length} promoter login(s) from this Excel aren't in your master.
+                      Click below to auto-create them — passwords will be shown ONCE.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={autoCreateMasters}
+                    disabled={autoCreating}
+                    className="bg-amber-600 hover:bg-amber-700 text-white shrink-0"
+                    data-testid="auto-create-btn"
+                  >
+                    {autoCreating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Wand2 className="w-4 h-4 mr-2" />}
+                    Auto-create masters
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {autoCreateResult && (
+              <div className="border border-emerald-200 bg-emerald-50 rounded-md p-4 space-y-3" data-testid="auto-create-result">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-medium text-sm text-emerald-900">
+                      Created {autoCreateResult.totals.storesCreated} store(s) + {autoCreateResult.totals.promotersCreated} promoter(s)
+                    </p>
+                    {(autoCreateResult.totals.storesSkipped + autoCreateResult.totals.promotersSkipped > 0) && (
+                      <p className="text-xs text-emerald-800 mt-0.5">
+                        Skipped {autoCreateResult.totals.storesSkipped} existing store(s) and {autoCreateResult.totals.promotersSkipped} existing promoter(s).
+                      </p>
+                    )}
+                    <p className="text-xs text-red-700 mt-2 font-medium">
+                      ⚠️ {autoCreateResult.warning}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={downloadCredentialsCsv}
+                    className="shrink-0"
+                    data-testid="download-credentials-csv"
+                  >
+                    <Copy className="w-4 h-4 mr-2" />
+                    Download passwords CSV
+                  </Button>
+                </div>
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-emerald-800 hover:underline">
+                    Show first 10 credentials inline
+                  </summary>
+                  <table className="w-full mt-2 text-xs">
+                    <thead className="bg-emerald-100 text-emerald-900">
+                      <tr>
+                        <th className="text-left py-1 px-2">Login</th>
+                        <th className="text-left py-1 px-2">Email</th>
+                        <th className="text-left py-1 px-2">Password</th>
+                        <th className="text-left py-1 px-2">Name</th>
+                        <th className="text-left py-1 px-2">Store</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {autoCreateResult.createdPromoters.slice(0, 10).map(p => (
+                        <tr key={p.loginCode} className="border-t border-emerald-100">
+                          <td className="py-1 px-2 font-mono">{p.loginCode}</td>
+                          <td className="py-1 px-2 font-mono">{p.email}</td>
+                          <td className="py-1 px-2 font-mono">{p.password}</td>
+                          <td className="py-1 px-2">{p.name || '—'}</td>
+                          <td className="py-1 px-2">{p.storeId || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              </div>
+            )}
 
             {result.unknownBranches?.length > 0 && (
               <UnknownPanel

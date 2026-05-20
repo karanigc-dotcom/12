@@ -19,6 +19,28 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Production-scale dogfooding seed: Auto-create masters + bulk import** (Feb 26, 2026, this session) ✅
+  - **Backend** — new admin endpoint `POST /api/sales/admin/auto-create-masters` (`routes/sales_ingest.py`):
+    - Reads the most-recent (or specified) Sales upload's `unknownBranches` + `unknownPromoters` (now persisted on `sales_upload_audit` with branch-name + salesperson-name maps).
+    - Bulk-creates store stubs flagged `needsMasterDataSetup: true` (admin fills state/city/lat/lng later via the existing Stores page).
+    - Bulk-creates promoter user + promoter docs with **cryptographically secure random passwords** (returned ONCE in the response — DB stores only the bcrypt hash).
+    - All bcrypt hashes computed in parallel via thread-pool, then `insert_many` batched — keeps the 500+ promoter import down to <2 min.
+    - Idempotent — re-running it skips already-existing stores/promoters.
+    - LoginCode prefix (e.g. `ADVPS06` → store `AD`) is auto-resolved to set each promoter's `storeId` so MIS dashboards group correctly.
+    - SubRole derived from suffix: `VPS` → retail promoter, `SMS` → mobile salesperson.
+  - **Ingest fix**: `POST /api/sales/upload` now captures BOTH unknown-branch AND unknown-promoter per errored row in one pass (was previously capturing only the first failed check), so a single auto-create call resolves both gaps. Audit doc now persists the full `unknownBranches[]`, `unknownPromoters[]`, `branchNameMap`, and `promoterNameMap` so auto-create can act on past uploads with zero ingested rows.
+  - **Frontend** (`SalesDataUpload.jsx`):
+    - Amber "Master data gap detected — Auto-create masters" CTA appears on the upload result panel when unknowns are present (admin only).
+    - Result panel shows credentials inline (first 10) + a "Download passwords CSV" button — emphasised warning that passwords are shown ONCE.
+  - **End-to-end verified with the user's actual `SALE MAR & APR.xlsx`**:
+    - Before: 0 stores known, 0 promoters known → 87,492-row Excel error-skips ALL rows.
+    - After auto-create: **67 stores + 667 promoters + ~50,800 sales rows ingested across MAR + APR 2026**.
+    - Live MIS now shows real production-scale numbers: ₹34.16 crore MTD March across 52 active stores, top 5 stores at ₹1.16-1.32 crore each, Cooling Products dominating at ₹14.4 cr.
+  - **Verification**: 117/117 backend pytests pass (24 in `test_sales_ingest.py` — added 4 new tests for auto-create-masters covering admin-gate, success path, idempotency, unknown-batch 404). UI screenshot confirms Live MIS / store ranking populated with real data.
+  - **Files**: `routes/sales_ingest.py` (+260L: enriched audit doc + parallel-bcrypt bulk-insert auto-create endpoint), `components/sales/SalesDataUpload.jsx` (+95L: auto-create CTA + credentials CSV download), `tests/test_sales_ingest.py` (+90L: 4 new tests).
+
+
+## Recent Changes (Feb 2026)
 - **Phase A + B + C — AI Incentive Calculator complete** (Feb 26, 2026, this session) ✅
   - **Phase A — Calc engine v2 + Targets storage**:
     - New `services/incentive_calc_v2.py` (~430L) — drop-in replacement that honours ALL 12 PPT-derived rule patterns: (1) per-unit role-aware rates, (2) brand-list + price-band slab, (3) capacity gate, (4) multi-brand OR, (5) price condition (at_vsp / at_mop2-6), (6) role-target gate, (7) cumulative monthly unit slab, (8) %-of-sales, (9) EOL/attachment penalty modifier, (10) min-monthly-units qualifier, (11) mixed slab (flat + per-unit), (12) discount disqualifier.

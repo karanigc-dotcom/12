@@ -24,10 +24,13 @@ from __future__ import annotations
 import io
 import logging
 import re
+import secrets
+import string
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import bcrypt
 import openpyxl
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -420,6 +423,9 @@ async def upload_sales(
     sheets_processed: List[str] = []
     unknown_branches: set[str] = set()
     unknown_promoters: set[str] = set()
+    # Enriched maps for the auto-create-masters endpoint
+    branch_name_map: Dict[str, str] = {}
+    promoter_name_map: Dict[str, Dict[str, str]] = {}
     errors: List[Dict[str, Any]] = []
     bulk_ops: List[UpdateOne] = []
     BATCH_SIZE = 1000
@@ -465,12 +471,32 @@ async def upload_sales(
                     totals['skippedExcluded'] += 1
                 else:
                     totals['errorRows'] += 1
-                    if 'Unknown branch' in err:
-                        unknown_branches.add(err.split(': ', 1)[1])
-                    elif 'Promoter login not found' in err:
-                        unknown_promoters.add(err.split(': ', 1)[1])
-                    elif 'promoter code' in err.lower():
+                    # Always record the row's branch + promoter so auto-create
+                    # can target both gaps in ONE pass (without this, the
+                    # first failed check short-circuits and the user has to
+                    # re-upload multiple times to catch all unknowns).
+                    branch_raw = str(row.get('branch') or '').strip().upper()
+                    bn = str(row.get('branchName') or '').strip()
+                    if branch_raw and branch_raw not in store_lookup:
+                        unknown_branches.add(branch_raw)
+                        if bn:
+                            branch_name_map.setdefault(branch_raw, bn)
+
+                    promo_code = _resolve_promoter_code(row)
+                    if promo_code and promo_code not in promoter_lookup:
+                        unknown_promoters.add(promo_code)
+                        sp_raw = str(row.get('slpName') or '').strip()
+                        sp_name = sp_raw.rsplit('-', 1)[0].strip() if '-' in sp_raw else sp_raw
+                        promoter_name_map.setdefault(promo_code, {
+                            'salespersonName': sp_name,
+                            'branchCode': branch_raw,
+                        })
+
+                    # Keep the original "first reason wins" error string for
+                    # the per-row errors array (UX clarity)
+                    if 'promoter code' in err.lower() and not promo_code:
                         unknown_promoters.add('(empty/malformed)')
+
                     if len(errors) < 200:  # cap to avoid huge responses
                         errors.append({
                             'row': row.get('_rowIdx'),
@@ -511,6 +537,13 @@ async def upload_sales(
         **totals,
         'unknownBranchCount': len(unknown_branches),
         'unknownPromoterCount': len(unknown_promoters),
+        # Persist enriched maps so the auto-create-masters endpoint can act
+        # on a previous upload that produced zero ingested rows (i.e. all
+        # rows were errored because stores/promoters didn't exist yet).
+        'unknownBranches': sorted(unknown_branches),
+        'unknownPromoters': sorted(unknown_promoters)[:1000],
+        'branchNameMap': branch_name_map,
+        'promoterNameMap': promoter_name_map,
     })
 
     return IngestResponse(
@@ -632,3 +665,287 @@ async def purge_upload_batch(
                   'purgedDeleteCount': res.deleted_count}},
     )
     return {'deleted': res.deleted_count, 'uploadBatchId': upload_batch_id}
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Auto-create missing masters (stores + promoters) — admin only
+# ────────────────────────────────────────────────────────────────────────
+
+class AutoCreateRequest(BaseModel):
+    uploadBatchId: Optional[str] = None  # default: most recent upload
+
+
+def _generate_password(length: int = 14) -> str:
+    """Cryptographically-secure random password.
+
+    Alphabet excludes ambiguous chars (O/0, l/1) for hand-typing if needed."""
+    alphabet = (string.ascii_uppercase.replace('O', '').replace('I', '')
+                + string.ascii_lowercase.replace('l', '').replace('o', '')
+                + string.digits.replace('0', '').replace('1', '') + '#$%@!')
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
+async def _re_extract_unknown_from_excel(audit_doc: Dict[str, Any]) -> Tuple[set, Dict[str, str], Dict[str, str]]:
+    """Read the enriched unknown-lists stored on the audit doc itself.
+
+    Older audit docs that don't have these fields fall back to scanning the
+    `sales_transactions` collection (only useful if those rows were ingested
+    successfully — i.e. not the first time).
+    Returns (unknownBranchSet, unknownPromoterCodeToName, branchCodeToName).
+    """
+    # Preferred: enriched audit doc (post-fix)
+    branch_name_map: Dict[str, str] = dict(audit_doc.get('branchNameMap') or {})
+    promoter_name_map_raw: Dict[str, Dict[str, str]] = dict(audit_doc.get('promoterNameMap') or {})
+    audit_branches = set(audit_doc.get('unknownBranches') or [])
+    audit_promoters_raw = audit_doc.get('unknownPromoters') or []
+
+    # Filter out malformed entries
+    audit_promoters = {c for c in audit_promoters_raw if c and c != '(empty/malformed)'}
+
+    if audit_branches or audit_promoters:
+        # Existing stores / users in DB
+        existing_stores = set()
+        async for s in db.stores.find({}, {'_id': 0, 'storeId': 1}):
+            existing_stores.add((s.get('storeId') or '').upper())
+
+        existing_codes = set()
+        async for u in db.users.find({}, {'_id': 0, 'email': 1}):
+            e = (u.get('email') or '').split('@', 1)[0].upper()
+            if e:
+                existing_codes.add(e)
+
+        unknown_branches = {b for b in audit_branches if b.upper() not in existing_stores}
+        unknown_codes_dict = {
+            c: (promoter_name_map_raw.get(c) or {}).get('salespersonName', c)
+            for c in audit_promoters
+            if c.upper() not in existing_codes
+        }
+        return unknown_branches, unknown_codes_dict, branch_name_map
+
+    # Legacy fallback: scan sales_transactions for the batch (only works
+    # if rows were ingested successfully on a previous attempt)
+    batch_id = audit_doc.get('uploadBatchId')
+    if not batch_id:
+        return set(), {}, {}
+
+    rows = await db.sales_transactions.find(
+        {'uploadBatchId': batch_id},
+        {'_id': 0, 'branchCode': 1, 'storeName': 1, 'storeId': 1,
+         'promoterLoginCode': 1, 'promoterId': 1, 'salespersonName': 1},
+    ).to_list(length=None)
+
+    legacy_branch_map: Dict[str, str] = {}
+    legacy_code_map: Dict[str, str] = {}
+    for r in rows:
+        b = r.get('branchCode', '')
+        if b:
+            legacy_branch_map[b] = r.get('storeName', '') or b
+        code = (r.get('promoterLoginCode') or '').upper()
+        if code:
+            sp_name = (r.get('salespersonName') or '').rsplit('-', 1)[0].strip()
+            legacy_code_map.setdefault(code, sp_name or code)
+
+    existing_stores = set()
+    async for s in db.stores.find({}, {'_id': 0, 'storeId': 1}):
+        existing_stores.add((s.get('storeId') or '').upper())
+    existing_codes = set()
+    async for u in db.users.find({}, {'_id': 0, 'email': 1}):
+        e = (u.get('email') or '').split('@', 1)[0].upper()
+        if e:
+            existing_codes.add(e)
+
+    unknown_branches = {b for b in legacy_branch_map if b.upper() not in existing_stores}
+    unknown_codes_dict = {c: n for c, n in legacy_code_map.items() if c not in existing_codes}
+    return unknown_branches, unknown_codes_dict, legacy_branch_map
+
+
+@router.post('/sales/admin/auto-create-masters')
+async def auto_create_masters(
+    data: AutoCreateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Auto-create stub Store + Promoter records for the unknown items
+    surfaced by a previous Sales Excel upload.
+
+    - Stores: created with `needsMasterDataSetup: true` flag so admin can
+      fill in state/city/zone/lat/lng later via the Stores admin page.
+    - Promoters: created with a CRYPTOGRAPHICALLY-RANDOM password returned
+      ONCE in the response body — admin must save these credentials right
+      away. After this response, the password is NOT recoverable from the DB.
+
+    Returns:
+      {
+        createdStores: ['AD', 'AG', ...],
+        skippedStoresExisting: ['STR001'],
+        createdPromoters: [
+          { loginCode: 'ADVPS06', email: 'advps06@vp.com',
+            password: 'XYZ123!!', name: 'RAM PRATAP SIKARWAR',
+            storeId: 'AD' }, …
+        ],
+        skippedPromotersExisting: ['RKVPS25', …],
+        totals: { storesCreated, storesSkipped, promotersCreated, promotersSkipped }
+      }
+    """
+    require_admin(current_user)
+
+    if data.uploadBatchId:
+        audit = await db.sales_upload_audit.find_one(
+            {'uploadBatchId': data.uploadBatchId}, {'_id': 0},
+        )
+    else:
+        audit = await db.sales_upload_audit.find_one(
+            {}, {'_id': 0}, sort=[('uploadedAt', -1)],
+        )
+    if not audit:
+        raise HTTPException(status_code=404, detail='No sales upload found')
+
+    unknown_branches, unknown_codes, branch_name_map = await _re_extract_unknown_from_excel(audit)
+
+    created_stores: List[Dict[str, Any]] = []
+    skipped_stores: List[str] = []
+    created_promoters: List[Dict[str, Any]] = []
+    skipped_promoters: List[str] = []
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    # 1. Create stores
+    for branch_code in sorted(unknown_branches):
+        existing = await db.stores.find_one({'storeId': branch_code}, {'_id': 0})
+        if existing:
+            skipped_stores.append(branch_code)
+            continue
+        store_doc = {
+            'id': str(uuid.uuid4()),
+            'storeId': branch_code,
+            'name': branch_name_map.get(branch_code) or branch_code,
+            'city': '',
+            'state': '',
+            'zone': '',
+            'latitude': None,
+            'longitude': None,
+            'needsMasterDataSetup': True,
+            'createdAt': now,
+            'createdByUserId': current_user.id,
+            'createdViaAutoMaster': True,
+        }
+        await db.stores.insert_one(store_doc)
+        created_stores.append(store_doc)
+
+    # 2. Determine storeId mapping for each promoter via login-code prefix —
+    # we look up via `db_store_ids` set populated next, no separate dict needed.
+    all_stores = await db.stores.find({}, {'_id': 0, 'storeId': 1}).to_list(length=None)
+    db_store_ids = {s['storeId'] for s in all_stores}
+
+    # 3. Create promoters — bcrypt-heavy. Pre-hash all passwords in parallel
+    # to avoid the event loop being blocked by 500+ sequential bcrypt calls
+    # (each ~100ms at rounds=12 → 50+ s of wall time).
+    import asyncio as _asyncio
+
+    candidates: List[Dict[str, Any]] = []
+    for code, name in sorted(unknown_codes.items()):
+        email = f'{code.lower()}@vp.com'
+        existing = await db.users.find_one({'email': email}, {'_id': 0})
+        if existing:
+            skipped_promoters.append(code)
+            continue
+
+        m = re.match(r'^([A-Z0-9]{1,4})(VPS|SMS)\d', code)
+        store_id = ''
+        store_name = ''
+        if m:
+            prefix = m.group(1)
+            if prefix in db_store_ids:
+                store_id = prefix
+                store_doc = await db.stores.find_one(
+                    {'storeId': prefix}, {'_id': 0, 'name': 1},
+                )
+                store_name = (store_doc or {}).get('name', '')
+
+        sub_role = 'retail' if 'VPS' in code else 'mobile'
+        candidates.append({
+            'code': code, 'email': email, 'name': name,
+            'storeId': store_id, 'storeName': store_name, 'subRole': sub_role,
+            'password': _generate_password(),
+            'promoterUserId': str(uuid.uuid4()),
+            'promoterId': str(uuid.uuid4()),
+        })
+
+    # Parallel bcrypt — uses default thread pool
+    def _hash(pw):
+        return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+    loop = _asyncio.get_event_loop()
+    hashes = await _asyncio.gather(*[
+        loop.run_in_executor(None, _hash, c['password']) for c in candidates
+    ])
+    for c, h in zip(candidates, hashes):
+        c['hash'] = h
+
+    # Bulk insert
+    user_docs = [{
+        'id': c['promoterUserId'],
+        'email': c['email'],
+        'password': c['hash'],
+        'role': 'promoter',
+        'storeId': c['storeId'],
+        'storeName': c['storeName'],
+        'promoterId': c['promoterId'],
+        'subRole': c['subRole'],
+        'createdAt': now,
+        'createdByUserId': current_user.id,
+        'createdViaAutoMaster': True,
+        'needsCredentialsSetup': False,
+    } for c in candidates]
+    promoter_docs = [{
+        'id': c['promoterId'],
+        'userId': c['promoterUserId'],
+        'email': c['email'],
+        'name': c['name'],
+        'mobile': '',
+        'storeId': c['storeId'],
+        'storeName': c['storeName'],
+        'subRole': c['subRole'],
+        'status': 'active',
+        'createdAt': now,
+        'createdViaAutoMaster': True,
+    } for c in candidates]
+
+    if user_docs:
+        try:
+            await db.users.insert_many(user_docs, ordered=False)
+        except Exception as exc:
+            logger.warning('bulk insert users had dup-keys; falling back: %s', exc)
+            # Fall through — partial insert is fine, dups are silently skipped
+    if promoter_docs:
+        try:
+            await db.promoters.insert_many(promoter_docs, ordered=False)
+        except Exception as exc:
+            logger.warning('bulk insert promoters partial: %s', exc)
+
+    for c in candidates:
+        created_promoters.append({
+            'loginCode': c['code'],
+            'email': c['email'],
+            'password': c['password'],  # RETURNED ONCE — not recoverable later
+            'name': c['name'],
+            'storeId': c['storeId'],
+            'subRole': c['subRole'],
+        })
+
+    return {
+        'uploadBatchId': audit.get('uploadBatchId'),
+        'createdStores': [{'storeId': s['storeId'], 'name': s['name']} for s in created_stores],
+        'skippedStoresExisting': skipped_stores,
+        'createdPromoters': created_promoters,
+        'skippedPromotersExisting': skipped_promoters,
+        'totals': {
+            'storesCreated': len(created_stores),
+            'storesSkipped': len(skipped_stores),
+            'promotersCreated': len(created_promoters),
+            'promotersSkipped': len(skipped_promoters),
+        },
+        'warning': (
+            'These passwords are shown ONCE only. Save the createdPromoters '
+            'list now — the DB stores only the hash.'
+        ),
+    }

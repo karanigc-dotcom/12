@@ -386,3 +386,86 @@ class TestPurgeBatch:
         body = r2.json()
         assert body['deleted'] == 2
         assert body['uploadBatchId'] == batch
+
+
+# ─── 9. Auto-create masters ───────────────────────────────────────
+class TestAutoCreateMasters:
+    def test_admin_only(self, incharge_token):
+        r = requests.post(
+            f'{API}/sales/admin/auto-create-masters',
+            json={}, headers=_h(incharge_token), timeout=30,
+        )
+        assert r.status_code == 403
+
+    def test_creates_missing_stores_and_promoters(self, admin_token):
+        # Upload a row with an unknown branch + unknown promoter
+        # NB: promoter codes must match ^[A-Z0-9]{1,4}(VPS|SMS)\d{1,4}$ — the
+        # tail digits must be digits. Use a random integer in 70-99 to avoid
+        # collisions with other tests (which use 01-50).
+        import random
+        digit_run = random.randint(70, 99)
+        # Use a fixed 2-char branch slot unlikely to be hit by real data
+        unique_branch = 'ZW'
+        unique_promoter = f'{unique_branch}VPS{digit_run}'  # e.g. ZWVPS83
+        wb = _make_workbook({'MAR': [
+            _make_sale_row(
+                f'AC{uuid.uuid4().hex[:6].upper()}',
+                f'VP-AC-{uuid.uuid4().hex[:6].upper()}',
+                branch=unique_branch, promoter=unique_promoter,
+                inv_date='2026-03-15',
+            ),
+        ]})
+        r = requests.post(
+            f'{API}/sales/upload',
+            files={'file': ('a.xlsx', wb)}, headers=_h(admin_token), timeout=30,
+        )
+        assert r.status_code == 200
+        body = r.json()
+        batch = body['uploadBatchId']
+        assert unique_branch in body['unknownBranches']
+        assert unique_promoter in body['unknownPromoters']
+
+        # Auto-create
+        r2 = requests.post(
+            f'{API}/sales/admin/auto-create-masters',
+            json={'uploadBatchId': batch},
+            headers=_h(admin_token), timeout=180,
+        )
+        assert r2.status_code == 200
+        body2 = r2.json()
+        assert body2['totals']['storesCreated'] >= 1
+        assert body2['totals']['promotersCreated'] >= 1
+        # The fresh unique promoter should be in createdPromoters with a password
+        codes = [p['loginCode'] for p in body2['createdPromoters']]
+        assert unique_promoter in codes
+        promoter_obj = next(p for p in body2['createdPromoters'] if p['loginCode'] == unique_promoter)
+        assert promoter_obj['password'] and len(promoter_obj['password']) >= 10
+        assert promoter_obj['email'] == f'{unique_promoter.lower()}@vp.com'
+        # The warning is included
+        assert 'warning' in body2
+
+    def test_idempotent_skips_existing(self, admin_token):
+        # Same auto-create twice — second call should report skipped
+        r1 = requests.post(
+            f'{API}/sales/admin/auto-create-masters',
+            json={}, headers=_h(admin_token), timeout=120,
+        )
+        assert r1.status_code == 200
+        r2 = requests.post(
+            f'{API}/sales/admin/auto-create-masters',
+            json={}, headers=_h(admin_token), timeout=120,
+        )
+        assert r2.status_code == 200
+        # The most recent upload's unknowns are already in DB after pass 1, so
+        # pass 2 must show ZERO new creations.
+        body2 = r2.json()
+        assert body2['totals']['storesCreated'] == 0
+        assert body2['totals']['promotersCreated'] == 0
+
+    def test_unknown_batch_404(self, admin_token):
+        r = requests.post(
+            f'{API}/sales/admin/auto-create-masters',
+            json={'uploadBatchId': 'definitely-not-a-real-batch-id'},
+            headers=_h(admin_token), timeout=30,
+        )
+        assert r.status_code == 404
