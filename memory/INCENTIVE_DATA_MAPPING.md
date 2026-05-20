@@ -194,12 +194,130 @@ The previous architect already shipped a complete deterministic incentive system
 
 ---
 
-## 7. Proposed delivery order
+## 7. Rule Patterns observed in PPT (`Incentive_Scheme_Presentation.pptx`)
 
-1. **(this step — analytical, done)** Data mapping. ✅
-2. **Step 2** — Backend ingestion: `/api/incharge/sales/upload`, normalize MAR/APR, resolve login→userId, upsert `sales_transactions` + brand profitability. Per-row error report.
-3. **Step 3** — Frontend: New "Sales Data" tab on Incharge / Admin dashboard. Drag-drop upload, batch progress, error table, ingested-snapshot view (top brands, stores, promoters, totals).
-4. **Step 4** — Brand Profitability ingest (smaller file, separate flow).
-5. **Step 5** — AI Rule Engine: upload PPT/PDF/text → GPT-5.2 → structured rules → preview + save.
-6. **Step 6** — Tie new rules to existing `recalculate_month_incentives` (extend the engine for the new fields above: brandBand, minMop, customerGroup exclusion).
-7. **Step 7** — Push computed incentives directly into `promoter_payouts` (uses the user's already-built PayMe → Manager → Accounts → Paid pipeline).
+The sample PPT validated all 12 rule shapes we must support:
+
+| # | Pattern | Example from PPT |
+|---|---|---|
+| 1 | Per-unit flat (role-aware rates: ISD vs SM) | Battery ₹250 P+SM each, UPS ₹100 |
+| 2 | Per-unit + brand + price-range slab | Eureka RO 10k–15k → ISD 250, SM 100; 15k+ → ISD 400, SM 200 |
+| 3 | Per-unit + capacity gate | AC per Cooler ₹400 — only on 1.5T & above models |
+| 4 | Per-unit + multi-brand OR list | SHA: Bajaj OR Havells (one rule, multiple brands) |
+| 5 | Per-unit + price condition (must be at VSP) | "AC must be billed on VSP" |
+| 6 | Per-unit + role-target gate | SM gets ₹400 only if SM's AC target is met; promoter gets ₹400 flat |
+| 7 | Cumulative monthly slab (units → bucket payout) | Cooler 100u→₹15k, 150u→₹20k … 750+u→₹75k |
+| 8 | Percent of sales value | Store Staff 0.5%, Critical EOL: SM 1.5%, Promoter 1.5% |
+| 9 | EOL / Attachment penalty modifier | <5% EOL contrib → 50% reduction; <25% audio attach → 50% reduction |
+| 10 | Minimum monthly qualifier | "SM min 3 units/month for qualification" |
+| 11 | Mixed slab (flat for low cases, per-case for high) | Solar: 2 cases ₹5000 total, 3-4 ₹3000/case, 5+ ₹3500/case |
+| 12 | Discount-based disqualifier | "No incentive if discount >5% with camera, >7% without" |
+
+## 8. Revised data model — `incentive_rules` v2 (additive to existing)
+
+```python
+class IncentiveRule:
+    # Existing fields kept as-is
+    name, validFrom, validTo, active, ...
+
+    # Matchers (any combination — AND logic)
+    brands: List[str] = []          # multiple brands per rule (was single brand)
+    categories: List[str] = []      # multiple categories
+    productDescs: List[str] = []    # ['AIR CONDITIONER'] — phase 1 simple
+    capacityMin: str | None         # e.g., '1.5T' (or numeric tons)
+    minVspPrice: float | None       # ">=15000 in VSP price"
+    maxVspPrice: float | None       # "<=5000 in VSP price"
+    excludeEol: bool                # exclude EOL items
+    excludeCustomerGroups: List[str] = ['TRADE RECEIVABLES - SOLAR CUSTOMER']
+
+    # Price condition (when sale must be at a given MOP tier or above)
+    priceCondition: 'none' | 'at_vsp' | 'at_mop2' | 'at_mop3' | 'at_mop4' | 'at_mop6'
+    priceThresholdPercent: float | None  # for X% discount allowance
+
+    # Discount disqualifier (PPT pattern 12)
+    maxDiscountPercent: float | None     # null = no cap
+
+    # Role-specific rate split (was a single `rate`)
+    promoterRate: float | None
+    managerRate: float | None
+    storeStaffRate: float | None         # for "Store Staff → 0.5% of sales value"
+
+    # Calculation type
+    incentiveType: 'per_unit' | 'percent_sales' | 'slab_units' | 'slab_mixed'
+    slabs: List[{minUnits, payoutFlat, payoutPerUnit}]  # supports both pure-flat and per-unit slab payouts
+
+    # Qualification gates (PPT pattern 10)
+    minMonthlyUnits: int | None          # SM disqualified below this
+    minMonthlyUnitsAppliesTo: 'promoter' | 'manager' | 'both'
+
+    # Target/Penalty modifiers (PPT pattern 6, 9)
+    requiresMonthlyTargetMet: bool       # SM bonus only if category target hit
+    requiresMonthlyTargetMetAppliesTo: 'promoter' | 'manager' | 'both'
+    penaltyReductionIfEolBelow: float | None      # 5.0 (i.e., <5% EOL → halve)
+    penaltyReductionIfAttachBelow: float | None   # 25.0 (audio attach %)
+    penaltyReductionFactor: float        # 0.5 → multiplies final amount by 0.5
+```
+
+## 9. New scope — Daily MIS / Target-Achievement dashboards
+
+The user clarified: **the same sales file is uploaded daily** and powers two completely independent reads:
+
+### A. Daily Target Achievement dashboard (live, every day)
+- **Audience:** every promoter, every manager
+- **What they see:** their day's sales + MTD sales by category (Cooling, HA, KHA, Mobile, Solar, EW, AV) vs their **monthly target**
+- **Refresh trigger:** every Excel ingest auto-updates these aggregates
+- **Source of TARGETS:** from `store_performance.xlsb` → `Report` sheet → per-store-per-category targets ("H-1 Tgt", "Monthly Base"). **OPEN QUESTION:** do promoters have individual targets, or only store-level + manager-level?
+
+### B. Incentive Generation (admin-triggered, only when admin clicks)
+- Same `sales_transactions` data
+- Admin uploads rules (PPT/PDF/text → parsed via GPT-5.2)
+- Admin picks a period (any custom date range per Q2:d)
+- Engine runs, produces `promoter_monthly_incentives` rows
+- Pushed into existing `promoter_payouts` pipeline → PayMe → Manager Confirm → Mark-as-Paid
+
+### Architecture for the dual-purpose ingest
+
+```
+                  ┌──────────────────────────────┐
+   DAILY UPLOAD → │  /api/incharge/sales/upload  │
+                  │  (one Excel = many sheets)   │
+                  └──────────────┬───────────────┘
+                                 │
+                ┌────────────────┴───────────────┐
+                ▼                                ▼
+     ┌─────────────────────┐         ┌─────────────────────┐
+     │ sales_transactions  │         │ daily_sales_agg     │
+     │  (raw lines)        │         │  (MTD per promoter, │
+     │                     │         │   per store, per    │
+     │                     │         │   category, per day)│
+     └──────────┬──────────┘         └──────────┬──────────┘
+                │                               │
+                │                               ▼
+                │                  ┌──────────────────────────┐
+                │                  │ MIS dashboards (LIVE)    │
+                │                  │ - Promoter app           │
+                │                  │ - Manager app            │
+                │                  │ - Head app               │
+                │                  └──────────────────────────┘
+                │
+                ▼ (admin click only)
+     ┌──────────────────────────┐
+     │ recalculate_incentives() │
+     │ → promoter_monthly_inc.  │
+     │ → push to promoter_payouts│
+     └──────────────────────────┘
+```
+
+## 10. Final delivery order
+
+1. **(done) Step 1** — Data mapping ✅
+2. **Step 2a** — Backend: `/api/incharge/sales/upload` + normalised ingest into `sales_transactions` (MAR/APR drift handled, login + branch resolution, per-row errors, idempotent upserts keyed by InvNo+SKU).
+3. **Step 2b** — Backend: rolling-aggregate maintenance — on every ingest, recompute `daily_sales_agg` (per-promoter per-store per-category MTD totals).
+4. **Step 3** — Backend: `/api/incharge/targets/upload` — accepts the targets sheet (extracted from `store_performance.xlsb` `Report` sheet, or a smaller standalone template). Stores in `store_category_targets`.
+5. **Step 4** — Frontend: "Sales Data" tab on Admin + Incharge dashboards (drag-drop upload, batch progress, per-row error grid, "Recalculate Incentives" CTA button).
+6. **Step 5** — Frontend: **Daily TGT vs ACH widgets** on Promoter / Manager / Head dashboards.
+7. **Step 6** — Brand Profitability ingest from `Brand Cat.` sheet.
+8. **Step 7** — Extend incentive_rules schema (the 12 patterns above) — DB migration is purely additive.
+9. **Step 8** — Rewrite the calc engine to honour: brand list, multi-brand band, price-condition gates, role-specific rates, target-gate, penalty modifiers, slab variants.
+10. **Step 9** — AI Rule Engine: PPT/PDF/text → GPT-5.2 → structured rules (preview + edit + save).
+11. **Step 10** — Hook computed incentives directly into `promoter_payouts` (PayMe → Manager → Accounts → Mark-as-Paid).
