@@ -19,6 +19,19 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Frontend Sales UI — Step 3 complete** (Feb 26, 2026, this session continued) ✅
+  - 5 React components, all lint-clean, all rendering with real seeded data:
+    - `SalesDataUpload.jsx` — drag-drop upload + per-row error grid + ingest snapshot + recent-uploads audit list. Mounted at `/admin/sales-upload` AND `/incharge/sales-upload`.
+    - `MyDailySales.jsx` — promoter MTD per-category. Strictly NO target comparison (spec 1d). Mounted as new "My Sales" tab on Promoter Dashboard.
+    - `StoreSalesMis.jsx` — manager view: store totals + per-promoter table + per-category breakdown. Mounted as new "Store Sales" tab on Manager Dashboard.
+    - `ClusterSalesMis.jsx` — reusable component for Head + Admin. Same shell, props decide endpoint + filters. Mounted at `/head/cluster-sales` AND `/admin/all-sales` (with admin filters for storeId+brand).
+    - All components honour the existing visual language (shadcn `Card`, lucide icons, INR formatting, IST date handling, data-testid coverage).
+  - **Routing**: New nav-section "Sales MIS" on Admin sidebar with two items (Sales Data Upload + Live MIS). New nav item "Sales Data" on Promoter Incharge. New "Cluster Sales" nav item for Head. New "My Sales" tab on Promoter. New "Store Sales" tab on Manager.
+  - **Verification**: testing-agent iteration_56 — 64/64 backend pytests pass (20 ingest + 13 MIS + 31 NEW cross-role auth-matrix). Promoter response confirmed to have NO `target` / `tgt` / `targetQty` / `targetValue` keys anywhere — spec 1d satisfied. Admin UI screenshots verified at `/admin/sales-upload` and `/admin/all-sales` with live data (HAIER ₹1.5L, SAMSUNG ₹1.05L, MTD ₹2.55L, 6 bills, 9 units). No critical or minor backend issues. retest_needed: false.
+  - **Files**: `components/sales/SalesDataUpload.jsx` (NEW, 380L), `components/sales/MyDailySales.jsx` (NEW, 132L), `components/sales/StoreSalesMis.jsx` (NEW, 158L), `components/sales/ClusterSalesMis.jsx` (NEW, 175L), `pages/AdminDashboard.js` (+10L routes + nav), `pages/PromoterInchargeDashboard.js` (+5L), `pages/PromoterDashboard.js` (+5L tab), `pages/ManagerDashboard.js` (+8L Tab), `pages/HeadDashboard.js` (+5L), `tests/test_sales_auth_matrix.py` (NEW, by testing agent).
+
+
+## Recent Changes (Feb 2026)
 - **Sales Excel Ingest + Daily MIS Dashboards — Backend Step 2 complete** (Feb 26, 2026) ✅
   - **Goal**: Wire the user's two big SAP-exported Excels (`SALE MAR & APR.xlsx` 87k rows, `Store Performance Report .xlsb` 350k+ rows) into the existing incentive infrastructure and stand up daily live MIS dashboards.
   - **Step 1 — Data mapping** (analytical only): Documented in `/app/memory/INCENTIVE_DATA_MAPPING.md`. Discovered the pre-existing `routes/incentive.py` (615L) + 3 MongoDB collections (`sales_transactions`, `incentive_rules`, `promoter_monthly_incentives`) ARE the right substrate — we extend rather than rebuild. Mapped every SAP column to the schema, identified the 12 distinct PPT-rule patterns to support (per-unit, brand-list, price-band, capacity-gate, VSP-only, target-gate, slabs, %-of-sales, EOL penalty, monthly-minimum-qualifier, mixed-slab, discount-disqualifier), and surfaced the production-DB gaps (preview has 3 stores; SAP has 67 branches and 504 promoter login codes).
