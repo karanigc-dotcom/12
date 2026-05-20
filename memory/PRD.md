@@ -19,6 +19,32 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **DB Snapshot Sync — Production ⇄ Preview master-data mirror** (Feb 26, 2026, this session) ✅
+  - **Why**: before the AI Incentive module goes live, every store/manager/head tagging that's been carefully done on the production beta needs to be validated on preview against the same data. Auto-created stub stores aren't a substitute.
+  - **Backend** (`routes/db_snapshot.py`, ~360L):
+    - `GET /api/admin/db-snapshot/export` → JSON archive of master collections: `stores · users (with bcrypt hash) · promoters · store_category_targets · incentive_rules · task_templates · visit_checklist_items · telegram_config · ig_rules · sap_items · newsflash_messages`.
+    - `POST /api/admin/db-snapshot/import` → JSON body (snapshot + dryRun flag).
+    - `POST /api/admin/db-snapshot/import-file` → multipart upload of a downloaded snapshot.json.
+    - `POST /api/admin/db-snapshot/push` → outbound. Source env exports its snapshot then POSTs it to a target env's `/import` endpoint, authenticating with the admin's TARGET-env JWT (no cross-env shared secret needed — same human authenticates on both ends).
+    - `GET /api/admin/db-snapshot/audit` → recent inbound + outbound activity.
+    - **Safety**: refuses any snapshot with zero admin users (prevents lockout). All endpoints `require_admin`.
+    - **Wipe behaviour on import**: ALL operational collections cleared (sales transactions · payouts · attendance · IG bot history · AI sessions · submissions · location pings · visits · leads · audit logs · etc.), then master collections REPLACED with snapshot contents. Per choices 3c (wipe seed accounts entirely) and 4c (full clean state).
+  - **Frontend** (`components/admin/DbSnapshotManager.jsx`):
+    - 4 panels: prominent safety warning · "Download snapshot JSON" · "Import a snapshot file" (apply + dry-run buttons) · "Push directly to another environment" (target URL + target JWT inputs + push + dry-run-push buttons).
+    - Result panel shows wiped/inserted counts per-collection.
+    - Audit log table with PUSH/IMPORT badges.
+    - Mounted at `/admin/db-snapshot`, under sidebar group "Sales MIS → DB Snapshot Sync".
+  - **Verification**: 18 new pytests in `tests/test_db_snapshot.py` cover auth gates (admin-only across all 4 endpoints), export shape (meta + collections + no _id leaks), import validation (invalid format → 400, no-admin snapshot → 400, dry-run safety), import-file path (admin-only, non-json → 400), push validation (missing URL, wrong scheme, unreachable target → 502), audit listing, and a full export → dry-run-import round-trip. **All 135/135 backend tests pass.** Live UI screenshot confirms all panels render with the expected safety warning and audit table.
+  - **How to use** (for the user):
+    1. Production: navigate to **Admin → Sales MIS → DB Snapshot Sync**.
+    2. Click "Download snapshot JSON" — saves a `.json` file with all your real master data (stores, district/store managers, retail managers, promoters, etc.).
+    3. Preview: navigate to the same page.
+    4. Click "Apply snapshot" → choose the file → confirm the wipe → preview becomes a 1-1 mirror of production master data.
+    5. OR use "Push directly to another environment" from production with preview's URL + your preview admin JWT — fully automated, no file shuffling.
+  - **Files**: `routes/db_snapshot.py` (NEW), `components/admin/DbSnapshotManager.jsx` (NEW), `server.py` (+1 router), `pages/AdminDashboard.js` (+1 nav item + 1 route), `tests/test_db_snapshot.py` (NEW, 18 tests), `tests/test_sales_ingest.py` (test isolation fix: random branch).
+
+
+## Recent Changes (Feb 2026)
 - **AI Rule Parser — async/background mode + multi-model fallback** (Feb 26, 2026, this session) ✅
   - **Issue reported**: user uploaded their actual `Incentive_Scheme_Presentation.pptx` and "nothing happened" — UI sat silent.
   - **Root cause**: a) GPT-5.2 upstream returned **502 BadGateway** on the full PPT (Emergent/OpenAI proxy issue), b) the preview ingress has a hard **60 s request-response ceiling** that's shorter than the GPT call latency (90-180 s), so the synchronous endpoint never reached the user even when the AI eventually succeeded.

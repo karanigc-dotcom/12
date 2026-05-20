@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send, Upload, Sparkles
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send, Upload, Sparkles, Database
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -27,6 +27,7 @@ import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
 import AIRuleImport from '@/components/admin/AIRuleImport';
 import TargetsManagement from '@/components/admin/TargetsManagement';
+import DbSnapshotManager from '@/components/admin/DbSnapshotManager';
 import SalesDataUpload from '@/components/sales/SalesDataUpload';
 import ClusterSalesMis from '@/components/sales/ClusterSalesMis';
 import AIAssistant from '@/components/admin/AIAssistant';
@@ -112,6 +113,7 @@ const navGroups = [
     items: [
       { path: '/admin/sales-upload', label: 'Sales Data Upload', icon: Upload },
       { path: '/admin/all-sales', label: 'Live MIS', icon: TrendingUp },
+      { path: '/admin/db-snapshot', label: 'DB Snapshot Sync', icon: Database },
     ],
   },
   {
@@ -273,6 +275,7 @@ const AdminDashboard = () => {
             <Route path="/targets" element={<TargetsManagement />} />
             <Route path="/sales-upload" element={<SalesDataUpload />} />
             <Route path="/all-sales" element={<ClusterSalesMis apiPath="/admin/all-sales" title="Live Sales MIS" subtitle="All stores · all brands · filterable" showAdminFilters />} />
+            <Route path="/db-snapshot" element={<DbSnapshotManager />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />
             <Route path="/newsflash" element={<NewsflashAdmin />} />
             <Route path="/crm" element={<CrmDashboardView />} />

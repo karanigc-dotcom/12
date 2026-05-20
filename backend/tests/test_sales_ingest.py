@@ -400,13 +400,14 @@ class TestAutoCreateMasters:
     def test_creates_missing_stores_and_promoters(self, admin_token):
         # Upload a row with an unknown branch + unknown promoter
         # NB: promoter codes must match ^[A-Z0-9]{1,4}(VPS|SMS)\d{1,4}$ — the
-        # tail digits must be digits. Use a random integer in 70-99 to avoid
-        # collisions with other tests (which use 01-50).
+        # tail digits must be digits. We pick BOTH the branch and the digit
+        # randomly to fully isolate this test from previous runs.
         import random
-        digit_run = random.randint(70, 99)
-        # Use a fixed 2-char branch slot unlikely to be hit by real data
-        unique_branch = 'ZW'
-        unique_promoter = f'{unique_branch}VPS{digit_run}'  # e.g. ZWVPS83
+        import string
+        # Random 2-char branch outside the typical real-store range
+        unique_branch = 'Q' + random.choice(string.ascii_uppercase)
+        digit_run = random.randint(700, 999)
+        unique_promoter = f'{unique_branch}VPS{digit_run}'  # e.g. QXVPS812
         wb = _make_workbook({'MAR': [
             _make_sale_row(
                 f'AC{uuid.uuid4().hex[:6].upper()}',
