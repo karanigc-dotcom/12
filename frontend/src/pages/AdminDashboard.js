@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send, Upload
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -25,6 +25,8 @@ import AttendanceAnalytics from '@/components/admin/AttendanceAnalytics';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
+import SalesDataUpload from '@/components/sales/SalesDataUpload';
+import ClusterSalesMis from '@/components/sales/ClusterSalesMis';
 import AIAssistant from '@/components/admin/AIAssistant';
 import NewsflashAdmin from '@/components/admin/NewsflashAdmin';
 import CrmLeadList from '@/components/crm/CrmLeadList';
@@ -99,6 +101,13 @@ const navGroups = [
       { path: '/admin/promoter-dashboard', label: 'Attendance Analytics', icon: BarChart3 },
       { path: '/admin/promoter-log', label: 'Activity Log', icon: UserCheck },
       { path: '/admin/incentives', label: 'Incentives', icon: Store },
+    ],
+  },
+  {
+    label: 'Sales MIS',
+    items: [
+      { path: '/admin/sales-upload', label: 'Sales Data Upload', icon: Upload },
+      { path: '/admin/all-sales', label: 'Live MIS', icon: TrendingUp },
     ],
   },
   {
@@ -256,6 +265,8 @@ const AdminDashboard = () => {
             <Route path="/promoter-dashboard" element={<AttendanceAnalytics />} />
             <Route path="/promoter-log" element={<PromoterAuditLog />} />
             <Route path="/incentives" element={<IncentiveManagement />} />
+            <Route path="/sales-upload" element={<SalesDataUpload />} />
+            <Route path="/all-sales" element={<ClusterSalesMis apiPath="/admin/all-sales" title="Live Sales MIS" subtitle="All stores · all brands · filterable" showAdminFilters />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />
             <Route path="/newsflash" element={<NewsflashAdmin />} />
             <Route path="/crm" element={<CrmDashboardView />} />

@@ -16,6 +16,7 @@ import {
 import PromoterDashboard from '@/components/admin/PromoterDashboard';
 import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import InchargePayouts from '@/components/incharge/InchargePayouts';
+import SalesDataUpload from '@/components/sales/SalesDataUpload';
 import TelegramLinkButton from '@/components/shared/TelegramLinkButton';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -230,6 +231,7 @@ const PromoterInchargeDashboard = () => {
     { path: '/incharge', label: 'Dashboard', icon: BarChart3 },
     { path: '/incharge/promoters', label: 'Promoter Master', icon: UserCheck },
     { path: '/incharge/payouts', label: 'Incentive Payouts', icon: IndianRupee },
+    { path: '/incharge/sales-upload', label: 'Sales Data', icon: Database },
     { path: '/incharge/pending', label: 'Set Login IDs', icon: Key },
     { path: '/incharge/requests', label: 'Requests', icon: ClipboardList },
     { path: '/incharge/activity-log', label: 'Activity Log', icon: FileText },
@@ -270,6 +272,7 @@ const PromoterInchargeDashboard = () => {
           <Route path="/" element={<PromoterDashboard apiPrefix="/api/incharge" />} />
           <Route path="/promoters" element={<InchargePromoterMaster />} />
           <Route path="/payouts" element={<InchargePayouts />} />
+          <Route path="/sales-upload" element={<SalesDataUpload />} />
           <Route path="/pending" element={<PendingCredentials />} />
           <Route path="/requests" element={<InchargeRequests />} />
           <Route path="/activity-log" element={<PromoterAuditLog apiPrefix="/api/incharge" />} />

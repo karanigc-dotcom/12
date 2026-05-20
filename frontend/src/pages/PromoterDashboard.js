@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { compressImage } from '@/utils/imageCompression';
-import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign, Zap, Landmark, IndianRupee } from 'lucide-react';
+import { LogOut, Camera, CheckCircle, MapPin, Loader2, UserCheck, Clock, DollarSign, Zap, Landmark, IndianRupee, TrendingUp } from 'lucide-react';
 import MyIncentives from '@/components/promoter/MyIncentives';
 import MyPayouts from '@/components/promoter/MyPayouts';
+import MyDailySales from '@/components/sales/MyDailySales';
 import BankDetailsDialog from '@/components/promoter/BankDetailsDialog';
 import PromoterLeads from '@/components/promoter/PromoterLeads';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
@@ -158,6 +159,7 @@ const PromoterDashboardPage = () => {
         <div className="flex gap-2 bg-white rounded-lg p-1 border border-border overflow-x-auto">
           {[
             { key: 'attendance', label: 'Attendance', icon: Clock },
+            { key: 'mysales', label: 'My Sales', icon: TrendingUp },
             { key: 'leads', label: 'Leads', icon: Zap },
             { key: 'incentives', label: 'Incentives', icon: DollarSign },
             { key: 'payouts', label: 'Payouts', icon: IndianRupee },
@@ -222,6 +224,9 @@ const PromoterDashboardPage = () => {
 
         {/* My Leads Tab */}
         {activeTab === 'leads' && <PromoterLeads />}
+
+        {/* My Sales Tab */}
+        {activeTab === 'mysales' && <MyDailySales />}
 
         {/* Incentives Tab */}
         {activeTab === 'incentives' && <MyIncentives />}

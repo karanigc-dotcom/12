@@ -1,0 +1,42 @@
+{
+  "summary": "Sales Excel Ingest + Live MIS Dashboards — backend & integration testing complete. Ran the developer's 33 existing pytests (test_sales_ingest.py + test_sales_mis.py) and added 31 new cross-role auth-matrix tests (test_sales_auth_matrix.py) hitting the live preview URL. ALL 64 backend tests pass. Verified admin UI for /admin/sales-upload and /admin/all-sales — both render with real seeded data (Top brands HAIER ₹1.5L / SAMSUNG ₹1.05L, Categories COOLING PRODUCTS / HOME APPLIANCES, Store STR001 Downtown Store, MTD ₹2.55L, 6 distinct bills, 9 units). Recent uploads list populates correctly with audit trail. The auth-matrix conclusively proves role isolation: promoter blocked from /api/sales/upload, /recent-uploads, /snapshot, /manager/*, /head/*, /admin/* (all 403); manager/head/incharge blocked from /api/promoter/my-sales; promoter response confirmed to have NO target/tgt field (spec 1d).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AdminDashboard.js (pre-existing, NOT in new sales modules)", "issues": ["React hydration warnings: <span> rendered as child of <tr>/<td>/<tbody> at AdminDashboard.js lines 162, 229, 239. These pre-date this phase but flood the console on every admin page load."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_sales_ingest.py",
+    "/app/backend/tests/test_sales_mis.py",
+    "/app/backend/tests/test_sales_auth_matrix.py",
+    "/app/test_reports/pytest/sales_results.xml",
+    "/app/test_reports/pytest/sales_auth_matrix.xml"
+  ],
+  "action_items": [
+    "(Optional, not introduced this phase) Fix pre-existing AdminDashboard.js hydration warnings — <span> nested inside <tr>/<td> at lines 162/229/239 causes hydration errors on every admin route load. Not blocking the sales feature."
+  ],
+  "critical_code_review_comments": [
+    "sales_ingest.py — clean, well-structured (~635 lines, slightly above the 700-line guideline but cohesive single responsibility). Excellent helper isolation (_normalise_header, _resolve_promoter_code, _build_sale_doc), proper async/await, bulk_write batched at 1000, error capping at 200 to keep response bounded — production-grade.",
+    "sales_mis.py — DRY aggregation primitives (_totals, _category_aggregate, _by_promoter_in_store, _by_store) reused across 4 role endpoints. IST timezone handling correct. No _id leakage anywhere (verified via JSON inspection).",
+    "Lookup tables (_build_store_lookup, _build_promoter_lookup) are rebuilt for every upload — fine for daily uploads (~1 per day) but if upload frequency increases consider a 60-sec TTL cache.",
+    "Sales upload purposely returns first 100 errors only — good API hygiene, prevents response bloat.",
+    "Confirmed via curl: GET /api/promoter/my-sales response JSON contains NO 'target', 'tgt', 'targetQty', or 'targetValue' keys — spec 1d satisfied.",
+    "Idempotency guaranteed by deterministic lineId = InvNo_SKU_Branch + UpdateOne upsert — verified by developer's test_same_file_reingested_no_duplicates which passes."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_sales_auth_matrix.py (NEW — 31 cross-role auth-matrix tests)"
+  ],
+  "success_rate": {"backend": "100% (64/64 pytests passing: 20 ingest + 13 MIS + 31 auth-matrix)", "frontend": "Admin UI 100% verified visually; other roles' UI not navigated in this run but backend role-gating is proven"},
+  "test_credentials": "Used credentials from /app/memory/test_credentials.md — all 5 logins (admin/incharge/promoter/manager/head) work. Manager login requires latitude=28.6139 longitude=77.209 geo-fence payload.",
+  "seed_data_creation": "None — used pre-seeded data + the developer's own pytest fixtures which build their own temp xlsx workbooks.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Sales Ingest + MIS feature is GREEN end-to-end on the preview environment. 64/64 backend pytests pass (test_sales_ingest.py, test_sales_mis.py, test_sales_auth_matrix.py). Admin UI screenshots confirmed at /app/.screenshots/admin_sales_upload.png and /app/.screenshots/admin_all_sales.png. The 33 existing pytests cover happy-path/excluded-categories/MAR-APR drift/idempotency/purge; the new test_sales_auth_matrix.py covers full role-isolation across all 8 endpoints (admin/incharge/promoter/manager/head). Pre-existing AdminDashboard.js hydration warnings remain — not in scope of this phase. Do NOT touch /tmp/sale_mar_apr.xlsx — confirmed it produces 67 unknownBranches as expected by spec.",
+  "rca of the issue": "No bugs found in the new sales modules. The only console noise is unrelated pre-existing React table-markup hydration in AdminDashboard.js (a <span> ended up nested as direct child of <tr>/<td>) — predates this phase."
+}

@@ -15,6 +15,7 @@ import PromoterAttendance from '@/components/manager/PromoterAttendance';
 import ManagerIncentives from '@/components/manager/ManagerIncentives';
 import ManagerLeads from '@/components/manager/ManagerLeads';
 import ManagerPayouts from '@/components/manager/ManagerPayouts';
+import StoreSalesMis from '@/components/sales/StoreSalesMis';
 import NewsflashBanner from '@/components/shared/NewsflashBanner';
 import PdfDownloadButton from '@/components/shared/PdfDownloadButton';
 import TaskCard from '@/components/manager/TaskCard';
@@ -228,8 +229,9 @@ const ManagerDashboard = () => {
         <ManagerProgressCard todayStatus={todayStatus} completionPercentage={completionPercentage} />
 
         <Tabs defaultValue="today" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="today" data-testid="tab-today">Tasks</TabsTrigger>
+            <TabsTrigger value="mis" data-testid="tab-mis">Store Sales</TabsTrigger>
             <TabsTrigger value="leads" data-testid="tab-leads">Leads</TabsTrigger>
             <TabsTrigger value="payouts" data-testid="tab-payouts">Payouts</TabsTrigger>
             <TabsTrigger value="history" data-testid="tab-history">History</TabsTrigger>
@@ -252,6 +254,10 @@ const ManagerDashboard = () => {
 
           <TabsContent value="leads" className="mt-6">
             <ManagerLeads />
+          </TabsContent>
+
+          <TabsContent value="mis" className="mt-6">
+            <StoreSalesMis />
           </TabsContent>
 
           <TabsContent value="payouts" className="mt-6">
