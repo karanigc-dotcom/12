@@ -19,6 +19,29 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Phase A + B + C — AI Incentive Calculator complete** (Feb 26, 2026, this session) ✅
+  - **Phase A — Calc engine v2 + Targets storage**:
+    - New `services/incentive_calc_v2.py` (~430L) — drop-in replacement that honours ALL 12 PPT-derived rule patterns: (1) per-unit role-aware rates, (2) brand-list + price-band slab, (3) capacity gate, (4) multi-brand OR, (5) price condition (at_vsp / at_mop2-6), (6) role-target gate, (7) cumulative monthly unit slab, (8) %-of-sales, (9) EOL/attachment penalty modifier, (10) min-monthly-units qualifier, (11) mixed slab (flat + per-unit), (12) discount disqualifier.
+    - Extended `IncentiveRuleCreate` Pydantic with 24 new additive v2 fields — old v1 rules keep working.
+    - `routes/incentive_targets.py` (~190L) — admin uploads xlsx template (StoreId × Category × Month × TargetQty × TargetValue), single-row upsert, list with filters, delete.
+    - New `store_category_targets` MongoDB collection + unique compound index.
+  - **Phase B — AI Rule Engine** (GPT-5.2 via Emergent LLM Key):
+    - `routes/incentive_ai.py` (~430L) — admin uploads .pptx (via python-pptx) / .pdf (via pypdf) / .txt / .md OR pastes plain text → GPT-5.2 returns structured `IncentiveRule[]` JSON matching the 12 patterns.
+    - Multi-turn chat refinement: `POST /admin/incentive/rules-chat` with sessionId — admin types "change AC rate to ₹600" and GPT-5.2 returns the updated rule array. Chat history persisted on `ai_rule_sessions`.
+    - GPT-5.2 → GPT-5.1 automatic fallback on 502/503 transient upstream errors.
+    - `POST /admin/incentive/save-rules` — commits the (edited) parsed rules into `incentive_rules` with all v2 fields.
+    - `GET /admin/incentive/rule-sessions` — recent sessions list + per-session detail.
+  - **Phase C — Bridge to Payouts**:
+    - `services/incentive_payout_bridge.py` (~150L) — `publish_incentives_to_payouts(month, statuses, store_ids, only_role, …)`. Idempotent via compound key `(incentiveMonth, incentivePromoterId, roleType, source='incentive_calc')`. Re-publishing the same month updates amount (if changed) without creating duplicates; skips rows already in downstream states (manager_confirmed, sent_to_accounts, paid).
+    - Auto-publish hook: `POST /head/lock-incentives` now auto-publishes the locked rows to `promoter_payouts` and returns `autoPublishedToPayouts` counters (choice 3c-a).
+    - Manual button: `POST /admin/incentives/publish-to-payouts?month=...&include_projected=...&role=...` (admin only, choice 3c-b).
+  - **Frontend**: 3 new components — `AIRuleImport.jsx` (drag-drop + paste + chat + edit-json modal + sessions history), `TargetsManagement.jsx` (template + bulk upload + single-row + table), and a new "Publish to Payouts" button on `IncentiveManagement.js`. All mounted on Admin sidebar under "Promoters → AI Rule Import / Store Targets".
+  - **Verification**: testing-agent iteration_57 — **100% green**: 38/38 backend pytests pass (13 calc-engine patterns + 21 e2e + 5 extras including idempotency proof) + 1 live GPT-5.2 smoke test in 4.78s. All 3 frontend pages render with required data-testid elements. No critical or minor issues. **`retest_needed: false`**.
+  - **Live GPT integration validated**: parsed a 5-rule synthetic incentive scheme (HAIER AC at VSP / Eureka RO price-band / AISEN cooler slabs / EOL penalty 1.5% / Solar mixed slabs) in 26 seconds via the `/rules-from-text` endpoint — every one of the 12 pattern fields populated correctly.
+  - **Files**: `services/incentive_calc_v2.py` (NEW), `services/incentive_payout_bridge.py` (NEW), `routes/incentive_targets.py` (NEW), `routes/incentive_ai.py` (NEW), `routes/incentive.py` (extended IncentiveRuleCreate + delegate to v2 + auto-publish hook + manual publish endpoint), `server.py` (+2 routers), `core/database.py` (+3 indexes), `tests/test_incentive_calc_v2.py` (NEW, 13 tests), `tests/test_phase_abc_e2e.py` (NEW, 21 tests), `tests/test_phase_abc_extras.py` (added by testing agent, 5 tests), `components/admin/AIRuleImport.jsx` (NEW), `components/admin/TargetsManagement.jsx` (NEW), `components/admin/IncentiveManagement.js` (+Publish to Payouts btn), `pages/AdminDashboard.js` (+2 routes + 2 nav items), `requirements.txt` (+python-pptx, +pypdf).
+
+
+## Recent Changes (Feb 2026)
 - **Frontend Sales UI — Step 3 complete** (Feb 26, 2026, this session continued) ✅
   - 5 React components, all lint-clean, all rendering with real seeded data:
     - `SalesDataUpload.jsx` — drag-drop upload + per-row error grid + ingest snapshot + recent-uploads audit list. Mounted at `/admin/sales-upload` AND `/incharge/sales-upload`.
