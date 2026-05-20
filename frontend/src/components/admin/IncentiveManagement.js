@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw } from 'lucide-react';
+import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw, Send } from 'lucide-react';
 
 const PRICE_LABELS = {
   at_mop1: 'Incentive only if unit price >= MOP1',
@@ -98,6 +98,19 @@ const IncentiveManagement = () => {
     catch (e) { toast.error('Failed'); }
   };
 
+  const handlePublishToPayouts = async () => {
+    if (!window.confirm(
+      `Publish all Locked + Approved incentives for ${month} → Promoter Payouts pipeline?\n\nPayouts will be created in 'awaiting_promoter' state. Each promoter will see a PayMe button.`
+    )) return;
+    try {
+      const r = await axios.post(`${API}/admin/incentives/publish-to-payouts?month=${month}`);
+      const { published, updated, skipped, errorCount } = r.data;
+      toast.success(`Published ${published} new · Updated ${updated} · Skipped ${skipped}` + (errorCount ? ` · ${errorCount} errors` : ''));
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Publish failed');
+    }
+  };
+
   return (
   <>
     <div className="space-y-6">
@@ -106,7 +119,8 @@ const IncentiveManagement = () => {
         <h2 className="text-2xl font-semibold">Incentive Management</h2>
         <div className="flex gap-2 items-center">
           <Input type="month" value={month} onChange={e => setMonth(e.target.value)} className="w-40" />
-          <Button variant="outline" size="sm" onClick={handleRecalc}><RefreshCw className="w-3 h-3 mr-1" />Recalculate</Button>
+          <Button variant="outline" size="sm" onClick={handleRecalc} data-testid="recalc-incentives-btn"><RefreshCw className="w-3 h-3 mr-1" />Recalculate</Button>
+          <Button size="sm" onClick={handlePublishToPayouts} data-testid="publish-to-payouts-btn"><Send className="w-3 h-3 mr-1" />Publish to Payouts</Button>
         </div>
       </div>
 

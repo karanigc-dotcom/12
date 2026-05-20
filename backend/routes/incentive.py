@@ -15,6 +15,8 @@ from core.security import User, get_current_user, require_admin, require_head
 from core.database import db
 from core.config import MAX_PAGE_SIZE, SAP_PUSH_API_KEY, IST_OFFSET
 from fastapi import Header
+from services.incentive_calc_v2 import recalculate_month_v2
+from services.incentive_payout_bridge import publish_incentives_to_payouts
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Incentive Management"])
@@ -24,16 +26,52 @@ router = APIRouter(tags=["Incentive Management"])
 
 class IncentiveRuleCreate(BaseModel):
     name: str
-    incentiveType: str  # 'per_unit' or 'slab'
-    rateType: str = 'flat'  # 'flat' (₹ amount) or 'percent' (% of sales value)
+    incentiveType: str  # 'per_unit' | 'percent_sales' | 'slab_units' | 'slab_mixed' | legacy 'slab'
+    rateType: str = 'flat'  # legacy: 'flat' (₹ amount) or 'percent' (% of sales value)
     applicableTo: str = 'promoter'  # 'promoter' or 'store_manager'
+
+    # ─── v1 matchers (kept for back-compat) ─────────────────────────
     category: Optional[str] = None
     brand: Optional[str] = None
     sku: Optional[str] = None
     rate: Optional[float] = None
     slabs: Optional[List[dict]] = None
-    priceCondition: Optional[str] = None
+    priceCondition: Optional[str] = None  # 'at_vsp', 'at_mop1'..'at_mop6', 'mop1_less_pct', 'mop3_less_pct'
     priceThresholdPercent: Optional[float] = None
+
+    # ─── v2 matchers (additive; all 12 PPT-rule patterns) ───────────
+    brands: Optional[List[str]] = None             # multi-brand
+    categories: Optional[List[str]] = None         # multi-category
+    productDescs: Optional[List[str]] = None       # AIR CONDITIONER / REFRIGERATOR
+    capacityMinTons: Optional[float] = None         # 1.5 → 1.5T+
+    minVspPrice: Optional[float] = None
+    maxVspPrice: Optional[float] = None
+    excludeEol: Optional[bool] = False
+    excludeCustomerGroups: Optional[List[str]] = None
+
+    # Discount disqualifier
+    maxDiscountPercent: Optional[float] = None
+
+    # Role-specific rates (override `rate`)
+    promoterRate: Optional[float] = None
+    managerRate: Optional[float] = None
+    storeStaffRate: Optional[float] = None
+
+    # Minimum monthly units qualifier
+    minMonthlyUnits: Optional[int] = None
+    minMonthlyUnitsAppliesTo: Optional[str] = 'both'  # 'promoter' | 'store_manager' | 'both'
+
+    # Target gate
+    requiresMonthlyTargetMet: Optional[bool] = False
+    requiresMonthlyTargetMetAppliesTo: Optional[str] = 'manager'
+
+    # Penalty modifiers
+    penaltyReductionIfEolBelow: Optional[float] = None       # e.g. 5.0 (%)
+    penaltyReductionIfAttachBelow: Optional[float] = None    # e.g. 25.0 (%)
+    penaltyReductionAttachCategory: Optional[str] = None     # default 'AUDIO & VIDEO'
+    penaltyReductionFactor: Optional[float] = 0.5            # multiplier when triggered
+
+    # Window
     validFrom: str
     validTo: str
     active: bool = True
@@ -183,11 +221,34 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
     doc = {
         'id': str(uuid.uuid4()), 'name': data.name, 'incentiveType': data.incentiveType,
         'rateType': data.rateType, 'applicableTo': data.applicableTo,
+        # v1 matchers
         'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
         'rate': data.rate,
-        'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
+        'slabs': sorted(data.slabs or [], key=lambda s: s.get('minUnits', s.get('minQty', 0))),
         'priceCondition': data.priceCondition or 'none',
         'priceThresholdPercent': data.priceThresholdPercent,
+        # v2 matchers
+        'brands': data.brands or [],
+        'categories': data.categories or [],
+        'productDescs': data.productDescs or [],
+        'capacityMinTons': data.capacityMinTons,
+        'minVspPrice': data.minVspPrice,
+        'maxVspPrice': data.maxVspPrice,
+        'excludeEol': bool(data.excludeEol),
+        'excludeCustomerGroups': data.excludeCustomerGroups or [],
+        'maxDiscountPercent': data.maxDiscountPercent,
+        'promoterRate': data.promoterRate,
+        'managerRate': data.managerRate,
+        'storeStaffRate': data.storeStaffRate,
+        'minMonthlyUnits': data.minMonthlyUnits,
+        'minMonthlyUnitsAppliesTo': data.minMonthlyUnitsAppliesTo or 'both',
+        'requiresMonthlyTargetMet': bool(data.requiresMonthlyTargetMet),
+        'requiresMonthlyTargetMetAppliesTo': data.requiresMonthlyTargetMetAppliesTo or 'manager',
+        'penaltyReductionIfEolBelow': data.penaltyReductionIfEolBelow,
+        'penaltyReductionIfAttachBelow': data.penaltyReductionIfAttachBelow,
+        'penaltyReductionAttachCategory': data.penaltyReductionAttachCategory,
+        'penaltyReductionFactor': data.penaltyReductionFactor if data.penaltyReductionFactor is not None else 0.5,
+        # window
         'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
         'createdAt': datetime.now(timezone.utc).isoformat(),
     }
@@ -199,15 +260,38 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
 @router.put('/admin/incentive-rules/{rule_id}')
 async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
     require_admin(current_user)
-    await db.incentive_rules.update_one({'id': rule_id}, {'$set': {
+    update_fields = {
         'name': data.name, 'incentiveType': data.incentiveType, 'rateType': data.rateType,
         'applicableTo': data.applicableTo,
         'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
-        'rate': data.rate, 'slabs': sorted(data.slabs or [], key=lambda s: s.get('minQty', 0)),
+        'rate': data.rate,
+        'slabs': sorted(data.slabs or [], key=lambda s: s.get('minUnits', s.get('minQty', 0))),
         'priceCondition': data.priceCondition or 'none',
         'priceThresholdPercent': data.priceThresholdPercent,
+        # v2
+        'brands': data.brands or [],
+        'categories': data.categories or [],
+        'productDescs': data.productDescs or [],
+        'capacityMinTons': data.capacityMinTons,
+        'minVspPrice': data.minVspPrice,
+        'maxVspPrice': data.maxVspPrice,
+        'excludeEol': bool(data.excludeEol),
+        'excludeCustomerGroups': data.excludeCustomerGroups or [],
+        'maxDiscountPercent': data.maxDiscountPercent,
+        'promoterRate': data.promoterRate,
+        'managerRate': data.managerRate,
+        'storeStaffRate': data.storeStaffRate,
+        'minMonthlyUnits': data.minMonthlyUnits,
+        'minMonthlyUnitsAppliesTo': data.minMonthlyUnitsAppliesTo or 'both',
+        'requiresMonthlyTargetMet': bool(data.requiresMonthlyTargetMet),
+        'requiresMonthlyTargetMetAppliesTo': data.requiresMonthlyTargetMetAppliesTo or 'manager',
+        'penaltyReductionIfEolBelow': data.penaltyReductionIfEolBelow,
+        'penaltyReductionIfAttachBelow': data.penaltyReductionIfAttachBelow,
+        'penaltyReductionAttachCategory': data.penaltyReductionAttachCategory,
+        'penaltyReductionFactor': data.penaltyReductionFactor if data.penaltyReductionFactor is not None else 0.5,
         'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
-    }})
+    }
+    await db.incentive_rules.update_one({'id': rule_id}, {'$set': update_fields})
     return await db.incentive_rules.find_one({'id': rule_id}, {'_id': 0})
 
 
@@ -569,7 +653,19 @@ async def lock_month_incentives(month: str, current_user: User = Depends(get_cur
         {'$set': {'status': 'Locked', 'lockedBy': current_user.email,
                   'lockedAt': datetime.now(timezone.utc).isoformat()}}
     )
-    return {'success': True, 'locked': result.modified_count}
+    # Auto-publish locked incentives to the payouts pipeline (choice 3c)
+    bridge = await publish_incentives_to_payouts(
+        month,
+        statuses=['Locked'],
+        store_ids=store_ids,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+    )
+    return {
+        'success': True,
+        'locked': result.modified_count,
+        'autoPublishedToPayouts': bridge,
+    }
 
 
 @router.post('/head/approve-incentives')
@@ -612,3 +708,33 @@ async def admin_incentive_overview(month: str = None, current_user: User = Depen
         'approved': approved, 'locked': locked, 'activeSales': sales_count,
         'incentives': incentives,
     }
+
+
+# ==================== ADMIN — PUBLISH TO PAYOUTS BRIDGE ====================
+
+@router.post('/admin/incentives/publish-to-payouts')
+async def admin_publish_to_payouts(
+    month: str,
+    include_projected: bool = False,
+    role: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Manually publish computed incentives → promoter_payouts pipeline.
+
+    Default: only publishes rows in status Locked OR Approved.
+    Pass `include_projected=true` to also publish projected rows (useful
+    for previewing the downstream flow before head approval).
+    """
+    require_admin(current_user)
+    statuses = ['Projected', 'Locked', 'Approved'] if include_projected else ['Locked', 'Approved']
+    if role and role not in ('promoter', 'store_manager'):
+        raise HTTPException(status_code=400, detail='role must be promoter or store_manager')
+
+    result = await publish_incentives_to_payouts(
+        month,
+        statuses=statuses,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        only_role=role,
+    )
+    return result
