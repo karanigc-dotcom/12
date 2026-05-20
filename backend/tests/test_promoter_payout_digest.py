@@ -27,8 +27,20 @@ from services.promoter_payout_digest import (
 )
 
 
-def _async_test(coro):
-    return asyncio.get_event_loop().run_until_complete(coro()) if asyncio.get_event_loop().is_closed() is False else asyncio.run(coro())
+def _async_test(coro_factory):
+    """Run an async coroutine factory using a SHARED process-wide event
+    loop. Motor's db client is bound to whatever loop existed when the
+    first DB call was made; reusing that loop is essential. We create a
+    new loop only if pytest hasn't set one up already, and bind it as
+    the current loop so motor uses it for all subsequent calls."""
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_closed():
+            raise RuntimeError('loop closed')
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop.run_until_complete(coro_factory())
 
 
 # ─── Week window calculation ──────────────────────────────────────────────

@@ -57,6 +57,10 @@ class CancelPayoutIn(BaseModel):
     reason: Optional[str] = ''
 
 
+class MarkPaidIn(BaseModel):
+    ids: List[str]
+
+
 class AccountsExportIn(BaseModel):
     ids: Optional[List[str]] = None  # if provided, export only these; else all 'manager_confirmed'
     markEmailed: bool = True  # mark as emailed after download (audit trail)
@@ -410,7 +414,16 @@ async def incharge_list(
     require_promoter_incharge(current_user)
     query: dict = {}
     if status and status != 'all':
-        query['status'] = status
+        if status == 'sent_to_accounts':
+            # Virtual filter — `manager_confirmed` payouts that have already
+            # been included in an Accounts Excel export (i.e. the bank team
+            # is processing them). Distinct from plain "Confirmed", which
+            # includes recently-confirmed payouts that the incharge hasn't
+            # yet sent to Accounts.
+            query['status'] = 'manager_confirmed'
+            query['emailedToAccountsAt'] = {'$exists': True, '$ne': None}
+        else:
+            query['status'] = status
     if store_id and store_id != 'all':
         query['storeId'] = store_id
     if search:
@@ -429,6 +442,11 @@ async def incharge_list(
     pipeline = [{'$group': {'_id': '$status', 'count': {'$sum': 1}}}]
     counts_raw = await db.promoter_payouts.aggregate(pipeline).to_list(20)
     counts = {c['_id']: c['count'] for c in counts_raw}
+    # Extra "sent_to_accounts" count — manager_confirmed AND already sent.
+    counts['sent_to_accounts'] = await db.promoter_payouts.count_documents({
+        'status': 'manager_confirmed',
+        'emailedToAccountsAt': {'$exists': True, '$ne': None},
+    })
 
     return {'payouts': items, 'counts': counts}
 
@@ -568,6 +586,139 @@ async def accounts_export(
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers=extra_headers,
     )
+
+
+@router.post('/incharge/payouts/mark-paid')
+async def mark_paid(
+    payload: MarkPaidIn,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Bulk-mark a set of `manager_confirmed` payouts as `paid` (after the
+    Accounts team has actually processed the bank transfer offline).
+
+    Side-effects:
+      • Status flips manager_confirmed → paid; `paidAt` and `paidBy` stamped.
+      • Each affected promoter gets a Telegram congrats message with the
+        existing "Open Payouts" deep-link button (so they can tap straight
+        to the Payouts tab and see the new paid status).
+      • Idempotent: payouts already in `paid` status are silently skipped
+        (status mismatch is reported in the response so the incharge knows
+        what actually changed).
+    """
+    require_promoter_incharge(current_user)
+    if not payload.ids:
+        raise HTTPException(status_code=400, detail='No payout IDs provided')
+
+    # Capture base URL so Telegram congrats has a working deep-link.
+    from services.promoter_payout_digest import (
+        _build_inline_keyboard,
+        remember_app_base_url,
+        resolve_app_base_url,
+    )
+    origin = request.headers.get('origin') or request.headers.get('referer', '').split('/api/')[0]
+    if origin:
+        await remember_app_base_url(origin)
+
+    eligible = await db.promoter_payouts.find(
+        {
+            'id': {'$in': payload.ids},
+            'status': 'manager_confirmed',
+            # ── Workflow guard added 26 Feb 2026 ──
+            # Only payouts that have ALREADY been exported in an Accounts
+            # Excel are eligible to be marked Paid. Recently-confirmed
+            # payouts that the incharge hasn't yet sent to Accounts must
+            # NOT slip into a bulk Mark-as-Paid action by accident
+            # (which happened on the first 350-batch upload — additional
+            # confirmations had accumulated in the meantime).
+            'emailedToAccountsAt': {'$exists': True, '$ne': None},
+        },
+        {'_id': 0},
+    ).to_list(len(payload.ids) + 10)
+
+    if not eligible:
+        return {
+            'marked': 0, 'skipped': len(payload.ids),
+            'telegramSent': 0, 'telegramFailures': 0,
+            'note': (
+                'No eligible payouts in the selected set. '
+                'Mark-as-Paid requires status=manager_confirmed AND already '
+                'sent to Accounts via the Accounts Excel export.'
+            ),
+        }
+
+    now_iso = _now()
+    eligible_ids = [p['id'] for p in eligible]
+    await db.promoter_payouts.update_many(
+        {'id': {'$in': eligible_ids}},
+        {'$set': {
+            'status': 'paid',
+            'paidAt': now_iso,
+            'paidBy': current_user.id,
+            'paidByName': current_user.email,
+        }},
+    )
+    await _log_activity_collection(
+        current_user,
+        f'[PAYOUT-PAID] Marked {len(eligible_ids)} payout(s) as paid',
+        eligible_ids,
+    )
+
+    # ── Fan out Telegram congrats to each affected promoter ─────────────
+    base_url = await resolve_app_base_url()
+    keyboard = _build_inline_keyboard(base_url)
+
+    telegram_sent = 0
+    telegram_failures = 0
+    try:
+        from services.telegram import send_to_user
+        for p in eligible:
+            user_id = p.get('promoterUserId')
+            if not user_id:
+                continue
+            try:
+                amount_str = f"₹{int(round(float(p.get('amount') or 0))):,}"
+                narration = (p.get('narration') or '').strip()
+                text = (
+                    "🎉 <b>Payment received!</b>\n\n"
+                    f"Your incentive of <b>{amount_str}</b> has been transferred.\n"
+                    f"<i>{narration}</i>\n\n"
+                    "Open the app to see the updated status."
+                )
+                ok = await send_to_user(
+                    user_id, text,
+                    dedupe_key=f"payout_paid:{p['id']}",
+                    reply_markup=keyboard,
+                )
+                if ok:
+                    telegram_sent += 1
+                else:
+                    telegram_failures += 1
+            except Exception as e:
+                logger.warning('Telegram congrats failed for payout %s: %s', p['id'], e)
+                telegram_failures += 1
+    except Exception as e:
+        logger.warning('Telegram fan-out aborted: %s', e)
+
+    return {
+        'marked': len(eligible_ids),
+        'skipped': len(payload.ids) - len(eligible_ids),
+        'telegramSent': telegram_sent,
+        'telegramFailures': telegram_failures,
+    }
+
+
+async def _log_activity_collection(current_user: User, message: str, ids: list[str]) -> None:
+    """Tiny audit helper. Stores a row in `ig_activity` (the existing
+    bot activity log) so any audit of payout-paid actions is visible
+    alongside other admin activity. Keeps message ≤500 chars."""
+    import uuid as _uuid
+    await db.ig_activity.insert_one({
+        'id': str(_uuid.uuid4()),
+        'kind': 'info',
+        'message': f'{message} by {current_user.email} | ids={",".join(ids[:8])}{"…" if len(ids) > 8 else ""}',
+        'ts': datetime.now(timezone.utc).isoformat(),
+    })
 
 
 # ────────────────────────────────────────────────────────────────────────

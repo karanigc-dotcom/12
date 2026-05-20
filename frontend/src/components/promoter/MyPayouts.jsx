@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { Loader2, Landmark, IndianRupee, Send, CheckCircle, Clock, BadgeCheck, AlertCircle } from 'lucide-react';
+import { Loader2, Landmark, IndianRupee, Send, CheckCircle, Clock, BadgeCheck, AlertCircle, PartyPopper } from 'lucide-react';
 import BankDetailsDialog from './BankDetailsDialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -13,6 +13,7 @@ const STATUS_BADGE = {
   awaiting_promoter: { label: 'Action needed', className: 'bg-amber-100 text-amber-700 border-amber-200', icon: AlertCircle },
   awaiting_manager: { label: 'With Store Manager', className: 'bg-blue-100 text-blue-700 border-blue-200', icon: Clock },
   manager_confirmed: { label: 'Confirmed — payout in progress', className: 'bg-green-100 text-green-700 border-green-200', icon: BadgeCheck },
+  paid: { label: 'Paid', className: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: PartyPopper },
 };
 
 function StatusBadge({ status }) {
@@ -212,6 +213,15 @@ export default function MyPayouts({ bankDetails, onBankSaved, scrollToken = 0 })
                     <p className="text-[11px] text-green-700 bg-green-50 px-2.5 py-1.5 rounded flex items-center gap-1.5">
                       <CheckCircle className="w-3.5 h-3.5" />
                       Confirmed by your manager. Accounts will release the payout.
+                    </p>
+                  )}
+                  {p.status === 'paid' && (
+                    <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded flex items-center gap-1.5" data-testid={`paid-callout-${p.id}`}>
+                      <PartyPopper className="w-3.5 h-3.5" />
+                      <span>
+                        <span className="font-medium">Payment received!</span>{' '}
+                        {p.paidAt && <span>Processed on {formatDate(p.paidAt)}.</span>}
+                      </span>
                     </p>
                   )}
                 </CardContent>

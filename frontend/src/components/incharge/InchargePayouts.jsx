@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { Loader2, Upload, Download, FileSpreadsheet, X, Search, AlertTriangle, Send, BadgeCheck, Clock, Mail, IndianRupee, MessageSquare } from 'lucide-react';
+import { Loader2, Upload, Download, FileSpreadsheet, X, Search, AlertTriangle, Send, BadgeCheck, Clock, Mail, IndianRupee, MessageSquare, CheckCircle2, IndianRupee as Rupee } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -16,6 +16,8 @@ const STATUS_FILTERS = [
   { key: 'awaiting_promoter', label: 'Awaiting Promoter' },
   { key: 'awaiting_manager', label: 'With Manager' },
   { key: 'manager_confirmed', label: 'Confirmed' },
+  { key: 'sent_to_accounts', label: 'Sent to Accounts' },
+  { key: 'paid', label: 'Paid' },
   { key: 'cancelled', label: 'Cancelled' },
 ];
 
@@ -23,6 +25,7 @@ const STATUS_META = {
   awaiting_promoter: { className: 'bg-amber-100 text-amber-700 border-amber-200', icon: Send, label: 'Awaiting Promoter' },
   awaiting_manager: { className: 'bg-blue-100 text-blue-700 border-blue-200', icon: Clock, label: 'With Manager' },
   manager_confirmed: { className: 'bg-green-100 text-green-700 border-green-200', icon: BadgeCheck, label: 'Confirmed' },
+  paid: { className: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: CheckCircle2, label: 'Paid' },
   cancelled: { className: 'bg-gray-100 text-gray-600 border-gray-200', icon: X, label: 'Cancelled' },
 };
 
@@ -66,6 +69,11 @@ export default function InchargePayouts() {
   const [digestSending, setDigestSending] = useState(false);
   const [digestLastRun, setDigestLastRun] = useState(null);
 
+  // Bulk Mark-as-Paid (only available in the Confirmed filter view)
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [markPaidOpen, setMarkPaidOpen] = useState(false);
+  const [markingPaid, setMarkingPaid] = useState(false);
+
   const fetchList = useCallback(async () => {
     setLoading(true);
     try {
@@ -80,6 +88,55 @@ export default function InchargePayouts() {
   }, [statusFilter, search]);
 
   useEffect(() => { fetchList(); }, [fetchList]);
+
+  // Clear selections whenever the filter changes (selected IDs from one
+  // filter wouldn't make sense in another — e.g. selected confirmed rows
+  // disappear when switching to the cancelled tab).
+  useEffect(() => { setSelectedIds(new Set()); }, [statusFilter, search]);
+
+  const toggleSelect = (id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = (visiblePayouts) => {
+    // Only payouts that are BOTH manager_confirmed AND already-sent-to-
+    // Accounts qualify for Mark-as-Paid. Confirmed-but-not-yet-sent must
+    // not be selectable — otherwise the next bulk action would
+    // accidentally mark them Paid even though they were never on the
+    // bank's worklist.
+    const eligibleIds = visiblePayouts
+      .filter(p => p.status === 'manager_confirmed' && p.emailedToAccountsAt)
+      .map(p => p.id);
+    setSelectedIds(prev => {
+      const allSelected = eligibleIds.length > 0 && eligibleIds.every(id => prev.has(id));
+      if (allSelected) return new Set();
+      return new Set(eligibleIds);
+    });
+  };
+
+  const handleMarkPaid = async () => {
+    if (selectedIds.size === 0) return;
+    setMarkingPaid(true);
+    try {
+      const r = await axios.post(`${API}/incharge/payouts/mark-paid`, {
+        ids: Array.from(selectedIds),
+      });
+      const { marked, skipped, telegramSent, telegramFailures } = r.data;
+      toast.success(
+        `Marked ${marked} payout(s) as Paid${skipped ? ` · ${skipped} skipped (not in Confirmed status)` : ''} · Telegram ${telegramSent}/${marked} sent${telegramFailures ? ` · ${telegramFailures} failed` : ''}`,
+        { duration: 7000 },
+      );
+      setSelectedIds(new Set());
+      setMarkPaidOpen(false);
+      fetchList();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Failed to mark payouts as paid');
+    } finally { setMarkingPaid(false); }
+  };
 
   // Fetch last digest-run summary so we can show a small badge below.
   const fetchDigestLastRun = useCallback(async () => {
@@ -357,54 +414,126 @@ export default function InchargePayouts() {
           <p className="text-sm">No payouts to show</p>
         </CardContent></Card>
       ) : (
-        <div className="bg-white rounded-lg border border-border overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted text-muted-foreground">
-              <tr>
-                <th className="text-left px-3 py-2 font-medium">Promoter</th>
-                <th className="text-left px-3 py-2 font-medium">Store</th>
-                <th className="text-left px-3 py-2 font-medium">Narration</th>
-                <th className="text-right px-3 py-2 font-medium">Amount</th>
-                <th className="text-left px-3 py-2 font-medium">Status</th>
-                <th className="text-left px-3 py-2 font-medium">Updated</th>
-                <th className="text-right px-3 py-2 font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePayouts.map(p => {
-                const latest = p.managerConfirmedAt || p.promoterClickedAt || p.uploadedAt;
-                return (
-                  <tr key={p.id} className="border-t border-border" data-testid={`incharge-payout-${p.id}`}>
-                    <td className="px-3 py-2">
-                      <div className="font-medium">{p.promoterName || '—'}</div>
-                      <div className="text-[10px] text-muted-foreground">@{p.promoterLoginId}</div>
-                    </td>
-                    <td className="px-3 py-2 text-xs">
-                      <div>{p.storeName || '—'}</div>
-                      <div className="text-[10px] text-muted-foreground">{p.storeId}</div>
-                    </td>
-                    <td className="px-3 py-2 text-xs max-w-xs">{p.narration}</td>
-                    <td className="px-3 py-2 text-right font-medium">{formatINR(p.amount)}</td>
-                    <td className="px-3 py-2"><StatusPill status={p.status} /></td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(latest)}</td>
-                    <td className="px-3 py-2 text-right">
-                      {p.status === 'awaiting_promoter' && (
-                        <Button size="sm" variant="outline" className="text-red-700 border-red-200 hover:bg-red-50" onClick={() => setCancelTarget(p)} data-testid={`cancel-payout-${p.id}`}>
-                          <X className="w-3 h-3 mr-1" />Cancel
-                        </Button>
-                      )}
-                      {p.emailedToAccountsAt && (
-                        <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-[10px]">
-                          Sent to Accounts
-                        </Badge>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* Bulk Mark-as-Paid toolbar — only shows when 1+ confirmed rows
+              are selected. Sticky to the top of the viewport so it stays
+              visible while the user scrolls through a long list. */}
+          {selectedIds.size > 0 && (
+            <div className="sticky top-0 z-10 -mx-2 px-2 py-2 bg-emerald-50 border border-emerald-200 rounded-md flex items-center justify-between shadow-sm" data-testid="bulk-paid-toolbar">
+              <div className="text-sm">
+                <span className="font-medium text-emerald-800">{selectedIds.size}</span>
+                <span className="text-emerald-700"> payout(s) selected</span>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())} data-testid="bulk-paid-clear">
+                  Clear
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={() => setMarkPaidOpen(true)}
+                  data-testid="bulk-mark-paid-btn"
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />Mark as Paid
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white rounded-lg border border-border overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  {/* Checkbox column — only meaningful when the row is
+                      both Confirmed AND already sent to Accounts. Header
+                      check toggles select-all of those eligible rows. */}
+                  <th className="text-center px-3 py-2 font-medium w-10">
+                    {visiblePayouts.some(p => p.status === 'manager_confirmed' && p.emailedToAccountsAt) && (
+                      <input
+                        type="checkbox"
+                        className="cursor-pointer"
+                        checked={
+                          visiblePayouts
+                            .filter(p => p.status === 'manager_confirmed' && p.emailedToAccountsAt)
+                            .every(p => selectedIds.has(p.id))
+                          && visiblePayouts.some(p => p.status === 'manager_confirmed' && p.emailedToAccountsAt)
+                        }
+                        onChange={() => toggleSelectAll(visiblePayouts)}
+                        data-testid="select-all-confirmed"
+                        title="Select all Sent-to-Accounts payouts on this page"
+                      />
+                    )}
+                  </th>
+                  <th className="text-left px-3 py-2 font-medium">Promoter</th>
+                  <th className="text-left px-3 py-2 font-medium">Store</th>
+                  <th className="text-left px-3 py-2 font-medium">Narration</th>
+                  <th className="text-right px-3 py-2 font-medium">Amount</th>
+                  <th className="text-left px-3 py-2 font-medium">Status</th>
+                  <th className="text-left px-3 py-2 font-medium">Updated</th>
+                  <th className="text-right px-3 py-2 font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiblePayouts.map(p => {
+                  const latest = p.paidAt || p.managerConfirmedAt || p.promoterClickedAt || p.uploadedAt;
+                  // Eligibility for bulk Mark-as-Paid:
+                  // Must be `manager_confirmed` AND already sent in an
+                  // Accounts Excel export (the bank has the file).
+                  const isSelectable = p.status === 'manager_confirmed' && p.emailedToAccountsAt;
+                  const isSelected = selectedIds.has(p.id);
+                  return (
+                    <tr
+                      key={p.id}
+                      className={`border-t border-border ${isSelected ? 'bg-emerald-50/40' : ''}`}
+                      data-testid={`incharge-payout-${p.id}`}
+                    >
+                      <td className="text-center px-3 py-2">
+                        {isSelectable && (
+                          <input
+                            type="checkbox"
+                            className="cursor-pointer"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(p.id)}
+                            data-testid={`select-payout-${p.id}`}
+                          />
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{p.promoterName || '—'}</div>
+                        <div className="text-[10px] text-muted-foreground">@{p.promoterLoginId}</div>
+                      </td>
+                      <td className="px-3 py-2 text-xs">
+                        <div>{p.storeName || '—'}</div>
+                        <div className="text-[10px] text-muted-foreground">{p.storeId}</div>
+                      </td>
+                      <td className="px-3 py-2 text-xs max-w-xs">{p.narration}</td>
+                      <td className="px-3 py-2 text-right font-medium">{formatINR(p.amount)}</td>
+                      <td className="px-3 py-2"><StatusPill status={p.status} /></td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(latest)}</td>
+                      <td className="px-3 py-2 text-right">
+                        {p.status === 'awaiting_promoter' && (
+                          <Button size="sm" variant="outline" className="text-red-700 border-red-200 hover:bg-red-50" onClick={() => setCancelTarget(p)} data-testid={`cancel-payout-${p.id}`}>
+                            <X className="w-3 h-3 mr-1" />Cancel
+                          </Button>
+                        )}
+                        {p.status === 'paid' && p.paidAt && (
+                          <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-[10px]">
+                            Paid {formatDate(p.paidAt)}
+                          </Badge>
+                        )}
+                        {p.status === 'manager_confirmed' && p.emailedToAccountsAt && (
+                          <Badge className="bg-sky-100 text-sky-700 border-sky-200 text-[10px]">
+                            Sent to Accounts
+                          </Badge>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {/* Cancel dialog */}
@@ -493,6 +622,45 @@ export default function InchargePayouts() {
               {digestSending
                 ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Sending…</>
                 : <><Send className="w-4 h-4 mr-2" />Send Now to All</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mark-as-Paid confirmation dialog */}
+      <Dialog open={markPaidOpen} onOpenChange={setMarkPaidOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700">
+              <CheckCircle2 className="w-5 h-5" />Mark {selectedIds.size} payout(s) as Paid
+            </DialogTitle>
+            <DialogDescription>
+              This will flip the selected payouts from Sent-to-Accounts → <span className="font-medium">Paid</span> and
+              send a Telegram congrats message to each promoter (if they've linked Telegram).
+              Only payouts already exported in an Accounts Excel are eligible — newly-confirmed
+              payouts that haven't been sent to Accounts yet are silently skipped.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="bg-emerald-50 border border-emerald-200 rounded p-3 text-xs text-emerald-800 space-y-1">
+            <div><span className="font-medium">Total selected:</span> {selectedIds.size}</div>
+            <div>
+              <span className="font-medium">Total amount:</span>{' '}
+              {formatINR(visiblePayouts.filter(p => selectedIds.has(p.id)).reduce((s, p) => s + (p.amount || 0), 0))}
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setMarkPaidOpen(false)} disabled={markingPaid}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleMarkPaid}
+              disabled={markingPaid}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              data-testid="bulk-mark-paid-confirm-btn"
+            >
+              {markingPaid
+                ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Marking…</>
+                : <><CheckCircle2 className="w-4 h-4 mr-2" />Confirm — Mark as Paid</>}
             </Button>
           </DialogFooter>
         </DialogContent>

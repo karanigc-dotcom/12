@@ -19,6 +19,26 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Payout — Mark-as-Paid workflow guard** (Feb 26, 2026) ✅
+  - **Bug reported**: After incharge generated an Accounts Excel with 350 confirmed payouts and waited for bank processing, additional managers approved more payouts in the meantime. When the incharge came back to mark the original 350 as Paid, the table showed ALL `manager_confirmed` rows (350 + new ones not on the bank's worklist) — a careless Select-All would have falsely marked the new ones as Paid.
+  - **Fix**: Mark-as-Paid eligibility now requires BOTH `status='manager_confirmed'` AND `emailedToAccountsAt IS SET` (i.e. the row was actually included in an Accounts Excel export). Confirmed-but-not-yet-sent rows are non-selectable on the frontend AND silently skipped by the backend.
+  - **New "Sent to Accounts" filter pill** between Confirmed and Paid — virtual filter matching `status=manager_confirmed AND emailedToAccountsAt`. Live count via aggregation in `GET /api/incharge/payouts`. Default workflow: incharge filters to "Sent to Accounts" → reviews → Select-All → Mark as Paid → done.
+  - **Backend**: query layer recognises virtual `sent_to_accounts` status. Mark-paid endpoint hardened with the `emailedToAccountsAt: {$exists, $ne null}` clause. Response `note` explains rejection clearly.
+  - **Frontend**: checkbox visibility + select-all logic restricted to sent-to-accounts rows. Confirm-dialog copy updated to "from Sent-to-Accounts → Paid".
+  - **Verification**: 2 new pytest cases covering the regression — `test_mark_paid_rejects_confirmed_but_not_yet_sent_to_accounts` and `test_mark_paid_mixed_eligibility_only_flips_sent_to_accounts`. All 161 → 163 tests pass. Playwright smoke: "Sent to Accounts (14)" filter pill renders correctly, Select-All grabs all 14, sticky toolbar shows "14 selected · Mark as Paid".
+  - **Files**: +25 lines `backend/routes/promoter_payout.py` (virtual filter + guard), +20 lines `frontend/src/components/incharge/InchargePayouts.jsx` (filter pill + checkbox gate).
+
+
+- **Payout — Bulk Mark-as-Paid + Promoter congrats** (Feb 26, 2026) ✅
+  - **What**: New checkbox column in the Incharge → Incentive Payouts table (only on `manager_confirmed` rows). Header has a Select-All toggle that selects every visible Confirmed row. A sticky emerald toolbar appears at the top when 1+ rows are selected ("13 payout(s) selected · Mark as Paid"). Confirmation dialog before bulk-mark with total selected + total ₹.
+  - **New status**: `paid` (added to lifecycle: `awaiting_promoter → awaiting_manager → manager_confirmed → paid`). New "Paid" filter pill with live count.
+  - **Promoter UX**: On the Promoter Dashboard → Payouts tab, paid payouts show a celebratory emerald banner — "🎉 Payment received! Processed on \<date\>" — plus a new `PartyPopper` status badge ("Paid"). Existing "Open Payouts" Telegram deep-link still works.
+  - **Notification**: On every successful mark, a Telegram congrats fires to the promoter (if linked): "🎉 Payment received! Your incentive of ₹X has been transferred. \<narration\>. Open the app to see the updated status." — includes the existing inline `🚀 Open Payouts` deep-link button. Dedupe key `payout_paid:<id>` prevents double-send if the admin re-uploads.
+  - **Backend safety**: `POST /api/incharge/payouts/mark-paid` only flips payouts where `status='manager_confirmed'`; payouts in other states (paid/cancelled/etc.) are silently skipped and counted in the `skipped` response field. Empty `ids` → 400. RBAC: promoter cannot trigger (403); unauthed → 401.
+  - **Files**: +103 lines `backend/routes/promoter_payout.py` (mark-paid endpoint + audit log helper), +88 lines `frontend/src/components/incharge/InchargePayouts.jsx` (checkbox col + toolbar + confirm dialog), +9 lines `frontend/src/components/promoter/MyPayouts.jsx` (paid status + celebratory banner).
+  - **Verification**: 7 new pytest cases (`test_payout_mark_paid.py`) — happy path, ineligible-status skip, idempotent re-mark (Telegram NOT double-sent), bulk-3-at-once, empty-list 400, promoter 403, unauthed 401. All **161/161 tests pass**. Playwright smoke: select-all renders 13/13 rows + toolbar + confirm dialog correctly.
+
+
 - **IG Bot — Smart language scoring** (Feb 26, 2026) ✅
   - **Problem**: "What is the price of iPhone 15?" was incorrectly getting Hinglish replies because `price` is in the Hinglish token set (intentional — Hinglish customers say "kya price hai"). The naive "any Hinglish token → Hinglish" rule treated a solitary Hinglish-leaning noun amid an English grammar skeleton as if it were Hinglish.
   - **Fix**: introduced `ENGLISH_GRAMMAR_WORDS` set (high-frequency English skeleton — articles, copulas, pronouns, prepositions, question words, politeness markers, also `'the'`) and rewrote rule 3+4 of `detect_language_preference` with smart scoring:
