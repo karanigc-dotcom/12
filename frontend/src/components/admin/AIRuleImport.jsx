@@ -83,6 +83,38 @@ export default function AIRuleImport() {
 
   useEffect(() => { fetchRecent(); }, [fetchRecent]);
 
+  const POLL_INTERVAL_MS = 4000;
+  const POLL_MAX_TRIES = 75; // ~5 minutes
+
+  const pollSession = async (id) => {
+    for (let i = 0; i < POLL_MAX_TRIES; i++) {
+      try {
+        const r = await axios.get(`${API}/admin/incentive/rule-sessions/${id}`);
+        const status = r.data.status;
+        if (status === 'completed') {
+          setRules(r.data.rules || []);
+          toast.success(`AI extracted ${(r.data.rules || []).length} rules via ${r.data.modelUsed || 'AI'}`);
+          fetchRecent();
+          return true;
+        }
+        if (status === 'failed') {
+          const err = r.data.error || 'AI parsing failed';
+          toast.error(err, { duration: 12000 });
+          if (r.data.errorDetail?.attempts) {
+            console.error('AI parse attempts:', r.data.errorDetail.attempts);
+          }
+          return false;
+        }
+        // status === 'parsing' → keep polling
+      } catch (e) {
+        console.warn('Poll error', e);
+      }
+      await new Promise(res => setTimeout(res, POLL_INTERVAL_MS));
+    }
+    toast.error('AI parser timed out after 5 minutes. Try again or paste rules as text.', { duration: 12000 });
+    return false;
+  };
+
   const uploadFile = async (file) => {
     if (!file) return;
     const ok = ['.pptx', '.pdf', '.txt', '.md'].some(ext => file.name.toLowerCase().endsWith(ext));
@@ -96,15 +128,21 @@ export default function AIRuleImport() {
     try {
       const r = await axios.post(`${API}/admin/incentive/rules-from-document`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 300000,
+        timeout: 60000,
       });
-      setSessionId(r.data.sessionId);
-      setRules(r.data.rules || []);
+      const id = r.data.sessionId;
+      setSessionId(id);
+      setRules([]);
       setChatHistory([]);
-      toast.success(`AI extracted ${r.data.ruleCount} rules`);
-      fetchRecent();
+      toast.info(`Parsing ${file.name} — extracted ${r.data.extractedTextChars} characters. AI is reading…`, { duration: 6000 });
+      await pollSession(id);
     } catch (e) {
-      toast.error(e.response?.data?.detail?.message || e.response?.data?.detail || 'Parse failed');
+      const detail = e.response?.data?.detail;
+      const msg = (typeof detail === 'object' && detail?.message) ? detail.message
+        : (typeof detail === 'string') ? detail
+        : (e.code === 'ECONNABORTED' ? 'Upload request timed out' : e.message);
+      toast.error(msg, { duration: 10000 });
+      console.error('AI parse failed', e.response?.data || e);
     } finally { setBusy(false); }
   };
 
@@ -115,14 +153,22 @@ export default function AIRuleImport() {
     }
     setBusy(true);
     try {
-      const r = await axios.post(`${API}/admin/incentive/rules-from-text`, { text: textInput });
-      setSessionId(r.data.sessionId);
-      setRules(r.data.rules || []);
+      const r = await axios.post(`${API}/admin/incentive/rules-from-text`, { text: textInput }, {
+        timeout: 60000,
+      });
+      const id = r.data.sessionId;
+      setSessionId(id);
+      setRules([]);
       setChatHistory([]);
-      toast.success(`AI extracted ${r.data.ruleCount} rules`);
-      fetchRecent();
+      toast.info('AI is reading your text — usually 10–30 seconds…', { duration: 6000 });
+      await pollSession(id);
     } catch (e) {
-      toast.error(e.response?.data?.detail?.message || e.response?.data?.detail || 'Parse failed');
+      const detail = e.response?.data?.detail;
+      const msg = (typeof detail === 'object' && detail?.message) ? detail.message
+        : (typeof detail === 'string') ? detail
+        : e.message;
+      toast.error(msg, { duration: 10000 });
+      console.error('AI parse failed', e.response?.data || e);
     } finally { setBusy(false); }
   };
 
@@ -213,7 +259,7 @@ export default function AIRuleImport() {
               className="w-full"
             >
               {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}
-              {busy ? 'AI parsing… (15–60s)' : 'Choose file'}
+              {busy ? 'AI parsing in background…' : 'Choose file'}
             </Button>
           </CardContent>
         </Card>

@@ -19,6 +19,18 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **AI Rule Parser — async/background mode + multi-model fallback** (Feb 26, 2026, this session) ✅
+  - **Issue reported**: user uploaded their actual `Incentive_Scheme_Presentation.pptx` and "nothing happened" — UI sat silent.
+  - **Root cause**: a) GPT-5.2 upstream returned **502 BadGateway** on the full PPT (Emergent/OpenAI proxy issue), b) the preview ingress has a hard **60 s request-response ceiling** that's shorter than the GPT call latency (90-180 s), so the synchronous endpoint never reached the user even when the AI eventually succeeded.
+  - **Fix 1 — Async/background pipeline**: `POST /admin/incentive/rules-from-document` (and `…/rules-from-text`) now return a `sessionId` + `status: 'parsing'` in ~100 ms. The actual LLM call is fired off as a fully-detached `asyncio.create_task`. The frontend polls `GET /admin/incentive/rule-sessions/{id}` every 4 s and renders the rules the moment `status` flips to `'completed'`. Bypasses the 60 s ingress timeout entirely.
+  - **Fix 2 — Multi-model fallback chain**: `gpt-4o` → `gpt-5.2` → `gpt-4o-mini`. Claude was tested but is currently blocked at the Emergent LLM gateway level for OpenAI-compatible routing. Each failed attempt is recorded on the session so admin can see which model finally succeeded.
+  - **Fix 3 — Frontend polling UX**: spinner stays active during background work; toast shows "Parsing {filename} — extracted N characters. AI is reading…" then a success toast with the model used; failure toasts now show the structured `detail.message` (10 s duration) instead of generic "Parse failed".
+  - **Fix 4 — Smaller payload**: text truncated 60k → 30k chars to avoid the upstream blowups GPT-5.2 was throwing on the full PPT.
+  - **End-to-end verified**: user's actual PPT now parses correctly — `openai/gpt-4o → 10 rules` in ~30 s. Synthetic text test (3 incentive rules) parses in **8 seconds** through the UI. Toast/session UI confirmed via screenshot.
+  - **Tests**: `tests/test_phase_abc_e2e.py` all 21 still pass (they tested admin gates + 404 cases, response shape change is non-breaking for those checks).
+  - **Files**: `routes/incentive_ai.py` (refactored: split sync endpoint into immediate-return + `_run_parse_background` task helper; added multi-attempt logging on session; widened model chain), `components/admin/AIRuleImport.jsx` (added `pollSession` helper + better error toasts + status-aware busy state).
+
+## Recent Changes (Feb 2026)
 - **Production-scale dogfooding seed: Auto-create masters + bulk import** (Feb 26, 2026, this session) ✅
   - **Backend** — new admin endpoint `POST /api/sales/admin/auto-create-masters` (`routes/sales_ingest.py`):
     - Reads the most-recent (or specified) Sales upload's `unknownBranches` + `unknownPromoters` (now persisted on `sales_upload_audit` with branch-name + salesperson-name maps).

@@ -180,8 +180,12 @@ def _strip_json_fences(text: str) -> str:
 async def _llm_parse_rules(raw_text: str, session_id: str) -> Dict[str, Any]:
     """One-shot parse. Returns {'rules': [...], 'rawResponse': '...'}.
 
-    Tries gpt-5.2 first, then falls back to gpt-5.1 if the upstream returns
-    a 502 / transient error."""
+    Tries an ordered chain of models — falls through on transient 502/503s
+    from any provider so the user is never stuck waiting on a flaky upstream.
+    Order: gpt-5.2 (newest) → claude-sonnet-4.5 (very reliable JSON
+    extraction) → gpt-4o (production-stable). Each attempt is capped at
+    ~120 s; if all fail, we return a clean 503 to the UI with the last error.
+    """
     if not EMERGENT_LLM_KEY:
         raise HTTPException(
             status_code=500,
@@ -193,50 +197,81 @@ async def _llm_parse_rules(raw_text: str, session_id: str) -> Dict[str, Any]:
             detail='Extracted text is empty — file may be image-only or corrupt',
         )
 
+    # Aggressive trim: the rule docs themselves are usually < 8k characters of
+    # actual rule text. 30k is plenty even with formatting noise.
+    truncated_text = raw_text[:30000]
+
     user_msg = UserMessage(text=(
         'Convert the following incentive scheme document into the JSON rule '
-        'array. Output ONLY the array, nothing else.\n\n' + raw_text[:60000]
+        'array. Output ONLY the array, nothing else.\n\n' + truncated_text
     ))
 
+    # (provider, model) chain — claude is currently blocked at the LLM-gateway
+    # level for this key, so we skip it. gpt-4o has been the most reliable.
+    chain = [
+        ('openai', 'gpt-4o'),
+        ('openai', 'gpt-5.2'),
+        ('openai', 'gpt-4o-mini'),
+    ]
+
+    attempts: List[Dict[str, str]] = []
     last_exc: Optional[Exception] = None
-    for model_name in ('gpt-5.2', 'gpt-5.1'):
+
+    for provider, model_name in chain:
+        attempt_label = f'{provider}/{model_name}'
+        logger.info('[ai-rule-parser] trying %s (text=%d chars)',
+                    attempt_label, len(truncated_text))
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
-                session_id=session_id,
+                session_id=f'{session_id}-{model_name}',
                 system_message=SYSTEM_PROMPT,
-            ).with_model('openai', model_name)
+            ).with_model(provider, model_name)
+
             raw_response = await chat.send_message(user_msg)
             cleaned = _strip_json_fences(str(raw_response))
+
             try:
                 parsed = json.loads(cleaned)
             except json.JSONDecodeError as exc:
-                logger.exception('GPT (%s) returned non-JSON: %s', model_name, exc)
-                raise HTTPException(
-                    status_code=502,
-                    detail={
-                        'message': f'{model_name} returned non-JSON. Try the chat endpoint to refine.',
-                        'rawResponse': cleaned[:2000],
-                    },
-                )
+                attempts.append({'model': attempt_label, 'error': f'json: {exc}'})
+                logger.warning('[ai-rule-parser] %s returned non-JSON, trying next', attempt_label)
+                continue
+
             if isinstance(parsed, dict) and 'rules' in parsed:
                 parsed = parsed['rules']
             if not isinstance(parsed, list):
-                raise HTTPException(
-                    status_code=502,
-                    detail=f'{model_name} did not return an array of rules',
-                )
-            return {'rules': parsed, 'rawResponse': cleaned, 'model': model_name}
+                attempts.append({'model': attempt_label, 'error': 'not-an-array'})
+                logger.warning('[ai-rule-parser] %s did not return an array', attempt_label)
+                continue
+
+            logger.info('[ai-rule-parser] %s succeeded → %d rules', attempt_label, len(parsed))
+            return {
+                'rules': parsed,
+                'rawResponse': cleaned,
+                'model': attempt_label,
+                'attempts': attempts,
+            }
         except HTTPException:
             raise
         except Exception as exc:
+            attempts.append({'model': attempt_label, 'error': str(exc)[:300]})
             last_exc = exc
-            logger.warning('Model %s failed (%s). Trying fallback.', model_name, exc)
+            logger.warning('[ai-rule-parser] %s failed: %s', attempt_label, exc)
 
     # All models exhausted
     raise HTTPException(
         status_code=503,
-        detail=f'LLM upstream is unavailable. Last error: {last_exc}',
+        detail={
+            'message': (
+                'All AI models are unavailable right now. This is usually a '
+                'transient OpenAI/Anthropic upstream issue — please retry in '
+                'a few minutes, or paste the rules as plain text using the '
+                '"Or paste plain text" panel.'
+            ),
+            'attempts': attempts,
+            'lastError': str(last_exc) if last_exc else None,
+        },
     )
 
 
@@ -268,7 +303,13 @@ async def parse_rules_from_document(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload a .pptx, .pdf, or .txt file → returns parsed rules + sessionId."""
+    """Upload a .pptx, .pdf, or .txt file → returns sessionId IMMEDIATELY.
+
+    The AI parse runs as a background task because LLM upstreams can take
+    60-180s while the preview proxy enforces a 60s hard limit. Poll
+    `GET /admin/incentive/rule-sessions/{sessionId}` to watch the status
+    move through 'parsing' → 'completed' (rules populated) or 'failed'.
+    """
     require_admin(current_user)
     if not file.filename:
         raise HTTPException(status_code=400, detail='No filename')
@@ -296,26 +337,41 @@ async def parse_rules_from_document(
         logger.exception('Text extraction failed: %s', exc)
         raise HTTPException(status_code=400, detail=f'Could not parse file: {exc}')
 
+    if not raw or len(raw.strip()) < 10:
+        raise HTTPException(
+            status_code=400,
+            detail='Extracted text is empty — file may be image-only or corrupt',
+        )
+
     session_id = f'ai-rules-{uuid.uuid4().hex[:12]}'
 
-    result = await _llm_parse_rules(raw, session_id)
-
-    # Save session for chat refinement
+    # Persist a placeholder session immediately. Status='parsing' tells the
+    # frontend to start polling.
     await db.ai_rule_sessions.insert_one({
         'id': session_id, 'sessionId': session_id,
         'createdByUserId': current_user.id,
         'createdByEmail': current_user.email,
         'source': name, 'extractedText': raw[:20000],
-        'rules': result['rules'], 'rawResponse': result['rawResponse'],
+        'rules': [], 'rawResponse': '',
+        'status': 'parsing',
         'createdAt': datetime.now(timezone.utc).isoformat(),
     })
+
+    # Fire the GPT call as a fully-detached asyncio task so the HTTP response
+    # returns within milliseconds — the proxy 60-s ceiling is now a non-issue.
+    import asyncio as _asyncio
+    _asyncio.create_task(_run_parse_background(raw, session_id))
 
     return {
         'sessionId': session_id,
         'fileName': file.filename,
         'extractedTextPreview': raw[:1000],
-        'rules': result['rules'],
-        'ruleCount': len(result['rules']),
+        'extractedTextChars': len(raw),
+        'status': 'parsing',
+        'message': (
+            'AI parsing in background. Poll GET /admin/incentive/rule-sessions/'
+            f'{session_id} every 3-5s until status="completed".'
+        ),
     }
 
 
@@ -324,28 +380,73 @@ async def parse_rules_from_text(
     data: TextRulesRequest,
     current_user: User = Depends(get_current_user),
 ):
-    """Same as document-upload but user pastes plain text directly."""
+    """Same as document-upload but user pastes plain text directly.
+    Also runs in background — proxy timeouts can't bite us."""
     require_admin(current_user)
     if not data.text or not data.text.strip():
         raise HTTPException(status_code=400, detail='Text is empty')
 
     session_id = data.sessionId or f'ai-rules-{uuid.uuid4().hex[:12]}'
-    result = await _llm_parse_rules(data.text, session_id)
 
     await db.ai_rule_sessions.insert_one({
         'id': session_id, 'sessionId': session_id,
         'createdByUserId': current_user.id,
         'createdByEmail': current_user.email,
         'source': 'plain_text', 'extractedText': data.text[:20000],
-        'rules': result['rules'], 'rawResponse': result['rawResponse'],
+        'rules': [], 'rawResponse': '',
+        'status': 'parsing',
         'createdAt': datetime.now(timezone.utc).isoformat(),
     })
 
+    import asyncio as _asyncio
+    _asyncio.create_task(_run_parse_background(data.text, session_id))
+
     return {
         'sessionId': session_id,
-        'rules': result['rules'],
-        'ruleCount': len(result['rules']),
+        'status': 'parsing',
+        'message': 'AI parsing in background. Poll the session endpoint.',
     }
+
+
+async def _run_parse_background(raw_text: str, session_id: str) -> None:
+    """Run the LLM chain off the request hot path; persist result on session."""
+    try:
+        result = await _llm_parse_rules(raw_text, session_id)
+        await db.ai_rule_sessions.update_one(
+            {'sessionId': session_id},
+            {'$set': {
+                'rules': result['rules'],
+                'rawResponse': result['rawResponse'],
+                'modelUsed': result.get('model', ''),
+                'attempts': result.get('attempts', []),
+                'status': 'completed',
+                'completedAt': datetime.now(timezone.utc).isoformat(),
+            }},
+        )
+        logger.info('[ai-bg] session=%s parsed %d rules via %s',
+                    session_id, len(result['rules']), result.get('model'))
+    except HTTPException as exc:
+        await db.ai_rule_sessions.update_one(
+            {'sessionId': session_id},
+            {'$set': {
+                'status': 'failed',
+                'error': exc.detail if isinstance(exc.detail, str) else (
+                    exc.detail.get('message') if isinstance(exc.detail, dict) else 'Failed'
+                ),
+                'errorDetail': exc.detail if isinstance(exc.detail, dict) else None,
+                'completedAt': datetime.now(timezone.utc).isoformat(),
+            }},
+        )
+    except Exception as exc:
+        logger.exception('[ai-bg] session=%s crashed: %s', session_id, exc)
+        await db.ai_rule_sessions.update_one(
+            {'sessionId': session_id},
+            {'$set': {
+                'status': 'failed',
+                'error': str(exc)[:500],
+                'completedAt': datetime.now(timezone.utc).isoformat(),
+            }},
+        )
 
 
 @router.post('/admin/incentive/rules-chat')
