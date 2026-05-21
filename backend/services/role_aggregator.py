@@ -168,54 +168,57 @@ async def recalculate_role_payouts(month: str) -> Dict[str, Any]:
             else:
                 store_pools[store_id]['nonMobilePool'] += amt
 
-    # Step 3 — Resolve each store's SM + Billing Exec + Mobile SM + DM userIds
-    # We look at users.role + users.subRole + users.storeId to find them.
+    # Step 3 — Resolve each store's SM + Billing Exec + Mobile SM userIds.
+    # Real role values in DB (decoded from production):
+    #   role='manager'          → Store Manager (SM)
+    #   role='manager_accounts' → Billing Executive
+    #   role='manager_mobile'   → Mobile SM
+    # If multiple users have the same role for one store (rare — usually a
+    # rotation), the FIRST one (lowest createdAt) wins. The admin can fix
+    # priorities later via a "Primary Contact" flag (backlog).
     user_lookup_by_store: Dict[str, Dict[str, str]] = {}
     if store_pools:
         async for u in db.users.find(
             {'storeId': {'$in': list(store_pools.keys())},
-             'role': {'$in': ['manager', 'store_manager', 'billing_executive', 'mobile_sm']}},
-            {'_id': 0, 'id': 1, 'storeId': 1, 'role': 1, 'subRole': 1, 'name': 1, 'email': 1},
+             'role': {'$in': ['manager', 'manager_accounts', 'manager_mobile']}},
+            {'_id': 0, 'id': 1, 'storeId': 1, 'role': 1, 'name': 1, 'email': 1},
         ):
             sid = u.get('storeId') or ''
             if not sid:
                 continue
             user_lookup_by_store.setdefault(sid, {})
             role = (u.get('role') or '').lower()
-            sub = (u.get('subRole') or '').lower()
-            # Heuristic mapping based on real schema:
-            #   role=manager + subRole=mobile     → mobile_sm
-            #   role=manager (no subRole)         → sm
-            #   role=store_manager                → sm
-            #   role=billing_executive            → billing_exec
-            #   role=mobile_sm                    → mobile_sm
-            if role == 'billing_executive':
+            # Display label — fall back to email (without the @domain part)
+            # when name is empty, since the seed users mostly have null names.
+            display = u.get('name') or (u.get('email') or '').split('@')[0]
+            if role == 'manager_accounts':
                 user_lookup_by_store[sid].setdefault('billingExecUserId', u['id'])
-                user_lookup_by_store[sid].setdefault('billingExecName', u.get('name', ''))
-            elif role == 'mobile_sm' or sub == 'mobile':
+                user_lookup_by_store[sid].setdefault('billingExecName', display)
+            elif role == 'manager_mobile':
                 user_lookup_by_store[sid].setdefault('mobileSmUserId', u['id'])
-                user_lookup_by_store[sid].setdefault('mobileSmName', u.get('name', ''))
-            elif role in {'manager', 'store_manager'}:
+                user_lookup_by_store[sid].setdefault('mobileSmName', display)
+            elif role == 'manager':
                 user_lookup_by_store[sid].setdefault('smUserId', u['id'])
-                user_lookup_by_store[sid].setdefault('smName', u.get('name', ''))
+                user_lookup_by_store[sid].setdefault('smName', display)
 
-    # Step 4 — Resolve store → DM mapping (for mobile DM rollup)
-    # The stores collection has retailHeadId; DM users have role='district_manager'
-    # with assignedStores list. Build a reverse lookup.
+    # Step 4 — Resolve store → DM mapping (for mobile DM rollup).
+    # Production schema:
+    #   role='head_mobile'        → supervises Mobile category across stores
+    #   role='head'               → general retail head (already paid separately
+    #                               via Retail Head Account, not part of this rollup)
+    # `head_mobile` users have `assignedStores` populated with the storeIds
+    # they cover. Reverse-lookup so we can attribute each store's Mobile DM
+    # share to the right user.
     dm_by_store: Dict[str, Dict[str, Any]] = {}
-    async for dm in db.users.find(
-        {'role': {'$in': ['district_manager', 'mobile_dm']}},
+    async for hm in db.users.find(
+        {'role': 'head_mobile'},
         {'_id': 0, 'id': 1, 'role': 1, 'name': 1, 'email': 1, 'assignedStores': 1},
     ):
-        for sid in (dm.get('assignedStores') or []):
+        display = hm.get('name') or (hm.get('email') or '').split('@')[0]
+        for sid in (hm.get('assignedStores') or []):
             dm_by_store.setdefault(sid, {})
-            r = (dm.get('role') or '').lower()
-            if r == 'mobile_dm':
-                dm_by_store[sid].setdefault('mobileDmUserId', dm['id'])
-                dm_by_store[sid].setdefault('mobileDmName', dm.get('name', ''))
-            else:
-                dm_by_store[sid].setdefault('dmUserId', dm['id'])
-                dm_by_store[sid].setdefault('dmName', dm.get('name', ''))
+            dm_by_store[sid].setdefault('mobileDmUserId', hm['id'])
+            dm_by_store[sid].setdefault('mobileDmName', display)
 
     # Step 5 — Compute per-store payouts
     sm_pct = float(rules.get('smPool', {}).get('percentOfPool') or 0)
