@@ -237,3 +237,60 @@ def test_preview_earnings_works_with_percent_taxable_rule():
     assert 'affectedCount' in data, data
     assert isinstance(data['totalAmount'], (int, float))
     assert isinstance(data['affectedCount'], int)
+
+
+
+# ───────────────── PUT /incentive-rules/{id} accepts new fields ──────────
+
+def test_put_incentive_rule_accepts_new_fields_and_persists():
+    """PUT route was symmetric-broken with POST — same hand-rolled dict.
+    After the model_dump() refactor it must also round-trip the 6 new fields."""
+    # 1) Create minimal rule
+    base = {
+        'name': 'TEST_PUT_NEW_FIELDS',
+        'incentiveType': 'per_unit',
+        'rateType': 'flat',
+        'applicableTo': 'promoter',
+        'rate': 50,
+        'validFrom': '2026-03-01',
+        'validTo': '2026-04-30',
+        'active': True,
+    }
+    r = requests.post(f'{API}/admin/incentive-rules', json=base, headers=H, timeout=20)
+    assert r.status_code == 200, r.text
+    rid = r.json()['id']
+    try:
+        # 2) PUT a full update including the 6 previously-dropped fields
+        updated = dict(base)
+        updated.update({
+            'name': 'TEST_PUT_NEW_FIELDS (renamed)',
+            'additive': True,
+            'eolFlagsIn': ['E'],
+            'charDescs': ['WINDOW AC'],
+            'billingExecutiveRate': 5,
+            'districtManagerRate': 7,
+            'mobileDistrictManagerRate': 9,
+            'storeManagerMobileRate': 11,
+            'clusterManagerRate': 13,
+            'headRate': 15,
+            'promoterInchargeRate': 17,
+        })
+        pr = requests.put(f'{API}/admin/incentive-rules/{rid}', json=updated, headers=H, timeout=20)
+        assert pr.status_code == 200, pr.text
+        # 3) Read back via GET list
+        lst = requests.get(f'{API}/admin/incentive-rules', headers=H, timeout=20).json()
+        persisted = next((x for x in lst if x['id'] == rid), None)
+        assert persisted is not None
+        assert persisted.get('name') == 'TEST_PUT_NEW_FIELDS (renamed)'
+        assert persisted.get('additive') is True
+        assert persisted.get('eolFlagsIn') == ['E']
+        assert persisted.get('charDescs') == ['WINDOW AC']
+        assert persisted.get('billingExecutiveRate') == 5
+        assert persisted.get('districtManagerRate') == 7
+        assert persisted.get('mobileDistrictManagerRate') == 9
+        assert persisted.get('storeManagerMobileRate') == 11
+        assert persisted.get('clusterManagerRate') == 13
+        assert persisted.get('headRate') == 15
+        assert persisted.get('promoterInchargeRate') == 17
+    finally:
+        requests.delete(f'{API}/admin/incentive-rules/{rid}', headers=H, timeout=15)

@@ -231,40 +231,16 @@ async def get_incentive_rules(current_user: User = Depends(get_current_user)):
 @router.post('/admin/incentive-rules')
 async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
     require_admin(current_user)
-    doc = {
-        'id': str(uuid.uuid4()), 'name': data.name, 'incentiveType': data.incentiveType,
-        'rateType': data.rateType, 'applicableTo': data.applicableTo,
-        # v1 matchers
-        'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
-        'rate': data.rate,
-        'slabs': sorted(data.slabs or [], key=lambda s: s.get('minUnits', s.get('minQty', 0))),
-        'priceCondition': data.priceCondition or 'none',
-        'priceThresholdPercent': data.priceThresholdPercent,
-        # v2 matchers
-        'brands': data.brands or [],
-        'categories': data.categories or [],
-        'productDescs': data.productDescs or [],
-        'capacityMinTons': data.capacityMinTons,
-        'minVspPrice': data.minVspPrice,
-        'maxVspPrice': data.maxVspPrice,
-        'excludeEol': bool(data.excludeEol),
-        'excludeCustomerGroups': data.excludeCustomerGroups or [],
-        'maxDiscountPercent': data.maxDiscountPercent,
-        'promoterRate': data.promoterRate,
-        'managerRate': data.managerRate,
-        'storeStaffRate': data.storeStaffRate,
-        'minMonthlyUnits': data.minMonthlyUnits,
-        'minMonthlyUnitsAppliesTo': data.minMonthlyUnitsAppliesTo or 'both',
-        'requiresMonthlyTargetMet': bool(data.requiresMonthlyTargetMet),
-        'requiresMonthlyTargetMetAppliesTo': data.requiresMonthlyTargetMetAppliesTo or 'manager',
-        'penaltyReductionIfEolBelow': data.penaltyReductionIfEolBelow,
-        'penaltyReductionIfAttachBelow': data.penaltyReductionIfAttachBelow,
-        'penaltyReductionAttachCategory': data.penaltyReductionAttachCategory,
-        'penaltyReductionFactor': data.penaltyReductionFactor if data.penaltyReductionFactor is not None else 0.5,
-        # window
-        'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
-        'createdAt': datetime.now(timezone.utc).isoformat(),
-    }
+    # Use model_dump to avoid field drift: every field on IncentiveRuleCreate is
+    # automatically persisted, including future additions. Apply small overlays
+    # only where we want server-side defaults (slab sorting, penaltyFactor default).
+    doc = data.model_dump()
+    doc['id'] = str(uuid.uuid4())
+    doc['createdAt'] = datetime.now(timezone.utc).isoformat()
+    doc['slabs'] = sorted(doc.get('slabs') or [],
+                          key=lambda s: s.get('minUnits', s.get('minValue', s.get('minQty', 0))))
+    if doc.get('penaltyReductionFactor') is None:
+        doc['penaltyReductionFactor'] = 0.5
     await db.incentive_rules.insert_one(doc)
     doc.pop('_id', None)
     return doc
@@ -273,37 +249,13 @@ async def create_incentive_rule(data: IncentiveRuleCreate, current_user: User = 
 @router.put('/admin/incentive-rules/{rule_id}')
 async def update_incentive_rule(rule_id: str, data: IncentiveRuleCreate, current_user: User = Depends(get_current_user)):
     require_admin(current_user)
-    update_fields = {
-        'name': data.name, 'incentiveType': data.incentiveType, 'rateType': data.rateType,
-        'applicableTo': data.applicableTo,
-        'category': data.category or '', 'brand': data.brand or '', 'sku': data.sku or '',
-        'rate': data.rate,
-        'slabs': sorted(data.slabs or [], key=lambda s: s.get('minUnits', s.get('minQty', 0))),
-        'priceCondition': data.priceCondition or 'none',
-        'priceThresholdPercent': data.priceThresholdPercent,
-        # v2
-        'brands': data.brands or [],
-        'categories': data.categories or [],
-        'productDescs': data.productDescs or [],
-        'capacityMinTons': data.capacityMinTons,
-        'minVspPrice': data.minVspPrice,
-        'maxVspPrice': data.maxVspPrice,
-        'excludeEol': bool(data.excludeEol),
-        'excludeCustomerGroups': data.excludeCustomerGroups or [],
-        'maxDiscountPercent': data.maxDiscountPercent,
-        'promoterRate': data.promoterRate,
-        'managerRate': data.managerRate,
-        'storeStaffRate': data.storeStaffRate,
-        'minMonthlyUnits': data.minMonthlyUnits,
-        'minMonthlyUnitsAppliesTo': data.minMonthlyUnitsAppliesTo or 'both',
-        'requiresMonthlyTargetMet': bool(data.requiresMonthlyTargetMet),
-        'requiresMonthlyTargetMetAppliesTo': data.requiresMonthlyTargetMetAppliesTo or 'manager',
-        'penaltyReductionIfEolBelow': data.penaltyReductionIfEolBelow,
-        'penaltyReductionIfAttachBelow': data.penaltyReductionIfAttachBelow,
-        'penaltyReductionAttachCategory': data.penaltyReductionAttachCategory,
-        'penaltyReductionFactor': data.penaltyReductionFactor if data.penaltyReductionFactor is not None else 0.5,
-        'validFrom': data.validFrom, 'validTo': data.validTo, 'active': data.active,
-    }
+    # Same pattern: model_dump() so every field on IncentiveRuleCreate is updated
+    # in lockstep with the contract. id/createdAt are preserved on the existing doc.
+    update_fields = data.model_dump()
+    update_fields['slabs'] = sorted(update_fields.get('slabs') or [],
+                                    key=lambda s: s.get('minUnits', s.get('minValue', s.get('minQty', 0))))
+    if update_fields.get('penaltyReductionFactor') is None:
+        update_fields['penaltyReductionFactor'] = 0.5
     await db.incentive_rules.update_one({'id': rule_id}, {'$set': update_fields})
     return await db.incentive_rules.find_one({'id': rule_id}, {'_id': 0})
 

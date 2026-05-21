@@ -19,6 +19,37 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Excel-matching UI surface + 3 preliminary buckets + POST/PUT field-drift fix** (Feb 27, 2026, this session) ✅
+  - **P0 — UI fields for the new Excel-matching engine** (`AIRuleEditor.jsx`):
+    - Added 2 new incentive-type radio buttons: **"% of taxable value"** (`percent_taxable`) and **"Slabs by line salesValue"** (`slab_sales_value`). Slabs UI now switches its label between "When units ≥" / "When ₹ profit ≥" / "When ₹ salesValue ≥" based on the chosen type and persists `minValue` instead of `minUnits` for `slab_sales_value` rules.
+    - New **"Additive (fires alongside other rules)"** switch (`aire-additive`) with tooltip explaining the additive/exclusive distinction.
+    - New **"Sub-types / CharDesc"** comma-separated input (`aire-chardescs`).
+    - New **EOL flag filter** with 3 checkboxes (E / P / N) (`aire-eolflag-E/P/N`), letting admins say "this rule fires ONLY when sale.eol matches one of these flags".
+    - `buildSnapshot()` + `save()` + the live-preview useEffect dependency array all updated so every new field flows through to the preview-earnings backend call and to the saved rule.
+  - **PATCH `/incentive-rules/{id}/fix`** (`routes/incentive_diagnostics.py`):
+    - `RuleFixBody` extended with `additive`, `eolFlagsIn`, `charDescs`, `slabs`. The two list fields are upper-cased server-side for matcher robustness.
+    - Brands are now also written back to the legacy single-field `brand` for back-compat.
+  - **`IncentiveRuleCreate`** model (`routes/incentive.py`):
+    - Added 6 fields: `charDescs`, `eolFlagsIn`, `additive`, `billingExecutiveRate`, `districtManagerRate`, `mobileDistrictManagerRate`.
+  - **🔴 Critical bug found by iter58 testing agent + fixed**:
+    - `POST /api/admin/incentive-rules` + `PUT /api/admin/incentive-rules/{id}` had hand-rolled `doc = {...}` literals that silently dropped any field added to `IncentiveRuleCreate` that wasn't manually copied. This session added 6 fields to the Pydantic model, but the POST/PUT routes were missed (3-place drift between model · create · update). Frontend AIRuleEditor escapes this because it uses the drift-resistant PATCH `/fix` route, but any direct SDK/Postman/external consumer would lose data silently.
+    - **Fix**: replaced both literal dicts with `data.model_dump()` + small overlays for `id`/`createdAt`/`slabs` sort/`penaltyReductionFactor` default. New fields are now persisted automatically and future additions to the Pydantic model no longer require updating 3 places.
+  - **3 preliminary buckets seeded** (`scripts/build_excel_matching_rules.py`):
+    - `Aisen LED Panel — ₹150/unit` (brand=AISEN, productDescs=PANEL, category=AUDIO & VIDEO)
+    - `Mobile & IT — ₹100/unit` (category=MOBILE & IT PRODUCTS, productDescs=MOBILE HANDSET+LAPTOP)
+    - `SHA Bajaj+Havells — ₹150/unit` (brands=BAJAJ+HAVELLS, productDescs=KITCHEN APPLIANCES + ELECTRIC IRON + FAN + PERSONAL APPLIANCES + ROOM HEATER, category=KITCHEN HOME APPLIANCES)
+    - Total baseline rules: 14 → **17** for VALUE PLUS March 2026.
+  - **Parity report** (`scripts/compare_excel_parity.py` + `/app/memory/INCENTIVE_PARITY_REPORT.md`):
+    - System: **₹9,39,142** vs Manual Excel: **₹11,30,339** = **83.1 % parity** (up from 77.3 %).
+    - Per-bucket deltas now visible — the 3 new buckets fire at 21-33 % parity, exactly matching their ~20-33 % qty coverage in our DB (proves the rates are roughly correct; remaining gap is the data hole, not the rule logic).
+    - The +₹4,18k AC overpayment remains (1,562 ACs paid vs 482 manual) — paused per user choice (c); needs the eligible-AC SKU list to close.
+  - **Tests** — `tests/test_incentive_new_fields_iter58.py` (7 tests, all green): POST persistence (with all 6 new fields), PATCH /fix accepts every new field + uppercases EOL flags, baseline rule seed assertion (17 rules), recalc produces non-zero rows, the 3 new buckets each fire on ≥1 promoter, preview-earnings works with `percent_taxable` rule, PUT symmetry (10 fields including the 6 new ones + 4 existing role rates).
+  - **Regression** — 38/38 in `test_incentive_calc_v2 · test_incentive_diagnostics · test_incentive_profit_rules · test_preview_and_bulk_delete` all stay green.
+  - **Files**: `routes/incentive.py` (refactored POST + PUT to `model_dump()` + 6 new model fields), `routes/incentive_diagnostics.py` (RuleFixBody extended + brand sync + slabs passthrough), `components/admin/AIRuleEditor.jsx` (+5 new UI controls, +90L), `scripts/build_excel_matching_rules.py` (+3 preliminary buckets), `scripts/compare_excel_parity.py` (NEW), `memory/INCENTIVE_PARITY_REPORT.md` (NEW), `tests/test_incentive_new_fields_iter58.py` (NEW, 7 tests).
+  - **Requires production redeploy** for all of the above to land in the live system.
+
+
+## Recent Changes (Feb 2026)
 - **Reverse-engineered the VALUE PLUS manual incentive workbook into 14 baseline rules** (Feb 26, 2026, this session) ✅
   - **Decoded the manual math** from `Incentive working. - FOR SM & DM.xlsx` (19,675 March rows × 13 incentive buckets) — see `/app/memory/INCENTIVE_BUSINESS_MODEL.md` for the full per-bucket formulas.
   - **Calc engine extensions** (`services/incentive_calc_v2.py`):
