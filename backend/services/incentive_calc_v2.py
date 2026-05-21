@@ -228,18 +228,56 @@ def check_discount_disqualifier(rule: Dict[str, Any], sale: Dict[str, Any]) -> b
 # ────────────────────────────────────────────────────────────────────────
 
 def _resolve_rate(rule: Dict[str, Any], role_type: str) -> float:
-    """v2 role-specific rates (promoterRate / managerRate / storeStaffRate)
-    take precedence over v1 single `rate`."""
-    if role_type == 'promoter':
-        r = rule.get('promoterRate')
+    """Resolve the role-specific rate. v2 supports a richer set of role fields:
+    promoterRate, managerRate (alias for storeManagerRate), storeManagerMobileRate,
+    clusterManagerRate, headRate, promoterInchargeRate, storeStaffRate.
+    Falls back to the legacy single `rate` field if nothing role-specific is set."""
+    # Map role_type → preferred rate keys (in priority order)
+    ROLE_FIELDS = {
+        'promoter':            ['promoterRate'],
+        'store_manager':       ['managerRate', 'storeManagerRate'],
+        'store_manager_mobile': ['storeManagerMobileRate', 'managerRate'],
+        'cluster_manager':     ['clusterManagerRate'],
+        'head':                ['headRate', 'retailHeadRate'],
+        'retail_head':         ['headRate', 'retailHeadRate'],
+        'promoter_incharge':   ['promoterInchargeRate', 'promoterRate'],
+        'store_staff':         ['storeStaffRate'],
+    }
+    for f in ROLE_FIELDS.get(role_type, []):
+        r = rule.get(f)
         if r is not None:
-            return float(r)
-    elif role_type == 'store_manager':
-        r = rule.get('managerRate')
-        if r is not None:
-            return float(r)
-    # Fallback
+            try:
+                return float(r)
+            except (TypeError, ValueError):
+                pass
+    # Fallback: legacy single `rate` field
     return float(rule.get('rate') or 0)
+
+
+def _resolve_profit_baseline(rule: Dict[str, Any]) -> str:
+    """Which sales-row field to use as the cost basis for profit calculation.
+    Default is `mop6` (the only MOP that's 100% populated in the SAP exports
+    from VALUE PLUS retail). Allowed: vspPrice / mop2..mop6 / taxableValue."""
+    raw = (rule.get('profitBaseline') or 'mop6').strip()
+    allowed = {'vspprice', 'taxablevalue', 'mop2', 'mop3', 'mop4', 'mop5', 'mop6'}
+    norm = raw.lower().replace(' ', '').replace('_', '')
+    return {
+        'vspprice':     'vspPrice',
+        'taxablevalue': 'taxableValue',
+    }.get(norm, norm if norm in allowed else 'mop6')
+
+
+def _compute_line_profit(sale: Dict[str, Any], rule: Dict[str, Any]) -> float:
+    """profit_per_line = salesValue − (mopBaseline_per_unit × quantity).
+    Negative profits are clamped to 0 inside the calc step so a rule never
+    pays NEGATIVE incentive on a discounted bill."""
+    baseline_field = _resolve_profit_baseline(rule)
+    qty = float(sale.get('quantity') or 0)
+    baseline_per_unit = float(sale.get(baseline_field) or 0)
+    sales_value = float(sale.get('salesValue') or 0)
+    if baseline_per_unit <= 0 or qty <= 0:
+        return 0.0
+    return sales_value - (baseline_per_unit * qty)
 
 
 def _apply_slab(rule: Dict[str, Any], qty: float, role_rate_fallback: float) -> Tuple[float, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -443,16 +481,22 @@ async def _calc_role(
                 'totalValue': 0.0,
                 'qualifiedQty': 0.0,
                 'qualifiedValue': 0.0,
+                'qualifiedProfit': 0.0,
+                'totalProfit': 0.0,
+                'profitBaseline': _resolve_profit_baseline(rule),
                 'bills': set(),
                 'disqualifiedBills': 0,
             }
         b = buckets[key]
         b['totalQty'] += qty
         b['totalValue'] += val
+        line_profit = _compute_line_profit(s, rule)
+        b['totalProfit'] += line_profit
         b['bills'].add(s.get('billNo', ''))
         if price_ok and disc_ok:
             b['qualifiedQty'] += qty
             b['qualifiedValue'] += val
+            b['qualifiedProfit'] += line_profit
         else:
             b['disqualifiedBills'] += 1
 
@@ -598,13 +642,36 @@ def _calc_one_bucket(
     incentive = 0.0
 
     if qualified:
-        if incentive_type == 'percent_sales' or rate_type == 'percent':
+        if incentive_type == 'percent_sales' or (rate_type == 'percent' and incentive_type not in ('profit_flat', 'profit_percent')):
             # % of qualified sales value
             pct = rate if incentive_type == 'percent_sales' else rate
             incentive = val * pct / 100
 
+        elif incentive_type == 'profit_percent':
+            # % of qualified PROFIT (salesValue − mopBaseline × qty)
+            qualified_profit = max(0.0, bucket.get('qualifiedProfit', 0.0))
+            incentive = qualified_profit * rate / 100
+
+        elif incentive_type == 'profit_flat':
+            # Flat ₹ per qualified unit, gated on positive profit.
+            # (i.e. the unit must have been sold above the cost baseline)
+            qualified_profit = bucket.get('qualifiedProfit', 0.0)
+            incentive = qty * rate if qualified_profit > 0 else 0.0
+            if qualified_profit <= 0:
+                disqualifier_reason = (
+                    f'No profit: qualifiedProfit={qualified_profit:.0f} '
+                    f'(baseline={bucket.get("profitBaseline", "mop6")})'
+                )
+
         elif incentive_type in ('slab_units', 'slab_mixed', 'slab'):
             incentive, achieved_slab, next_slab = _apply_slab(rule, qty, rate)
+
+        elif incentive_type == 'slab_profit':
+            # Slab driven by total qualified profit instead of unit count
+            qualified_profit = max(0.0, bucket.get('qualifiedProfit', 0.0))
+            incentive, achieved_slab, next_slab = _apply_slab(
+                rule, qualified_profit, rate,
+            )
 
         else:  # per_unit (default)
             incentive = qty * rate
@@ -646,6 +713,9 @@ def _calc_one_bucket(
         'qualifiedQty': qty,
         'totalValue': bucket['totalValue'],
         'qualifiedValue': val,
+        'totalProfit':    round(bucket.get('totalProfit', 0.0), 2),
+        'qualifiedProfit': round(bucket.get('qualifiedProfit', 0.0), 2),
+        'profitBaseline': bucket.get('profitBaseline', 'mop6'),
         'billCount': len(bucket['bills']),
         'disqualifiedBills': bucket['disqualifiedBills'],
         'rateApplied': rate,

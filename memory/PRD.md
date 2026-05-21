@@ -19,7 +19,28 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
-- **Rule Health Diagnostics panel + 10 broken AI-imported rules fixed** (Feb 26, 2026, this session) ✅
+- **Profit-based rules + 6-role rate model + Claude AI engine + power-user Fix dialog** (Feb 26, 2026, this session) ✅
+  - **Calc engine v2 (`services/incentive_calc_v2.py`)**:
+    - New incentive types: `profit_flat` (₹X per qualified unit, gated on positive profit), `profit_percent` (Y% of qualified profit), `slab_profit` (slabs driven by cumulative profit, not unit count).
+    - New per-line profit math: `profit_per_line = salesValue − (rule.profitBaseline × qty)`. Baseline configurable per rule: `mop6` (default — only MOP 100% populated in VALUE PLUS SAP exports) / `mop4` / `mop3` / `mop2` / `vspPrice` / `taxableValue`. **MOP5 explicitly excluded** because it's 100% blank in the live SAP feed.
+    - Negative line-profit is clamped to ₹0 inside the calc step so a rule can never produce negative incentive on a discounted bill.
+    - Bucket now also accumulates `totalProfit`/`qualifiedProfit` so the dashboard can show "this promoter earned ₹X on ₹Y of profit".
+    - `_resolve_rate()` expanded from 3 roles → 8: `promoter` · `store_manager` · `store_manager_mobile` (Mobile-category sub-role; falls back to `managerRate` if SM-Mobile rate is missing) · `cluster_manager` · `head` (alias `retail_head`) · `promoter_incharge` · `store_staff` · legacy `rate` fallback.
+  - **AI engine switched OpenAI → Claude** (`routes/incentive_ai.py`):
+    - Primary: `claude-sonnet-4-5-20250929` · Fallback chain: Opus 4.5 → GPT-4o → GPT-5.2 (so flakes auto-recover).
+    - System prompt extended with 7 new fields, the SAP-vocabulary note ("MOP5 is blank — never use it"), and explicit instructions for distinguishing SM vs SM-Mobile and detecting profit-language ("MOP3", "dealer net", "% of margin").
+  - **Diagnostics + Fix Dialog (`routes/incentive_diagnostics.py` + `components/admin/RuleFixDialog.jsx`)**:
+    - Diagnostic response now includes a per-gate `gateLosses` breakdown (`productDesc / brand / capacity / vspPriceBand / eol / discount / customerGroup`) so the admin sees exactly which guard is filtering rows out.
+    - **Standalone power-user Fix dialog** with 4 collapsible sections — FILTERS (category + productDescs + brands), PAYOUT MECHANISM (incentive type dropdown · conditional profit-baseline picker · 7 role rate inputs in a grid), GATES (capacityMinTons · min/max VSP · maxDiscount% · excludeEol switch), VALIDITY (dates + active toggle). "Save" and "Save & Recalculate" buttons.
+    - PATCH `/incentive-rules/{id}/fix` accepts 24 fields (was 6) — all role rates, profit baseline, every gate, all validity fields.
+    - **"Edit" button is now on every rule** (healthy and broken) — admin can fine-tune any rule without re-importing the PPT.
+  - **Models** (`routes/incentive.py`): `IncentiveRuleCreate` extended with `storeManagerMobileRate`, `clusterManagerRate`, `headRate`, `promoterInchargeRate`, `profitBaseline`.
+  - **Tests** (`tests/test_incentive_profit_rules.py`, 7 tests, all green): role-specific rate resolution for all 8 role types · profit baseline normalisation (`MOP6 → mop6`, `vsp → mop6` default, etc.) · realistic AC-line profit math (₹2,174 on a real Haier line with mop6=₹29,825) · multi-unit line profit · zero-profit when baseline field is empty (MOP5 case) · end-to-end recalc with a profit_percent rule paying exactly ₹X on the right profit amount.
+  - **Files**: `services/incentive_calc_v2.py` (+60L profit logic), `routes/incentive_diagnostics.py` (+115L gate-loss breakdown · expanded PATCH model), `routes/incentive.py` (+5L), `routes/incentive_ai.py` (+25L Claude + new prompt fields), `components/admin/RuleFixDialog.jsx` (NEW, 260L), `components/admin/RuleDiagnostics.jsx` (cleaned up), `tests/test_incentive_profit_rules.py` (NEW, 175L).
+  - **Verification**: dialog rendered visually with all sections populated · PATCH endpoint accepts every new field and persists (`changed: 12` on a smoke test PATCH) · diagnostic shows `productDesc: 18` rows-lost breakdown for the Mobile EOL rule.
+  - **Critical: requires production redeploy** for all of the above to land.
+
+- **Rule Health Diagnostics panel + 10 broken AI-imported rules fixed** (Feb 26, 2026, earlier this session) ✅
   - **Why**: user reported "March 2026 shows ₹0 Total Payout even though 13,920 sales rows are in the DB". Root cause investigation revealed all 10 AI-imported rules were broken:
     1. **Expired**: `validFrom=2023-11-01 .. validTo=2024-10-31` (PPT was for FY 2023-24) — every rule failed the date filter for March 2026.
     2. **Category vocabulary mismatch**: rules carried PPT vocabulary (`COOLERS`, `AIR CONDITIONERS`, `MOBILES`, `WATER PURIFIERS`) but SAP sales use ItemGroup vocabulary (`COOLING PRODUCTS`, `MOBILE & IT PRODUCTS`, `KITCHEN HOME APPLIANCES`). Zero overlap.

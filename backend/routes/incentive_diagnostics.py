@@ -259,24 +259,80 @@ async def _diagnose_rule(
         })
 
     # Issue 5 / 6 — match-count probe (only if filters look sensible)
+    # Also break down "rows lost on each gate" so the admin can see whether
+    # capacity / VSP / EOL / discount is the disqualifier.
     matched_count = 0
+    gate_losses = {
+        'productDesc':  0,   # passed category but tripped productDesc filter
+        'brand':        0,
+        'capacity':     0,
+        'vspPriceBand': 0,
+        'eol':          0,
+        'discount':     0,
+        'customerGroup': 0,
+    }
     if date_valid and cats and _has_payout_config(rule):
-        # Use the SAME matching logic as the calc engine to count
+        # Pull all rows in the category, then walk the filter pyramid
         sales = await db.sales_transactions.find(
-            {'month': month, 'category': {'$in': cats}, 'billStatus': {'$ne': 'Cancelled'}},
+            {'month': month, 'category': {'$in': cats},
+             'billStatus': {'$ne': 'Cancelled'}},
             {'_id': 0, 'category': 1, 'productDesc': 1, 'brand': 1, 'sku': 1,
              'quantity': 1, 'capacity': 1, 'vspPrice': 1, 'salesValue': 1, 'eol': 1,
-             'customerGroup': 1, 'specification': 1},
-        ).limit(500).to_list(500)
+             'customerGroup': 1, 'specification': 1, 'mop3': 1, 'mop5': 1, 'mop6': 1},
+        ).limit(2000).to_list(2000)
+
+        # ProductDesc filter
+        prod_set = {(d or '').strip().upper() for d in (rule.get('productDescs') or []) if d}
+        brand_set = {(b or '').strip().upper() for b in (rule.get('brands') or []) if b}
+        legacy_brand = (rule.get('brand') or '').strip().upper()
         for s in sales:
-            if _rule_matches_sale(rule, s):
-                matched_count += 1
+            if prod_set and (s.get('productDesc') or '').strip().upper() not in prod_set:
+                gate_losses['productDesc'] += 1
+                continue
+            if brand_set and (s.get('brand') or '').strip().upper() not in brand_set:
+                gate_losses['brand'] += 1
+                continue
+            if legacy_brand and (s.get('brand') or '').strip().upper() != legacy_brand:
+                gate_losses['brand'] += 1
+                continue
+            # Capacity gate
+            cap_min = rule.get('capacityMinTons')
+            if cap_min is not None:
+                cap_str = str(s.get('capacity') or '')
+                # parse tons from strings like "1.3T TO 1.7T", "1.5T", "0.8 TON"
+                import re
+                nums = re.findall(r'\d+\.?\d*', cap_str)
+                if not nums or max(float(n) for n in nums) < float(cap_min):
+                    gate_losses['capacity'] += 1
+                    continue
+            # VSP price band
+            vsp = float(s.get('vspPrice') or 0)
+            if rule.get('minVspPrice') is not None and vsp < float(rule['minVspPrice']):
+                gate_losses['vspPriceBand'] += 1; continue
+            if rule.get('maxVspPrice') is not None and vsp > float(rule['maxVspPrice']):
+                gate_losses['vspPriceBand'] += 1; continue
+            # EOL exclusion
+            if rule.get('excludeEol') and str(s.get('eol', '')).strip().upper() == 'Y':
+                gate_losses['eol'] += 1; continue
+            # Customer-group exclusion
+            excl_groups = {g.strip().upper() for g in (rule.get('excludeCustomerGroups') or []) if g}
+            if excl_groups and (s.get('customerGroup') or '').strip().upper() in excl_groups:
+                gate_losses['customerGroup'] += 1; continue
+            # Discount disqualifier
+            max_disc = rule.get('maxDiscountPercent')
+            if max_disc is not None and vsp > 0:
+                disc_pct = (vsp - float(s.get('salesValue') or 0)) / vsp * 100
+                if disc_pct > float(max_disc):
+                    gate_losses['discount'] += 1; continue
+            matched_count += 1
+
         if matched_count == 0:
             issues.append({
                 'code': 'ZERO_MATCH',
                 'severity': 'high',
                 'message': (f'Rule passed static filters but matched zero sales '
-                            f'in {month} (after capacity/price/eol/etc. gates).'),
+                            f'in {month} (after capacity/price/eol/etc. gates). '
+                            f'See gateLosses for the breakdown.'),
             })
 
     # Compute role-specific rate for display
@@ -298,11 +354,25 @@ async def _diagnose_rule(
         'validTo':        rule.get('validTo'),
         'categories':     rule.get('categories') or ([rule.get('category')] if rule.get('category') else []),
         'productDescs':   rule.get('productDescs') or [],
+        'brands':         rule.get('brands') or ([rule.get('brand')] if rule.get('brand') else []),
+        'profitBaseline': rule.get('profitBaseline') or 'mop6',
         'promoterRate':   promoter_rate,
         'managerRate':    manager_rate,
+        'storeManagerMobileRate': rule.get('storeManagerMobileRate'),
+        'clusterManagerRate':     rule.get('clusterManagerRate'),
+        'headRate':               rule.get('headRate'),
+        'promoterInchargeRate':   rule.get('promoterInchargeRate'),
+        'capacityMinTons':        rule.get('capacityMinTons'),
+        'minVspPrice':            rule.get('minVspPrice'),
+        'maxVspPrice':            rule.get('maxVspPrice'),
+        'excludeEol':             bool(rule.get('excludeEol')),
+        'maxDiscountPercent':     rule.get('maxDiscountPercent'),
+        'priceCondition':         rule.get('priceCondition'),
+        'priceThresholdPercent':  rule.get('priceThresholdPercent'),
         'slabsCount':     len(rule.get('slabs') or []),
         'active':         bool(rule.get('active', True)),
         'matchedCount':   matched_count,
+        'gateLosses':     gate_losses,
         'severity':       severity,
         'issues':         issues,
         'suggestions':    suggestions,
@@ -346,14 +416,37 @@ async def get_sales_taxonomy(
 
 
 class RuleFixBody(BaseModel):
+    # Filters
     categories:   Optional[List[str]] = None
     productDescs: Optional[List[str]] = None
+    brands:       Optional[List[str]] = None
+    # Validity
     validFrom:    Optional[str]       = None
     validTo:      Optional[str]       = None
     active:       Optional[bool]      = None
-    promoterRate: Optional[float]     = None
-    managerRate:  Optional[float]     = None
-    rate:         Optional[float]     = None
+    # Mechanism
+    incentiveType: Optional[str]      = None   # per_unit / percent_sales / profit_flat / profit_percent / slab_units / slab_profit
+    rateType:      Optional[str]      = None   # flat | percent
+    profitBaseline: Optional[str]     = None   # mop2..mop6 | vspPrice | taxableValue
+    # Per-role rates
+    promoterRate:           Optional[float] = None
+    managerRate:            Optional[float] = None
+    storeManagerMobileRate: Optional[float] = None
+    clusterManagerRate:     Optional[float] = None
+    headRate:               Optional[float] = None
+    promoterInchargeRate:   Optional[float] = None
+    storeStaffRate:         Optional[float] = None
+    rate:                   Optional[float] = None  # legacy single rate
+    # Gates
+    capacityMinTons:        Optional[float] = None
+    minVspPrice:            Optional[float] = None
+    maxVspPrice:            Optional[float] = None
+    excludeEol:             Optional[bool]  = None
+    maxDiscountPercent:     Optional[float] = None
+    priceCondition:         Optional[str]   = None   # none|at_mop|mop_less_percent|at_vsp|at_mop3|mop3_less_pct|at_mop5
+    priceThresholdPercent:  Optional[float] = None
+    requiresMonthlyTargetMet:               Optional[bool] = None
+    requiresMonthlyTargetMetAppliesTo:      Optional[str]  = None
 
 
 @router.patch('/incentive-rules/{rule_id}/fix')
@@ -374,8 +467,18 @@ async def apply_rule_fix(
         update['category'] = cats[0] if cats else ''
     if body.productDescs is not None:
         update['productDescs'] = [d.strip().upper() for d in body.productDescs if d and d.strip()]
-    for k in ('validFrom', 'validTo', 'active',
-              'promoterRate', 'managerRate', 'rate'):
+    if body.brands is not None:
+        update['brands'] = [b.strip().upper() for b in body.brands if b and b.strip()]
+    for k in (
+        'validFrom', 'validTo', 'active',
+        'incentiveType', 'rateType', 'profitBaseline',
+        'promoterRate', 'managerRate', 'storeManagerMobileRate',
+        'clusterManagerRate', 'headRate', 'promoterInchargeRate',
+        'storeStaffRate', 'rate',
+        'capacityMinTons', 'minVspPrice', 'maxVspPrice', 'excludeEol',
+        'maxDiscountPercent', 'priceCondition', 'priceThresholdPercent',
+        'requiresMonthlyTargetMet', 'requiresMonthlyTargetMetAppliesTo',
+    ):
         v = getattr(body, k)
         if v is not None:
             update[k] = v

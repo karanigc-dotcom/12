@@ -4,11 +4,9 @@ import { useFetch } from '@/hooks/useFetch';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Activity, CheckCircle2, AlertTriangle, XCircle, Wrench, RefreshCw } from 'lucide-react';
+import RuleFixDialog from './RuleFixDialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -35,105 +33,6 @@ const SeverityChip = ({ severity }) => {
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
       <Icon className="w-3 h-3" /> {cfg.label}
     </span>
-  );
-};
-
-const RuleFixDialog = ({ rule, taxonomy, month, onClose, onApplied }) => {
-  const [cats, setCats]   = useState(rule.suggestions?.categories?.[0] || rule.categories?.[0] || '');
-  const [descs, setDescs] = useState((rule.suggestions?.productDescs || rule.productDescs || []).join(', '));
-  const [validFrom, setValidFrom] = useState(rule.validFrom || '');
-  const [validTo,   setValidTo]   = useState(rule.suggestions?.validTo || rule.validTo || '');
-  const [busy, setBusy] = useState(false);
-
-  const apply = async () => {
-    try {
-      setBusy(true);
-      const body = {
-        categories:   cats ? [cats] : [],
-        productDescs: descs.split(',').map(s => s.trim()).filter(Boolean),
-        validFrom,
-        validTo,
-      };
-      await axios.patch(`${API}/admin/incentive-rules/${rule.ruleId}/fix`, body);
-      toast.success(`Updated "${rule.ruleName}"`);
-      onApplied?.();
-      onClose();
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to apply fix');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const availableDescs = cats ? (taxonomy[cats] || []) : [];
-
-  return (
-    <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg" data-testid="rule-fix-dialog">
-        <DialogHeader>
-          <DialogTitle>Quick fix: {rule.ruleName}</DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4 text-sm">
-          <div>
-            <Label className="text-xs">SAP Category</Label>
-            <select
-              className="w-full mt-1 border rounded-md px-2 py-1.5"
-              value={cats}
-              onChange={e => setCats(e.target.value)}
-              data-testid="rule-fix-category-select"
-            >
-              <option value="">(none — all categories)</option>
-              {Object.keys(taxonomy).sort().map(c => (
-                <option key={c} value={c}>{c} ({taxonomy[c].length} sub-types)</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <Label className="text-xs">Product Descriptions (comma-separated, leave empty for whole category)</Label>
-            <Input
-              value={descs}
-              onChange={e => setDescs(e.target.value)}
-              placeholder={availableDescs.slice(0, 4).join(', ')}
-              data-testid="rule-fix-productdescs-input"
-            />
-            {availableDescs.length > 0 && (
-              <div className="text-[10px] text-muted-foreground mt-1">
-                Available: {availableDescs.slice(0, 12).join(' · ')}{availableDescs.length > 12 ? '…' : ''}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs">Valid From</Label>
-              <Input type="date" value={validFrom} onChange={e => setValidFrom(e.target.value)} data-testid="rule-fix-validfrom" />
-            </div>
-            <div>
-              <Label className="text-xs">Valid To</Label>
-              <Input type="date" value={validTo} onChange={e => setValidTo(e.target.value)} data-testid="rule-fix-validto" />
-            </div>
-          </div>
-
-          {rule.issues?.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs text-amber-900">
-              <strong>Issues detected ({month}):</strong>
-              <ul className="list-disc ml-4 mt-1 space-y-0.5">
-                {rule.issues.map((i, idx) => <li key={idx}>{ISSUE_LABELS[i.code] || i.code}</li>)}
-              </ul>
-            </div>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={apply} disabled={busy} data-testid="rule-fix-apply-btn">
-            {busy ? 'Applying…' : 'Apply & Save'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 };
 
@@ -249,7 +148,7 @@ export default function RuleDiagnostics({ month }) {
                   {r.productDescs?.length ? ` · ${r.productDescs.join(', ')}` : ''}
                   {' · '}{r.validFrom} → {r.validTo}
                 </div>
-                {r.issues?.length > 0 && (
+              {r.issues?.length > 0 && (
                   <ul className="mt-1.5 text-[11px] text-rose-900 list-disc ml-4 space-y-0.5">
                     {r.issues.slice(0, 3).map((iss, idx) => (
                       <li key={idx}>{ISSUE_LABELS[iss.code] || iss.code}</li>
@@ -257,11 +156,9 @@ export default function RuleDiagnostics({ month }) {
                   </ul>
                 )}
               </div>
-              {r.issues?.length > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setFixTarget(r)} data-testid={`rule-diag-fix-${r.ruleId}`}>
-                  <Wrench className="w-3 h-3 mr-1"/> Fix
-                </Button>
-              )}
+              <Button size="sm" variant="outline" onClick={() => setFixTarget(r)} data-testid={`rule-diag-fix-${r.ruleId}`}>
+                <Wrench className="w-3 h-3 mr-1"/> {r.issues?.length ? 'Fix' : 'Edit'}
+              </Button>
             </div>
           );
         })}

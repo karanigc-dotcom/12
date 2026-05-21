@@ -62,8 +62,8 @@ must follow this exact schema:
 
 {
   "name": "string — short rule name (e.g. 'AC HAIER 1.5T+')",
-  "applicableTo": "promoter" | "store_manager",
-  "incentiveType": "per_unit" | "percent_sales" | "slab_units" | "slab_mixed",
+  "applicableTo": "promoter" | "store_manager" | "store_manager_mobile" | "cluster_manager" | "head" | "promoter_incharge",
+  "incentiveType": "per_unit" | "percent_sales" | "profit_flat" | "profit_percent" | "slab_units" | "slab_mixed" | "slab_profit",
 
   // Matchers — leave empty arrays/null if not specified in the doc
   "brands": ["HAIER", "LG", ...],
@@ -75,10 +75,21 @@ must follow this exact schema:
   "excludeEol": false,
   "excludeCustomerGroups": [],
 
-  // Rates
-  "promoterRate": null | float,   // ₹ per unit OR % of sales depending on incentiveType
-  "managerRate": null | float,
+  // Rates — populate every role that the scheme applies to. Leave blank for roles that don't get this incentive.
+  "promoterRate":            null | float,   // ₹ per unit / % / per ₹ profit depending on incentiveType
+  "managerRate":             null | float,   // Store Manager (general / non-mobile categories)
+  "storeManagerMobileRate":  null | float,   // Store Manager specifically for Mobile category
+  "clusterManagerRate":      null | float,
+  "headRate":                null | float,   // Retail Head
+  "promoterInchargeRate":    null | float,
+  "storeStaffRate":          null | float,   // generic store staff
   "rateType": "flat" | "percent",
+
+  // Profit-based mechanism — REQUIRED for incentiveType in {profit_flat, profit_percent, slab_profit}
+  "profitBaseline": "mop6" | "mop4" | "mop3" | "mop2" | "vspPrice" | "taxableValue",
+  // profit per line = salesValue − (profitBaseline × qty). Default = "mop6".
+
+  // Slabs (for slab_units / slab_mixed / slab_profit)
   "slabs": [
     {"minUnits": 100, "payoutFlat": 15000},
     {"minUnits": 150, "payoutFlat": 20000}
@@ -111,10 +122,27 @@ Important conversion rules:
   `managerRate` set AND `applicableTo: 'promoter'` (the engine handles both
   roles in one shot). Do NOT split into two rules unless the scheme is
   fundamentally different between roles.
+- If a scheme distinguishes "SM Mobile" (Store Manager — Mobile category) from
+  the general SM, populate `storeManagerMobileRate` AS WELL AS `managerRate`.
+  The two roles often differ on Mobile schemes.
+- If a doc mentions "₹X per ₹1 profit", "% of margin", "% of profit", or
+  "profit per unit", use:
+    incentiveType: "profit_percent"  if it's "X% of profit"
+    incentiveType: "profit_flat"     if it's "₹X per unit only when profit > 0"
+  AND set `profitBaseline` based on what the doc names as the cost basis:
+    - "MOP3", "dealer net" → "mop3"
+    - "MOP4"                → "mop4"
+    - "MOP6", "landed cost" → "mop6"
+    - "VSP", "list price"   → "vspPrice"
+  Default to "mop6" (the only MOP that's reliably 100% populated in our SAP
+  export). NEVER use "mop5" — that column is empty in our data.
 - If a rule mentions a slab like "100 units → ₹15k, 150 → ₹20k", use
   `incentiveType: 'slab_units'` and emit the `slabs` array.
 - If the rule says "₹X per case + flat bonus for hitting Y cases", use
   `incentiveType: 'slab_mixed'`.
+- If the rule says "₹X per ₹Y of profit beyond ₹Z monthly", use
+  `incentiveType: 'slab_profit'` with `slabs` whose `minUnits` represent
+  profit thresholds in ₹.
 - If the doc mentions "must be billed at VSP" or "no discount", set
   `priceCondition: 'at_vsp'`.
 - If it says "5% EOL contribution required, else 50% incentive", emit
@@ -206,12 +234,14 @@ async def _llm_parse_rules(raw_text: str, session_id: str) -> Dict[str, Any]:
         'array. Output ONLY the array, nothing else.\n\n' + truncated_text
     ))
 
-    # (provider, model) chain — claude is currently blocked at the LLM-gateway
-    # level for this key, so we skip it. gpt-4o has been the most reliable.
+    # (provider, model) chain — primary is Claude Sonnet 4.5 per user request.
+    # Claude is excellent at structured JSON extraction from PPT tables.
+    # Falls back to OpenAI on transient errors.
     chain = [
-        ('openai', 'gpt-4o'),
-        ('openai', 'gpt-5.2'),
-        ('openai', 'gpt-4o-mini'),
+        ('anthropic', 'claude-sonnet-4-5-20250929'),
+        ('anthropic', 'claude-opus-4-5-20251101'),
+        ('openai',    'gpt-4o'),
+        ('openai',    'gpt-5.2'),
     ]
 
     attempts: List[Dict[str, str]] = []

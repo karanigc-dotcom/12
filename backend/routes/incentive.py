@@ -56,6 +56,13 @@ class IncentiveRuleCreate(BaseModel):
     promoterRate: Optional[float] = None
     managerRate: Optional[float] = None
     storeStaffRate: Optional[float] = None
+    storeManagerMobileRate: Optional[float] = None
+    clusterManagerRate: Optional[float] = None
+    headRate: Optional[float] = None
+    promoterInchargeRate: Optional[float] = None
+
+    # Profit-based mechanism (for incentiveType in {profit_flat, profit_percent, slab_profit})
+    profitBaseline: Optional[str] = None  # 'mop2'..'mop6' | 'vspPrice' | 'taxableValue'
 
     # Minimum monthly units qualifier
     minMonthlyUnits: Optional[int] = None
