@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, ChevronUp, Plus, Trash2, User, Briefcase, Smartphone, Info, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Trash2, User, Briefcase, Smartphone, Info, Loader2, BarChart3 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -174,6 +174,27 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
       JSON.stringify(rates), JSON.stringify(slabs),
       capacityMinTons, minVspPrice, maxVspPrice, excludeEol,
       maxDiscountPercent, priceAtVsp, validFrom, validTo, month]);
+
+  // ── Multi-month simulation ──────────────────────────────────────────
+  const [simBusy, setSimBusy] = useState(false);
+  const [simResult, setSimResult] = useState(null);
+  const simulateAcrossMonths = async () => {
+    if (!cats) { return; }
+    setSimBusy(true); setSimResult(null);
+    try {
+      const snap = buildSnapshot();
+      const roles = [...PRIMARY_ROLES, ...SECONDARY_ROLES]
+        .filter(role => typeof snap[role.key] === 'number' && snap[role.key] > 0)
+        .map(role => role.roleType);
+      if (roles.length === 0) { setSimBusy(false); return; }
+      const r = await axios.post(`${API}/admin/incentive-rules/preview-earnings-multi-month`, {
+        rule: snap, roleTypes: roles,
+      });
+      setSimResult(r.data);
+    } catch (e) {
+      setSimResult({ error: e.response?.data?.detail || 'Simulation failed' });
+    } finally { setSimBusy(false); }
+  };
 
   // ── Save / Cancel ──────────────────────────────────────────────────
   const save = () => {
@@ -474,6 +495,80 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
               <Label className="text-xs">{active ? 'Active' : 'Inactive'}</Label>
             </div>
           </div>
+        </div>
+
+        {/* ── Multi-month simulation ───────────────────────── */}
+        <div className="border-t pt-3 -mx-1">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div>
+              <h4 className="font-semibold text-sm flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-emerald-600"/>
+                Simulate across all months
+              </h4>
+              <p className="text-[11px] text-muted-foreground">Run these settings against every month of sales data — sanity-check before save.</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={simulateAcrossMonths} disabled={simBusy || !cats} data-testid="aire-simulate-multi">
+              {simBusy ? (<><Loader2 className="w-3 h-3 mr-1 animate-spin"/> Simulating…</>) : (<><BarChart3 className="w-3 h-3 mr-1"/> Simulate</>)}
+            </Button>
+          </div>
+
+          {simResult?.error && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-2">{simResult.error}</div>
+          )}
+          {simResult?.months?.length > 0 && (() => {
+            const maxTotal = Math.max(...simResult.months.map(m => m.monthTotal || 0), 1);
+            return (
+              <div className="border rounded-md overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="text-left px-3 py-1.5">Month</th>
+                      {simResult.roles.map(role => (
+                        <th key={role} className="text-right px-3 py-1.5 capitalize">
+                          {role.replace(/_/g, ' ')}
+                        </th>
+                      ))}
+                      <th className="text-right px-3 py-1.5">Total</th>
+                      <th className="px-3 py-1.5 w-32">Trend</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {simResult.months.map(m => {
+                      const barWidth = ((m.monthTotal || 0) / maxTotal * 100).toFixed(1);
+                      return (
+                        <tr key={m.month} className="border-t" data-testid={`sim-row-${m.month}`}>
+                          <td className="px-3 py-1.5 font-medium">{m.month}</td>
+                          {simResult.roles.map(role => {
+                            const r = m.perRole?.[role] || {};
+                            return (
+                              <td key={role} className="text-right px-3 py-1.5">
+                                <div className="font-medium">₹{Number(r.totalAmount || 0).toLocaleString('en-IN', {maximumFractionDigits: 0})}</div>
+                                <div className="text-[10px] text-muted-foreground">{r.affectedCount || 0} pax</div>
+                              </td>
+                            );
+                          })}
+                          <td className="text-right px-3 py-1.5 font-semibold">₹{Number(m.monthTotal || 0).toLocaleString('en-IN', {maximumFractionDigits: 0})}</td>
+                          <td className="px-3 py-1.5">
+                            <div className="bg-muted h-3 rounded-sm overflow-hidden">
+                              <div className="bg-emerald-500 h-full" style={{ width: `${barWidth}%` }}/>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="border-t bg-muted/30">
+                      <td className="px-3 py-1.5 font-bold">Grand total</td>
+                      {simResult.roles.map((_, i) => <td key={i}></td>)}
+                      <td className="text-right px-3 py-1.5 font-bold">
+                        ₹{Number(simResult.grandTotal || 0).toLocaleString('en-IN', {maximumFractionDigits: 0})}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </div>
 
         {/* ── Advanced raw JSON peek (debugging) ─────────── */}

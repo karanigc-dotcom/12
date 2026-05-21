@@ -19,6 +19,13 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Multi-month "Simulate Recalculate" inside the rule editor** (Feb 26, 2026, this session) ✅
+  - **New backend endpoint** `POST /api/admin/incentive-rules/preview-earnings-multi-month` (`routes/incentive_diagnostics.py`): auto-detects every distinct month in `sales_transactions`, runs `preview_rule_earnings()` for each requested role-type across all months in parallel, returns `{months: [{month, monthTotal, perRole: {role: {totalAmount, affectedCount, matchedSales}}}], grandTotal}`. Optional `months` arg to lock to a specific set.
+  - **Frontend** (`AIRuleEditor.jsx`): new "📊 Simulate across all months" section right before the action footer. Single **"Simulate"** button → fetches multi-month preview for every role with a non-zero rate. Renders an inline table: one row per month, one column per role (with ₹ + pax sub-count), Total column, and a horizontal green bar Trend column scaled to the max month. Bottom row is the Grand total across all months.
+  - **Live data verified visually**: for an AC rule at Promoter ₹100 + SM ₹50 across the 3 months of data, the simulator shows February ₹0 (no AC sales) · March ₹2,37,150 (177+49 pax) · April ₹2,44,550 (227+51 pax) · Grand total ₹4,81,700.
+  - **Tests** (3 new in `tests/test_preview_and_bulk_delete.py`, all green): row-per-month assertion, March 2026 promoter > SM at 2× rate, sum of monthTotals == grandTotal, explicit `months` arg honoured, auth gate.
+  - **Files**: `routes/incentive_diagnostics.py` (+60L multi-month endpoint), `components/admin/AIRuleEditor.jsx` (+90L simulate state · UI · trend bars).
+
 - **Live earnings preview per role + bulk-delete rules** (Feb 26, 2026, this session) ✅
   - **Live earnings preview** (`POST /api/admin/incentive-rules/preview-earnings`):
     - Backend: new `preview_rule_earnings(rule, month, role_type)` helper in `services/incentive_calc_v2.py` (130L). Dry-runs the calc engine against real sales without touching the DB. Returns `{totalAmount, affectedCount, matchedSales, qualifiedQty, qualifiedValue, qualifiedProfit, sampleTop}`.

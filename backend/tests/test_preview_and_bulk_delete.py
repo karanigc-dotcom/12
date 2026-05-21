@@ -167,3 +167,60 @@ def test_bulk_delete_skips_unknown_ids(auth):
                       json={'ruleIds': ['does-not-exist-1', 'does-not-exist-2']})
     assert r.status_code == 200
     assert r.json() == {'success': True, 'deleted': 0, 'requested': 2}
+
+
+# ── multi-month preview ────────────────────────────────────────────────
+
+def test_multi_month_preview_returns_one_row_per_month(auth):
+    payload = {
+        'rule': {
+            'incentiveType': 'per_unit',
+            'category':   'COOLING PRODUCTS',
+            'categories': ['COOLING PRODUCTS'],
+            'productDescs': ['AIR CONDITIONER'],
+            'promoterRate': 100,
+            'managerRate':   50,
+            'validFrom': '2023-01-01', 'validTo': '2099-12-31',
+        },
+        'roleTypes': ['promoter', 'store_manager'],
+    }
+    r = requests.post(f'{API}/admin/incentive-rules/preview-earnings-multi-month',
+                      headers=auth, json=payload, timeout=120)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert 'months' in d and len(d['months']) > 0, 'no months returned'
+    assert d['roles'] == ['promoter', 'store_manager']
+    # March 2026 has the bulk of the AC sales
+    march = next((m for m in d['months'] if m['month'] == '2026-03'), None)
+    assert march, 'no 2026-03 row in result'
+    assert march['perRole']['promoter']['totalAmount'] > 0
+    assert march['perRole']['store_manager']['totalAmount'] > 0
+    # promoter ALWAYS earns more than store_manager because rate is 2x
+    assert march['perRole']['promoter']['totalAmount'] > march['perRole']['store_manager']['totalAmount']
+    # grand total matches sum of monthTotals
+    expected = sum(m['monthTotal'] for m in d['months'])
+    assert abs(d['grandTotal'] - expected) < 0.01
+
+
+def test_multi_month_preview_respects_explicit_months(auth):
+    payload = {
+        'rule': {
+            'incentiveType': 'per_unit',
+            'category': 'COOLING PRODUCTS', 'categories': ['COOLING PRODUCTS'],
+            'promoterRate': 50,
+            'validFrom': '2023-01-01', 'validTo': '2099-12-31',
+        },
+        'roleTypes': ['promoter'],
+        'months': ['2026-03'],
+    }
+    r = requests.post(f'{API}/admin/incentive-rules/preview-earnings-multi-month',
+                      headers=auth, json=payload, timeout=60)
+    d = r.json()
+    assert len(d['months']) == 1
+    assert d['months'][0]['month'] == '2026-03'
+
+
+def test_multi_month_preview_requires_auth():
+    r = requests.post(f'{API}/admin/incentive-rules/preview-earnings-multi-month',
+                      json={'rule': {}, 'roleTypes': ['promoter']})
+    assert r.status_code in (401, 403)

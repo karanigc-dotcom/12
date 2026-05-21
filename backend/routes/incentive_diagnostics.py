@@ -549,6 +549,61 @@ async def preview_earnings(
     return await preview_rule_earnings(body.rule, body.month, body.roleType)
 
 
+class MultiMonthPreviewBody(BaseModel):
+    rule:      Dict[str, Any]
+    roleTypes: List[str]            # which roles to compute for
+    months:    Optional[List[str]] = None  # if None → auto-detect from sales
+
+
+@router.post('/incentive-rules/preview-earnings-multi-month')
+async def preview_earnings_multi_month(
+    body: MultiMonthPreviewBody,
+    current_user: User = Depends(get_current_user),
+):
+    """Sanity-check a rule across every month with sales data.
+
+    Returns one row per month with totalAmount + affectedCount for every
+    role-type requested. The AIRuleEditor uses this to render a
+    "₹X Feb · ₹Y Mar · ₹Z Apr" table before the user saves.
+    """
+    require_admin(current_user)
+    if body.months:
+        months = sorted(set(body.months))
+    else:
+        # auto-detect: every distinct, non-empty `month` in sales_transactions
+        cursor = db.sales_transactions.aggregate([
+            {'$match': {'billStatus': {'$ne': 'Cancelled'},
+                        'month': {'$nin': [None, '']}}},
+            {'$group': {'_id': '$month', 'n': {'$sum': 1}}},
+            {'$sort':  {'_id': 1}},
+        ])
+        months = [d['_id'] async for d in cursor]
+    roles = body.roleTypes or ['promoter']
+
+    rows = []
+    grand_total = 0.0
+    for m in months:
+        per_role: Dict[str, Any] = {}
+        month_total = 0.0
+        for role in roles:
+            r = await preview_rule_earnings(body.rule, m, role)
+            per_role[role] = {
+                'totalAmount':   r['totalAmount'],
+                'affectedCount': r['affectedCount'],
+                'matchedSales':  r['matchedSales'],
+            }
+            month_total += r['totalAmount']
+        rows.append({'month': m, 'monthTotal': round(month_total, 2),
+                     'perRole': per_role})
+        grand_total += month_total
+    return {
+        'rule':        body.rule.get('name', '(unnamed)'),
+        'roles':       roles,
+        'months':      rows,
+        'grandTotal':  round(grand_total, 2),
+    }
+
+
 # ─────────────────── bulk delete ────────────────────────────────────────
 
 class BulkDeleteBody(BaseModel):
