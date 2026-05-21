@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Edit, Trash2, DollarSign, Upload, Download, RefreshCw, Send } from 'lucide-react';
+import RuleDiagnostics from './RuleDiagnostics';
 
 const PRICE_LABELS = {
   at_mop1: 'Incentive only if unit price >= MOP1',
@@ -158,6 +159,10 @@ const IncentiveManagement = () => {
           <span className="text-xs text-muted-foreground self-center">{overview?.activeSales || 0} active transactions this month</span>
         </CardContent>
       </Card>
+
+      {/* Rule Health Diagnostics — surfaces why rules aren't producing payouts and offers one-click fixes */}
+      <RuleDiagnostics month={month} />
+
 
       {/* Rules */}
       <Card>
