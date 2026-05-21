@@ -161,6 +161,38 @@ RULES = [
      'eolFlagsIn': ['E'],
      'additive': True,    # critical — must fire alongside primary rule
      'promoterRate': 0.5},
+
+    # ── PRELIMINARY DRAFT BUCKETS (rate inferred from manual totals ÷ qty) ──
+    # User has the exact rates in the original Excel — fine-tune from the UI
+    # once parity check surfaces the delta.
+
+    # ── Bucket 41 — Aisen LED Panel (~₹147/unit; manual: ₹30,500 ÷ 207qty)
+    {'name': 'Aisen LED Panel — ₹150/unit (preliminary)',
+     'incentiveType': 'per_unit',
+     'applicableTo': 'promoter',
+     'categories': ['AUDIO & VIDEO'],
+     'productDescs': ['PANEL'],
+     'brands': ['AISEN'],
+     'promoterRate': 150},
+
+    # ── Bucket 42 — Mobile & IT (~₹96/unit; manual: ₹1,33,050 ÷ 1383qty handsets)
+    {'name': 'Mobile & IT — ₹100/unit (preliminary)',
+     'incentiveType': 'per_unit',
+     'applicableTo': 'promoter',
+     'categories': ['MOBILE & IT PRODUCTS'],
+     'productDescs': ['MOBILE HANDSET', 'LAPTOP'],
+     'promoterRate': 100},
+
+    # ── Bucket 43 — SHA Bajaj+Havells small appliances (~₹160/unit; manual ₹1,04,040)
+    # Bajaj has 0 rows in our DB so the rule will pay only Havells SHA SKUs.
+    {'name': 'SHA Bajaj+Havells — ₹150/unit (preliminary)',
+     'incentiveType': 'per_unit',
+     'applicableTo': 'promoter',
+     'categories': ['KITCHEN HOME APPLIANCES'],
+     'productDescs': ['KITCHEN APPLIANCES', 'ELECTRIC IRON', 'FAN',
+                      'PERSONAL APPLIANCES', 'ROOM HEATER'],
+     'brands': ['BAJAJ', 'HAVELLS'],
+     'promoterRate': 150},
 ]
 
 

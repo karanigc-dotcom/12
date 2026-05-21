@@ -35,12 +35,14 @@ const SECONDARY_ROLES = [
 ];
 
 const INCENTIVE_TYPES = [
-  { value: 'per_unit',       label: 'Flat ₹ per unit sold',                hint: 'Simple: every qualifying unit pays a fixed ₹ amount' },
-  { value: 'percent_sales',  label: '% of sales value',                    hint: 'Pays a % of the bill amount' },
-  { value: 'profit_flat',    label: 'Flat ₹ per unit (only if profit > 0)', hint: 'Pays a fixed ₹ only when the unit was sold above cost' },
-  { value: 'profit_percent', label: '% of profit',                          hint: 'Pays a % of (sales − cost). See "Profit baseline" below.' },
-  { value: 'slab_units',     label: 'Slabs by units sold',                  hint: 'e.g. 50 units → ₹2,500 · 100 units → ₹10,000' },
-  { value: 'slab_profit',    label: 'Slabs by profit earned',               hint: 'e.g. ₹50,000 profit → ₹5,000 bonus · ₹1L → ₹15,000' },
+  { value: 'per_unit',          label: 'Flat ₹ per unit sold',                hint: 'Simple: every qualifying unit pays a fixed ₹ amount' },
+  { value: 'percent_sales',     label: '% of sales value',                    hint: 'Pays a % of the bill amount' },
+  { value: 'percent_taxable',   label: '% of taxable value',                  hint: 'Pays a % of TaxableValue (pre-tax). Used for EOL 0.5%, Critical EOL 1.5%, Extended Warranty.' },
+  { value: 'profit_flat',       label: 'Flat ₹ per unit (only if profit > 0)', hint: 'Pays a fixed ₹ only when the unit was sold above cost' },
+  { value: 'profit_percent',    label: '% of profit',                          hint: 'Pays a % of (sales − cost). See "Profit baseline" below.' },
+  { value: 'slab_units',        label: 'Slabs by units sold',                  hint: 'e.g. 50 units → ₹2,500 · 100 units → ₹10,000' },
+  { value: 'slab_profit',       label: 'Slabs by profit earned',               hint: 'e.g. ₹50,000 profit → ₹5,000 bonus · ₹1L → ₹15,000' },
+  { value: 'slab_sales_value',  label: 'Slabs by line salesValue',             hint: 'Per-unit payout depends on the line\u2019s salesValue. e.g. <₹15k → ₹100, ≥₹15k → ₹150 (JBL / Havells WP / Inverter pattern).' },
 ];
 
 const BASELINES = [
@@ -68,6 +70,12 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
   const [cats,          setCats]          = useState(rule.categories?.[0] || rule.category || '');
   const [descs,         setDescs]         = useState((rule.productDescs || []).join(', '));
   const [brands,        setBrands]        = useState((rule.brands || []).join(', '));
+  const [charDescs,     setCharDescs]     = useState((rule.charDescs || []).join(', '));
+  const [eolFlagsIn,    setEolFlagsIn]    = useState(() => {
+    const flags = new Set((rule.eolFlagsIn || []).map(f => String(f).toUpperCase()));
+    return { E: flags.has('E'), P: flags.has('P'), N: flags.has('N') };
+  });
+  const [additive,      setAdditive]      = useState(!!rule.additive);
   const [incentiveType, setIncentiveType] = useState(rule.incentiveType || 'per_unit');
   const [profitBaseline, setProfitBaseline] = useState(rule.profitBaseline || 'mop6');
 
@@ -81,7 +89,7 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
   );
 
   const [slabs, setSlabs] = useState(() => (rule.slabs || []).map(s => ({
-    minUnits: s.minUnits ?? '', payoutFlat: s.payoutFlat ?? '',
+    minUnits: s.minUnits ?? s.minValue ?? '', payoutFlat: s.payoutFlat ?? '',
   })));
 
   const [capacityMinTons,    setCapacityMinTons]    = useState(rule.capacityMinTons ?? '');
@@ -105,8 +113,9 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
   }, [month]);
   const availableDescs = cats ? (taxonomy[cats] || []) : [];
   const isProfit = incentiveType === 'profit_flat' || incentiveType === 'profit_percent' || incentiveType === 'slab_profit';
-  const isSlab = incentiveType === 'slab_units' || incentiveType === 'slab_profit';
-  const rateUnit = (incentiveType === 'percent_sales' || incentiveType === 'profit_percent') ? '%' : '₹/unit';
+  const isSlab = incentiveType === 'slab_units' || incentiveType === 'slab_profit' || incentiveType === 'slab_sales_value';
+  const isSlabValue = incentiveType === 'slab_sales_value';
+  const rateUnit = (incentiveType === 'percent_sales' || incentiveType === 'percent_taxable' || incentiveType === 'profit_percent') ? '%' : '₹/unit';
 
   // ── Live earnings preview (debounced) ───────────────────────────────
   const [previews, setPreviews] = useState({});       // { promoterRate: { totalAmount, affectedCount } }
@@ -116,11 +125,13 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
   // Build a snapshot of the rule as it currently stands in the form
   const buildSnapshot = () => {
     const r = {
-      incentiveType, profitBaseline,
+      incentiveType, profitBaseline, additive,
       category: cats || null,
       categories: cats ? [cats] : [],
       productDescs: descs.split(',').map(s => s.trim()).filter(Boolean),
       brands: brands.split(',').map(s => s.trim()).filter(Boolean),
+      charDescs: charDescs.split(',').map(s => s.trim()).filter(Boolean),
+      eolFlagsIn: Object.keys(eolFlagsIn).filter(k => eolFlagsIn[k]),
       capacityMinTons:    capacityMinTons === ''   ? null : parseFloat(capacityMinTons),
       minVspPrice:        minVspPrice === ''       ? null : parseFloat(minVspPrice),
       maxVspPrice:        maxVspPrice === ''       ? null : parseFloat(maxVspPrice),
@@ -128,7 +139,9 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
       maxDiscountPercent: maxDiscountPercent === ''? null : parseFloat(maxDiscountPercent),
       priceCondition:     priceAtVsp ? 'at_vsp' : 'none',
       slabs: isSlab ? slabs.filter(s => s.minUnits !== '' && s.payoutFlat !== '')
-                            .map(s => ({ minUnits: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })) : null,
+                            .map(s => isSlabValue
+                              ? ({ minValue: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })
+                              : ({ minUnits: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })) : null,
       validFrom: validFrom || '2023-01-01',
       validTo:   validTo   || '2099-12-31',
       active: true,
@@ -173,7 +186,8 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
     }, 600);
     return () => debounceRef.current && clearTimeout(debounceRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cats, descs, brands, incentiveType, profitBaseline,
+  }, [cats, descs, brands, charDescs, JSON.stringify(eolFlagsIn), additive,
+      incentiveType, profitBaseline,
       JSON.stringify(rates), JSON.stringify(slabs),
       capacityMinTons, minVspPrice, maxVspPrice, excludeEol,
       maxDiscountPercent, priceAtVsp, validFrom, validTo, month]);
@@ -206,6 +220,9 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
     out.category     = cats || null;
     out.productDescs = descs.split(',').map(s => s.trim()).filter(Boolean);
     out.brands       = brands.split(',').map(s => s.trim()).filter(Boolean);
+    out.charDescs    = charDescs.split(',').map(s => s.trim()).filter(Boolean);
+    out.eolFlagsIn   = Object.keys(eolFlagsIn).filter(k => eolFlagsIn[k]);
+    out.additive     = !!additive;
     out.incentiveType = incentiveType;
     if (isProfit) out.profitBaseline = profitBaseline;
     // per-role rates (only carry over the ones that are populated)
@@ -215,7 +232,9 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
     });
     out.slabs = isSlab ? slabs
       .filter(s => s.minUnits !== '' && s.payoutFlat !== '')
-      .map(s => ({ minUnits: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })) : null;
+      .map(s => isSlabValue
+        ? ({ minValue: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })
+        : ({ minUnits: parseFloat(s.minUnits), payoutFlat: parseFloat(s.payoutFlat) })) : null;
     out.capacityMinTons    = capacityMinTons === '' ? null : parseFloat(capacityMinTons);
     out.minVspPrice        = minVspPrice === ''     ? null : parseFloat(minVspPrice);
     out.maxVspPrice        = maxVspPrice === ''     ? null : parseFloat(maxVspPrice);
@@ -370,6 +389,34 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
               <Label className="text-xs">Brands (optional — comma-separated)</Label>
               <Input value={brands} onChange={e => setBrands(e.target.value)} placeholder="HAIER, LG, SAMSUNG (blank = all brands)" data-testid="aire-brands" />
             </div>
+            <div className="md:col-span-2">
+              <Label className="text-xs flex items-center">
+                Sub-types / CharDesc (optional)
+                <Tooltip text="Narrows by SAP CharDesc — e.g. 'INVERTER SPLIT AC' vs 'WINDOW AC' inside the AIR CONDITIONER productDesc"/>
+              </Label>
+              <Input value={charDescs} onChange={e => setCharDescs(e.target.value)} placeholder="INVERTER SPLIT AC, WINDOW AC (blank = all sub-types)" data-testid="aire-chardescs" />
+            </div>
+            <div className="md:col-span-2">
+              <Label className="text-xs flex items-center">
+                EOL flag filter
+                <Tooltip text="If checked, the rule fires ONLY when sale.eol matches one of the selected flags. E = End-of-Life, P = Promotion, N = Normal. Leave all unchecked to ignore EOL flags."/>
+              </Label>
+              <div className="flex items-center gap-3 mt-1 text-sm">
+                {['E', 'P', 'N'].map(f => (
+                  <label key={f} className="flex items-center gap-1.5 cursor-pointer" data-testid={`aire-eolflag-${f}`}>
+                    <input
+                      type="checkbox"
+                      checked={!!eolFlagsIn[f]}
+                      onChange={e => setEolFlagsIn({ ...eolFlagsIn, [f]: e.target.checked })}
+                    />
+                    <span className="font-mono">{f}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      ({f === 'E' ? 'EOL' : f === 'P' ? 'Promo' : 'Normal'})
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -422,7 +469,7 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
                 {slabs.length === 0 && <div className="text-xs text-muted-foreground italic">No slabs yet — click "Add slab"</div>}
                 {slabs.map((s, i) => (
                   <div key={i} className="flex items-center gap-2 text-sm">
-                    <span className="text-xs text-muted-foreground">When {incentiveType === 'slab_profit' ? '₹ profit' : 'units'} ≥</span>
+                    <span className="text-xs text-muted-foreground">When {incentiveType === 'slab_profit' ? '₹ profit' : (isSlabValue ? '₹ salesValue' : 'units')} ≥</span>
                     <Input
                       type="number"
                       value={s.minUnits}
@@ -459,6 +506,13 @@ export default function AIRuleEditor({ rule, month = '2026-03', onSave, onCancel
             <label className="flex items-center gap-2 cursor-pointer">
               <Switch checked={excludeEol} onCheckedChange={setExcludeEol} data-testid="aire-eol"/>
               <span>Exclude End-of-Life (EOL) stock <Tooltip text="Skips bills where eol='Y' in SAP"/></span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <Switch checked={additive} onCheckedChange={setAdditive} data-testid="aire-additive"/>
+              <span>
+                Additive (fires alongside other rules)
+                <Tooltip text="When ON, this rule's payout is ADDED to whatever the primary rule already paid for the same sale. Use for EOL toppers (0.5% on every EOL line ON TOP of the AC ₹400) or Critical-EOL 1.5%. When OFF (default), the calc engine picks ONE best-matching rule per sale and skips the rest."/>
+              </span>
             </label>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1">
               <div>

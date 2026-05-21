@@ -1,0 +1,44 @@
+{
+  "summary": "Backend-only testing for the new IncentiveRule fields exposed in this session (additive, eolFlagsIn, charDescs, billingExecutiveRate, districtManagerRate, mobileDistrictManagerRate, incentiveType=percent_taxable/slab_sales_value, slab_sales_value slabs) plus the 3 new preliminary buckets in build_excel_matching_rules.py. 1 CRITICAL bug found: POST /api/admin/incentive-rules silently drops the new fields. PATCH /fix is correct. Build script + recalc + 3-new-buckets-fire all verified working. 38/38 pre-existing incentive tests still green.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/admin/incentive-rules (and PUT /api/admin/incentive-rules/{id})",
+        "issue": "IncentiveRuleCreate Pydantic model accepts additive, eolFlagsIn, charDescs, billingExecutiveRate, districtManagerRate, mobileDistrictManagerRate (lines 47-49, 66-68 of /app/backend/routes/incentive.py) but the route's `doc` dict in create_incentive_rule (lines 234-267) and update_fields dict in update_incentive_rule (lines 276-306) hard-enumerate fields and DROP all six of these new fields silently. The DB document never contains them. PATCH /admin/incentive-rules/{id}/fix is implemented correctly via getattr-loop so it persists them — that is why the frontend AIRuleEditor 'save' flow works (it calls PATCH /fix), but raw POST/PUT does not. Verified by test_post_incentive_rule_accepts_new_fields_and_persists.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_incentive_new_fields_iter58.py",
+    "/app/test_reports/pytest/iter58_new_fields.xml",
+    "/app/test_reports/pytest/iter58_incentive_v2.xml"
+  ],
+  "action_items": [
+    "Fix POST /api/admin/incentive-rules in /app/backend/routes/incentive.py:create_incentive_rule — extend the `doc` dict with: additive, eolFlagsIn, charDescs, billingExecutiveRate, districtManagerRate, mobileDistrictManagerRate (and also storeManagerMobileRate, clusterManagerRate, headRate, promoterInchargeRate which appear to be missing as well).",
+    "Fix PUT /api/admin/incentive-rules/{id} in update_incentive_rule — same six fields are missing from update_fields dict.",
+    "Consider refactoring both routes to use `data.model_dump(exclude_unset=False, exclude_none=False)` (or similar) to avoid this drift each time a new field is added to IncentiveRuleCreate. Currently 3 places must be kept in sync (model, create, update) and one drifted."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/routes/incentive.py:234-267 (create_incentive_rule) hard-enumerates fields when building the insert doc — silently drops any field added to IncentiveRuleCreate that isn't manually copied. This bit us on 6 new fields this session.",
+    "/app/backend/routes/incentive.py:276-306 (update_incentive_rule) has the same hard-enumerated pattern — same 6 fields missing.",
+    "PATCH /admin/incentive-rules/{id}/fix in /app/backend/routes/incentive_diagnostics.py:459-513 uses getattr-loop and is the correct, drift-resistant pattern. The frontend already uses this route — so end-user impact is limited TODAY, but any direct POST/PUT API consumer (Postman, swagger, future bot/admin script) will lose data silently.",
+    "/app/scripts/build_excel_matching_rules.py uses raw db.incentive_rules.insert_many — bypasses the Pydantic route altogether, so the 17 baseline rules DO contain additive/eolFlagsIn/charDescs correctly (verified)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_incentive_new_fields_iter58.py (NEW — 6 tests, 5 pass, 1 reveals the POST bug)"
+  ],
+  "success_rate": {
+    "backend_new_field_tests": "83% (5/6 — POST persistence test fails by design exposing the bug)",
+    "backend_regression": "100% (38/38 in test_incentive_calc_v2.py + test_incentive_diagnostics.py + test_incentive_profit_rules.py + test_preview_and_bulk_delete.py)",
+    "frontend": "N/A (backend-only testing requested)"
+  },
+  "test_credentials": "admin@retailflow.com / admin123 (verified working)",
+  "seed_data_creation": "Ran /app/scripts/build_excel_matching_rules.py — seeded 17 baseline rules tagged 'valueplus-mar2026-baseline' for validity 2026-03-01..2026-04-30. Includes the 3 new preliminary buckets (Aisen LED Panel ₹150/unit, Mobile & IT ₹100/unit, SHA Bajaj+Havells ₹150/unit). All test rules created during POST/PATCH tests are auto-cleaned in tearDown.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Next agent must re-run /app/backend/tests/test_incentive_new_fields_iter58.py after main agent fixes the POST/PUT field drift. Specifically test_post_incentive_rule_accepts_new_fields_and_persists must turn green. Also verify the PUT path (test not added but symmetric bug exists — main agent should add to fix). 38/38 pre-existing incentive tests stayed green (test_incentive_calc_v2.py 24, test_incentive_diagnostics.py 7, test_incentive_profit_rules.py 7, test_preview_and_bulk_delete.py 7 — note: when test_incentive_profit_rules.py runs in the same pytest invocation as test_incentive_diagnostics.py its module-level LOOP errors out — same pre-existing asyncio-loop issue as test_phase_abc_e2e/extras; run it in isolation OR fix all three to use a function-scoped event_loop fixture). Build script verified to seed 17 rules correctly. Recalc for 2026-03 produces non-zero rows and the 3 new buckets all fire on at least one promoter each (Aisen, Mobile&IT, SHA Bajaj+Havells).",
+  "rca of the issue": "ROOT CAUSE — Field drift between the Pydantic input model (IncentiveRuleCreate) and the hand-rolled `doc` / `update_fields` dicts in create_incentive_rule + update_incentive_rule. The Pydantic model is the contract that the frontend codegen/SDK and PATCH /fix both use, but the POST/PUT routes never replaced their manual `doc = {...}` literal with `data.model_dump()`, so every time a field is added to the model it must also be manually added in three other places. This session added 6 fields to the model + the PATCH /fix route, but the POST/PUT routes were missed. REPRODUCTION — call POST /api/admin/incentive-rules with body {additive: true, eolFlagsIn: ['E']}; the 200 response shows the field BUT GET /api/admin/incentive-rules omits it because it was never stored. MITIGATION — replace the hand-rolled dict with `data.model_dump()` plus an `id` + `createdAt` overlay (and a small `slabs` sort post-process). Same for update_fields. After fix, re-run iter58 test."
+}

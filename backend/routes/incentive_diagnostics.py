@@ -420,14 +420,18 @@ class RuleFixBody(BaseModel):
     categories:   Optional[List[str]] = None
     productDescs: Optional[List[str]] = None
     brands:       Optional[List[str]] = None
+    charDescs:    Optional[List[str]] = None   # sub-type (e.g. INVERTER SPLIT AC vs WINDOW AC)
+    eolFlagsIn:   Optional[List[str]] = None   # ['E'] / ['E','P'] / ['N']
     # Validity
     validFrom:    Optional[str]       = None
     validTo:      Optional[str]       = None
     active:       Optional[bool]      = None
+    additive:     Optional[bool]      = None   # rule fires alongside primary find_best_rule pick
     # Mechanism
-    incentiveType: Optional[str]      = None   # per_unit / percent_sales / profit_flat / profit_percent / slab_units / slab_profit
+    incentiveType: Optional[str]      = None   # per_unit / percent_sales / percent_taxable / profit_flat / profit_percent / slab_units / slab_profit / slab_sales_value
     rateType:      Optional[str]      = None   # flat | percent
     profitBaseline: Optional[str]     = None   # mop2..mop6 | vspPrice | taxableValue
+    slabs:         Optional[List[Dict[str, Any]]] = None  # [{minUnits|minValue, payoutFlat}]
     # Per-role rates
     promoterRate:           Optional[float] = None
     managerRate:            Optional[float] = None
@@ -472,8 +476,20 @@ async def apply_rule_fix(
         update['productDescs'] = [d.strip().upper() for d in body.productDescs if d and d.strip()]
     if body.brands is not None:
         update['brands'] = [b.strip().upper() for b in body.brands if b and b.strip()]
+        # Keep legacy single-field `brand` in sync.
+        update['brand'] = update['brands'][0] if update['brands'] else ''
+    if body.charDescs is not None:
+        update['charDescs'] = [c.strip().upper() for c in body.charDescs if c and c.strip()]
+    if body.eolFlagsIn is not None:
+        update['eolFlagsIn'] = [e.strip().upper() for e in body.eolFlagsIn if e and e.strip()]
+    if body.slabs is not None:
+        # Pass slabs through — calc engine coerces to float on read. Strip _id.
+        update['slabs'] = [
+            {k: v for k, v in s.items() if k != '_id'}
+            for s in body.slabs if isinstance(s, dict)
+        ]
     for k in (
-        'validFrom', 'validTo', 'active',
+        'validFrom', 'validTo', 'active', 'additive',
         'incentiveType', 'rateType', 'profitBaseline',
         'promoterRate', 'managerRate', 'storeManagerMobileRate',
         'billingExecutiveRate', 'districtManagerRate',

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="7" failures="0" skipped="0" tests="38" time="6.584" timestamp="2026-05-21T07:36:01.863379+00:00" hostname="agent-env-6235b87a-eafe-444c-8710-3bee04e28ee1"><testcase classname="tests.test_incentive_calc_v2.TestPattern1_PerUnitFlat" name="test_promoter_gets_promoter_rate" time="0.016" /><testcase classname="tests.test_incentive_calc_v2.TestPattern2_BrandListPriceBand" name="test_eureka_ro_10k_15k_band" time="0.010" /><testcase classname="tests.test_incentive_calc_v2.TestPattern3_CapacityGate" name="test_capacity_1p5T_and_above" time="0.010" /><testcase classname="tests.test_incentive_calc_v2.TestPattern5_PriceConditionAtVSP" name="test_at_vsp_only" time="0.010" /><testcase classname="tests.test_incentive_calc_v2.TestPattern6_TargetGate" name="test_manager_target_gate" time="0.010" /><testcase classname="tests.test_incentive_calc_v2.TestPattern7_CumulativeSlab" name="test_cooler_slab_payout" time="0.006" /><testcase classname="tests.test_incentive_calc_v2.TestPattern8_PercentOfSales" name="test_half_percent_of_sales" time="0.009" /><testcase classname="tests.test_incentive_calc_v2.TestPattern9_EolPenalty" name="test_eol_below_threshold_halves" time="0.005" /><testcase classname="tests.test_incentive_calc_v2.TestPattern10_MinMonthlyUnits" name="test_below_min_disqualifies" time="0.010" /><testcase classname="tests.test_incentive_calc_v2.TestPattern10_MinMonthlyUnits" name="test_at_min_qualifies" time="0.006" /><testcase classname="tests.test_incentive_calc_v2.TestPattern11_MixedSlab" name="test_solar_mixed_slab" time="0.008" /><testcase classname="tests.test_incentive_calc_v2.TestPattern12_DiscountDisqualifier" name="test_high_discount_disqualifies" time="0.009" /><testcase classname="tests.test_incentive_calc_v2.TestPattern4_MultiBrandOR" name="test_water_heater_brand_list" time="0.013" /><testcase classname="tests.test_incentive_diagnostics" name="test_diagnostics_requires_auth" time="0.003" /><testcase classname="tests.test_incentive_diagnostics" name="test_diagnostics_returns_summary_shape" time="0.921" /><testcase classname="tests.test_incentive_diagnostics" name="test_diagnostics_taxonomy_has_real_categories" time="0.027" /><testcase classname="tests.test_incentive_diagnostics" name="test_expired_rule_shows_expired_and_unknown_category" time="0.700" /><testcase classname="tests.test_incentive_diagnostics" name="test_apply_fix_remaps_category_and_extends_dates" time="0.719" /><testcase classname="tests.test_incentive_diagnostics" name="test_apply_fix_404_for_missing_rule" time="0.004" /><testcase classname="tests.test_incentive_diagnostics" name="test_auto_fix_all_returns_actions" time="0.709" /><testcase classname="tests.test_incentive_profit_rules" name="test_resolve_rate_picks_role_specific_field" time="0.001"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_resolve_rate_falls_back_to_legacy_rate_then_zero" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_profit_baseline_normalisation" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_compute_line_profit_realistic_ac_sale" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_compute_line_profit_multi_unit_line" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_compute_line_profit_zero_when_baseline_missing" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_incentive_profit_rules" name="test_profit_percent_rule_pays_only_on_positive_profit" time="0.000"><error message="failed on setup with &quot;ValueError: The future belongs to a different loop than the one specified as the loop argument&quot;">tests/test_incentive_profit_rules.py:102: in profit_seed
+    _async(db.users.delete_many({'email': 'profit-test@vp.com'}))
+tests/test_incentive_profit_rules.py:24: in _async
+    return LOOP.run_until_complete(coro)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:633: in run_until_complete
+    future = tasks.ensure_future(future, loop=self)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:659: in ensure_future
+    return _ensure_future(coro_or_future, loop=loop)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/tasks.py:665: in _ensure_future
+    raise ValueError('The future belongs to a different loop than '
+E   ValueError: The future belongs to a different loop than the one specified as the loop argument</error></testcase><testcase classname="tests.test_preview_and_bulk_delete" name="test_preview_requires_auth" time="0.003" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_preview_returns_envelope" time="0.342" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_preview_zero_payout_when_no_rate" time="0.118" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_preview_store_manager_mobile_role" time="0.114" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_bulk_delete_requires_auth" time="0.003" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_bulk_delete_empty_ok" time="0.002" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_bulk_delete_deletes_only_targeted_rules" time="0.015" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_bulk_delete_skips_unknown_ids" time="0.003" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_multi_month_preview_returns_one_row_per_month" time="0.515" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_multi_month_preview_respects_explicit_months" time="0.117" /><testcase classname="tests.test_preview_and_bulk_delete" name="test_multi_month_preview_requires_auth" time="0.003" /></testsuite></testsuites>

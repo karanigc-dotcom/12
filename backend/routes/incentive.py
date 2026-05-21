@@ -43,6 +43,9 @@ class IncentiveRuleCreate(BaseModel):
     brands: Optional[List[str]] = None             # multi-brand
     categories: Optional[List[str]] = None         # multi-category
     productDescs: Optional[List[str]] = None       # AIR CONDITIONER / REFRIGERATOR
+    charDescs: Optional[List[str]] = None          # sub-type (INVERTER SPLIT AC vs WINDOW AC)
+    eolFlagsIn: Optional[List[str]] = None         # ['E'] / ['E','P'] / ['N']
+    additive: Optional[bool] = False               # rule fires alongside best-match
     capacityMinTons: Optional[float] = None         # 1.5 → 1.5T+
     minVspPrice: Optional[float] = None
     maxVspPrice: Optional[float] = None
@@ -60,6 +63,9 @@ class IncentiveRuleCreate(BaseModel):
     clusterManagerRate: Optional[float] = None
     headRate: Optional[float] = None
     promoterInchargeRate: Optional[float] = None
+    billingExecutiveRate: Optional[float] = None
+    districtManagerRate: Optional[float] = None
+    mobileDistrictManagerRate: Optional[float] = None
 
     # Profit-based mechanism (for incentiveType in {profit_flat, profit_percent, slab_profit})
     profitBaseline: Optional[str] = None  # 'mop2'..'mop6' | 'vspPrice' | 'taxableValue'
