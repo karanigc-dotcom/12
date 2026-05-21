@@ -91,7 +91,9 @@ async def publish_incentives_to_payouts(
         try:
             role_type = inc.get('roleType') or 'promoter'
 
-            # Resolve promoter info for the payout doc
+            # Resolve promoter info for the payout doc.
+            # inc['promoterId'] is the canonical promoters.id (set by the
+            # calc engine after resolving sales.promoterId=users.id → promoter).
             if role_type == 'promoter':
                 promoter = await db.promoters.find_one(
                     {'id': inc['promoterId']}, {'_id': 0},

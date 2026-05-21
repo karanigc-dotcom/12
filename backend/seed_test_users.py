@@ -128,7 +128,9 @@ async def seed_test_data():
         print('✓ Promoter Incharge already exists')
 
     # Create Promoter user + matching promoter doc (RKVPS25 — used by payout
-    # AND sales-ingest tests; login code follows the SAP-export convention)
+    # AND sales-ingest tests; login code follows the SAP-export convention).
+    # Always upsert the password so a half-created user (created by a test
+    # fixture that didn't set a password) gets fixed on the next run.
     promoter_email = 'rkvps25@vp.com'
     promo_user = await db.users.find_one({'email': promoter_email})
     if not promo_user:
@@ -160,7 +162,19 @@ async def seed_test_data():
         })
         print('✓ Promoter created: rkvps25@vp.com / promo123 (Login ID: RKVPS25)')
     else:
-        print('✓ Promoter already exists')
+        # Idempotency: heal a half-created user that has no password.
+        if not promo_user.get('password'):
+            await db.users.update_one(
+                {'email': promoter_email},
+                {'$set': {
+                    'password': hash_password('promo123'),
+                    'role': 'promoter',
+                    'storeId': promo_user.get('storeId') or 'STR001',
+                }},
+            )
+            print('✓ Promoter healed: password reset for rkvps25@vp.com')
+        else:
+            print('✓ Promoter already exists')
 
     print('\n=== Test Accounts ===')
     print('Admin: admin@retailflow.com / admin123')

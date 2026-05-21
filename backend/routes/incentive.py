@@ -305,25 +305,22 @@ async def delete_incentive_rule(rule_id: str, current_user: User = Depends(get_c
 # ==================== INCENTIVE CALCULATION ENGINE ====================
 
 async def recalculate_month_incentives(month: str):
-    """Recalculate incentives for all promoters AND store managers for a given month."""
-    logger.info(f"Recalculating incentives for {month}")
+    """Recalculate incentives for all promoters AND store managers for a given month.
 
-    rules = await db.incentive_rules.find({'active': True}, {'_id': 0}).to_list(200)
-    valid_rules = [r for r in rules if r.get('validFrom', '') <= month + '-31' and r.get('validTo', '') >= month + '-01']
-
-    promoter_rules = [r for r in valid_rules if r.get('applicableTo', 'promoter') == 'promoter']
-    manager_rules = [r for r in valid_rules if r.get('applicableTo') == 'store_manager']
-
-    sales = await db.sales_transactions.find({
-        'billDate': {'$regex': f'^{month}'}, 'billStatus': {'$ne': 'Cancelled'}
-    }, {'_id': 0}).to_list(MAX_PAGE_SIZE)
-
-    # Calculate for promoters
-    await _calc_incentives_for_role(month, sales, promoter_rules, 'promoter')
-    # Calculate for store managers
-    await _calc_incentives_for_role(month, sales, manager_rules, 'store_manager')
-
-    logger.info(f"Incentives recalculated for {month}")
+    Delegates to the v2 engine which supports the 12 PPT-derived rule patterns
+    (per-unit, brand-list, price-band, slab, capacity-gate, role-target gate,
+    %-of-sales, EOL/attachment penalty, min-monthly-units qualifier, mixed
+    slab, discount disqualifier, multi-brand OR). v2 also normalises
+    category matching to upper-case so rules with `category='AC per Cooler'`
+    correctly match sales with `category='AC PER COOLER'` (the sales ingest
+    pipeline upper-cases the ItemGroup).
+    """
+    logger.info(f"Recalculating incentives for {month} (calc engine v2)")
+    result = await recalculate_month_v2(month)
+    logger.info(
+        f"Incentives recalculated for {month} — {result.get('promoters', 0)} promoter rows, "
+        f"{result.get('storeManagers', 0)} manager rows"
+    )
 
 
 async def _calc_incentives_for_role(month, sales, role_rules, role_type):

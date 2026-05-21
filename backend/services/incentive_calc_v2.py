@@ -475,7 +475,14 @@ async def _calc_role(
             store_name = store.get('name', '') if store else ''
         else:
             record_id = person_id
-            promoter = await db.promoters.find_one({'id': person_id}, {'_id': 0})
+            # person_id is users.id (from sales.promoterId). Promoters are
+            # linked to users via `promoters.userId`, NOT `promoters.id`.
+            # Canonicalise to `promoters.id` so downstream dashboards
+            # (`/promoter/my-incentives`, `/head/promoter-incentives`) and the
+            # incentive→payout bridge can locate this row.
+            promoter = await db.promoters.find_one({'userId': person_id}, {'_id': 0})
+            if promoter:
+                record_id = promoter['id']
             person_name = promoter.get('name', '') if promoter else ''
             store_id = promoter.get('storeId', '') if promoter else ''
             store_name = promoter.get('storeName', '') if promoter else ''

@@ -182,6 +182,76 @@ def apply_to_preview(preview_url: str, email: str, password: str,
     return r.json()
 
 
+# Test seed users that pytest fixtures rely on — must always have a known
+# password regardless of what came in via the snapshot.
+# Format: email -> (password, role)  — role only used if user has to be created
+_PYTEST_SEED_PASSWORDS = {
+    'admin@retailflow.com':    ('admin123',     'admin'),
+    'head@retailflow.com':     ('head123',      'head'),
+    'manager@retailflow.com':  ('manager123',   'manager'),
+    'power@retailflow.com':    ('power123',     'power_user'),
+    'pomanager@retailflow.com': ('po123',       'po_manager'),
+    'vpinsta@valueplus.com':   ('insta123',     'vp_insta'),
+    'incharge1@vp.com':        ('incharge123',  'promoter_incharge'),
+    'rkvps25@vp.com':          ('promo123',     'promoter'),
+}
+
+
+def restore_pytest_seed_passwords(preview_url: str, email: str, password: str) -> int:
+    """After a snapshot import the seed test passwords are wiped (the
+    snapshot's bcrypt hash for the same email wins). Reset (or create)
+    canonical test seed users so pytest fixtures + test_credentials.md
+    entries keep working."""
+    print(f'       Re-seeding {len(_PYTEST_SEED_PASSWORDS)} canonical test users …', flush=True)
+    import os, sys as _sys, asyncio as _asyncio, uuid as _uuid
+    from datetime import datetime as _dt, timezone as _tz
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent / 'backend'))
+    from motor.motor_asyncio import AsyncIOMotorClient
+    mongo_url = os.environ.get('MONGO_URL')
+    db_name = os.environ.get('DB_NAME')
+    if not mongo_url or not db_name:
+        env_path = _Path(__file__).resolve().parent.parent / 'backend' / '.env'
+        if env_path.exists():
+            for line in env_path.read_text().splitlines():
+                if line.startswith('MONGO_URL=') and not mongo_url:
+                    mongo_url = line.split('=', 1)[1].strip()
+                elif line.startswith('DB_NAME=') and not db_name:
+                    db_name = line.split('=', 1)[1].strip()
+    if not mongo_url or not db_name:
+        print('       ! MONGO_URL/DB_NAME not found, skipping seed reset')
+        return 0
+
+    async def _reset():
+        client = AsyncIOMotorClient(mongo_url)
+        try:
+            mdb = client[db_name]
+            updated = created = 0
+            for em, (pw, role) in _PYTEST_SEED_PASSWORDS.items():
+                h = bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+                existing = await mdb.users.find_one({'email': em})
+                if existing:
+                    await mdb.users.update_one(
+                        {'email': em}, {'$set': {'password': h}},
+                    )
+                    updated += 1
+                else:
+                    await mdb.users.insert_one({
+                        'id': str(_uuid.uuid4()),
+                        'email': em, 'password': h, 'role': role,
+                        'mobile': '', 'storeId': '', 'storeName': '',
+                        'assignedStores': [], 'assignedRetailHeads': [],
+                        'createdAt': _dt.now(_tz.utc).isoformat(),
+                    })
+                    created += 1
+            return updated, created
+        finally:
+            client.close()
+    updated, created = _asyncio.run(_reset())
+    print(f'       ✓ {updated} reset · {created} created (of {len(_PYTEST_SEED_PASSWORDS)})')
+    return updated + created
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--prod-url', required=True)
@@ -228,6 +298,11 @@ def main() -> int:
         'totalInserted':  res.get('totalInserted'),
         'inserted':       res.get('inserted'),
     }, indent=2))
+
+    # Restore canonical test seed passwords so pytest keeps working
+    if not args.dry_run:
+        restore_pytest_seed_passwords(args.preview_url, args.preview_email,
+                                      args.preview_password)
     return 0
 
 
