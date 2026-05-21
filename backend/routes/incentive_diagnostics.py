@@ -432,6 +432,9 @@ class RuleFixBody(BaseModel):
     promoterRate:           Optional[float] = None
     managerRate:            Optional[float] = None
     storeManagerMobileRate: Optional[float] = None
+    billingExecutiveRate:   Optional[float] = None
+    districtManagerRate:    Optional[float] = None
+    mobileDistrictManagerRate: Optional[float] = None
     clusterManagerRate:     Optional[float] = None
     headRate:               Optional[float] = None
     promoterInchargeRate:   Optional[float] = None
@@ -473,6 +476,8 @@ async def apply_rule_fix(
         'validFrom', 'validTo', 'active',
         'incentiveType', 'rateType', 'profitBaseline',
         'promoterRate', 'managerRate', 'storeManagerMobileRate',
+        'billingExecutiveRate', 'districtManagerRate',
+        'mobileDistrictManagerRate',
         'clusterManagerRate', 'headRate', 'promoterInchargeRate',
         'storeStaffRate', 'rate',
         'capacityMinTons', 'minVspPrice', 'maxVspPrice', 'excludeEol',

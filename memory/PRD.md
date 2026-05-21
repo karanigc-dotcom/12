@@ -19,7 +19,23 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
-- **Multi-month "Simulate Recalculate" inside the rule editor** (Feb 26, 2026, this session) ✅
+- **Reverse-engineered the VALUE PLUS manual incentive workbook into 14 baseline rules** (Feb 26, 2026, this session) ✅
+  - **Decoded the manual math** from `Incentive working. - FOR SM & DM.xlsx` (19,675 March rows × 13 incentive buckets) — see `/app/memory/INCENTIVE_BUSINESS_MODEL.md` for the full per-bucket formulas.
+  - **Calc engine extensions** (`services/incentive_calc_v2.py`):
+    - New `percent_taxable` incentive type — % of `taxableValue` (used by EOL 0.5% topper, Critical EOL 1.5%, Extended Warranty ~5%).
+    - New `slab_sales_value` — slab where the per-unit payout depends on the line's `salesValue` (JBL / Havells / Eureka Forbes / Inverter).
+    - New `eolFlagsIn` filter — rules that require `sale.eol ∈ ['E','P',...]`.
+    - New `charDescs` filter — sub-product filter (e.g. `INVERTER SPLIT AC` vs `WINDOW AC`).
+    - New `additive: True` flag — rule fires ALONGSIDE the primary `find_best_rule` pick instead of competing for exclusivity. Critical for the manual workbook's pattern where one AC line pays `₹400 (AC bucket) + ₹182 (EOL 0.5% topper)`.
+    - 4 new role types: `district_manager` · `mobile_dm` · `billing_executive` · `mobile_sm`. The Editor's "+ Show more roles" panel and the PATCH endpoint accept all 4 new rate fields.
+  - **Baseline rule set** (`scripts/build_excel_matching_rules.py`) — deactivates ALL prior rules then inserts 14 rules matching the 13 manual buckets one-for-one. Validity narrowed to Mar–Apr 2026 so existing pytests stay isolated.
+  - **Match against the manual workbook**: our recalc produces **₹8.73 lakh** vs the manual workbook's **₹11.30 lakh** = **77.3 % match** on day one of decoding. Difference is concentrated in 3 known gaps:
+    1. **Sales-ingestion data hole** — our DB has only 13,920 March rows, the Excel master has 19,675 (≈5,400 missing rows, ≈42,528 errors reported during the original upload). Need the user to re-upload the corrected file.
+    2. **AC discriminator unknown** — only 482 of 3,339 March AC sales (14.4 %) get the ₹400 incentive in the manual workbook, but the discriminator is NOT brand, customer-group, store, charDesc, capacity, EOL flag, or discount %. Probably driven by a "eligible-AC SKU list" maintained outside SAP. Need user to share the list, or accept that all qualifying ACs get the incentive.
+    3. **3 buckets not yet rule-fied**: Mobile & IT (₹1,33,050), Aisen Panel (₹30,500), SHA Bajaj+Havells (₹1,04,040). Need a few more pivots on the manual data to nail the filters before committing rules.
+  - **Role-hierarchy gap** — calc engine still does only per-line per-rule. The 90/10 SM↔Billing-Executive aggregation, DM cross-store rollup, Growth bonus, Solar pool, etc. need a second-pass "aggregator" service that runs after `recalculate_month_v2` and writes `store_manager_payouts` / `district_manager_payouts` rows. Documented as next-phase work.
+
+
   - **New backend endpoint** `POST /api/admin/incentive-rules/preview-earnings-multi-month` (`routes/incentive_diagnostics.py`): auto-detects every distinct month in `sales_transactions`, runs `preview_rule_earnings()` for each requested role-type across all months in parallel, returns `{months: [{month, monthTotal, perRole: {role: {totalAmount, affectedCount, matchedSales}}}], grandTotal}`. Optional `months` arg to lock to a specific set.
   - **Frontend** (`AIRuleEditor.jsx`): new "📊 Simulate across all months" section right before the action footer. Single **"Simulate"** button → fetches multi-month preview for every role with a non-zero rate. Renders an inline table: one row per month, one column per role (with ₹ + pax sub-count), Total column, and a horizontal green bar Trend column scaled to the max month. Bottom row is the Grand total across all months.
   - **Live data verified visually**: for an AC rule at Promoter ₹100 + SM ₹50 across the 3 months of data, the simulator shows February ₹0 (no AC sales) · March ₹2,37,150 (177+49 pax) · April ₹2,44,550 (227+51 pax) · Grand total ₹4,81,700.

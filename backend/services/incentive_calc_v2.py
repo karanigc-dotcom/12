@@ -115,6 +115,21 @@ def _rule_matches_sale(rule: Dict[str, Any], sale: Dict[str, Any]) -> bool:
     if rule.get('excludeEol') and str(sale.get('eol', '')).strip().upper() == 'E':
         return False
 
+    # EOL-flag REQUIREMENT (new for VALUE PLUS): some rules ONLY fire when
+    # eol flag is one of a specific set, e.g. ['E'] for the universal EOL
+    # 0.5% rule, ['E', 'P'] for promotional EOL stock, ['N'] for normal-only.
+    eol_in = _normalise_set(rule.get('eolFlagsIn'))
+    if eol_in:
+        if str(sale.get('eol', '')).strip().upper() not in eol_in:
+            return False
+
+    # ProductDesc filter is already above; CharDesc filter (sub-type within
+    # ProdDesc, e.g. 'INVERTER SPLIT AC' vs 'WINDOW AC') is new for VALUE PLUS.
+    char_set = _normalise_set(rule.get('charDescs'))
+    if char_set:
+        if str(sale.get('productSubDesc', '') or sale.get('charDesc', '')).strip().upper() not in char_set:
+            return False
+
     # Customer group exclusion (v2)
     exclude_cg = _normalise_set(rule.get('excludeCustomerGroups'))
     if exclude_cg:
@@ -237,7 +252,11 @@ def _resolve_rate(rule: Dict[str, Any], role_type: str) -> float:
         'promoter':            ['promoterRate'],
         'store_manager':       ['managerRate', 'storeManagerRate'],
         'store_manager_mobile': ['storeManagerMobileRate', 'managerRate'],
+        'mobile_sm':           ['storeManagerMobileRate', 'managerRate'],
+        'billing_executive':   ['billingExecutiveRate', 'storeStaffRate'],
         'cluster_manager':     ['clusterManagerRate'],
+        'district_manager':    ['districtManagerRate', 'clusterManagerRate'],
+        'mobile_dm':           ['mobileDistrictManagerRate', 'districtManagerRate'],
         'head':                ['headRate', 'retailHeadRate'],
         'retail_head':         ['headRate', 'retailHeadRate'],
         'promoter_incharge':   ['promoterInchargeRate', 'promoterRate'],
@@ -569,44 +588,56 @@ async def _calc_role(
         if not person_id:
             continue
 
+        # Primary rule (single best match) — for "exclusive" rules like AC.
         rule = find_best_rule(role_rules, s)
-        if not rule:
+
+        # Additionally, ANY rule flagged `additive: True` that matches fires
+        # alongside the primary. This is how the universal EOL 0.5% topper
+        # adds onto the per-line AC ₹400 (see VALUE PLUS manual workbook).
+        additive_rules = [
+            r for r in role_rules
+            if r.get('additive') and _rule_matches_sale(r, s) and (not rule or r['id'] != rule['id'])
+        ]
+
+        active_rules = ([rule] if rule else []) + additive_rules
+        if not active_rules:
             continue
 
-        qty = float(s.get('quantity') or 0)
-        val = float(s.get('salesValue') or 0)
-        price_ok = check_price_condition(rule, s)
-        disc_ok = check_discount_disqualifier(rule, s)
+        for active_rule in active_rules:
+            qty = float(s.get('quantity') or 0)
+            val = float(s.get('salesValue') or 0)
+            price_ok = check_price_condition(active_rule, s)
+            disc_ok = check_discount_disqualifier(active_rule, s)
 
-        key = f"{person_id}__{rule['id']}"
-        if key not in buckets:
-            buckets[key] = {
-                'personId': person_id,
-                'storeId': s.get('storeId'),
-                'rule': rule,
-                'category': (s.get('category') or '').upper(),
-                'totalQty': 0.0,
-                'totalValue': 0.0,
-                'qualifiedQty': 0.0,
-                'qualifiedValue': 0.0,
-                'qualifiedProfit': 0.0,
-                'totalProfit': 0.0,
-                'profitBaseline': _resolve_profit_baseline(rule),
-                'bills': set(),
-                'disqualifiedBills': 0,
-            }
-        b = buckets[key]
-        b['totalQty'] += qty
-        b['totalValue'] += val
-        line_profit = _compute_line_profit(s, rule)
-        b['totalProfit'] += line_profit
-        b['bills'].add(s.get('billNo', ''))
-        if price_ok and disc_ok:
-            b['qualifiedQty'] += qty
-            b['qualifiedValue'] += val
-            b['qualifiedProfit'] += line_profit
-        else:
-            b['disqualifiedBills'] += 1
+            key = f"{person_id}__{active_rule['id']}"
+            if key not in buckets:
+                buckets[key] = {
+                    'personId': person_id,
+                    'storeId': s.get('storeId'),
+                    'rule': active_rule,
+                    'category': (s.get('category') or '').upper(),
+                    'totalQty': 0.0,
+                    'totalValue': 0.0,
+                    'qualifiedQty': 0.0,
+                    'qualifiedValue': 0.0,
+                    'qualifiedProfit': 0.0,
+                    'totalProfit': 0.0,
+                    'profitBaseline': _resolve_profit_baseline(active_rule),
+                    'bills': set(),
+                    'disqualifiedBills': 0,
+                }
+            b = buckets[key]
+            b['totalQty'] += qty
+            b['totalValue'] += val
+            line_profit = _compute_line_profit(s, active_rule)
+            b['totalProfit'] += line_profit
+            b['bills'].add(s.get('billNo', ''))
+            if price_ok and disc_ok:
+                b['qualifiedQty'] += qty
+                b['qualifiedValue'] += val
+                b['qualifiedProfit'] += line_profit
+            else:
+                b['disqualifiedBills'] += 1
 
     person_ids = list({b['personId'] for b in buckets.values()})
 
@@ -780,6 +811,43 @@ def _calc_one_bucket(
             incentive, achieved_slab, next_slab = _apply_slab(
                 rule, qualified_profit, rate,
             )
+
+        elif incentive_type == 'percent_taxable':
+            # % of QUALIFIED `taxableValue` — used for EOL (0.5%), CRITICAL_EOL
+            # (1.5%) and EW (~5.084%) buckets in the VALUE PLUS manual workbook.
+            tax_val = sum(
+                float(s.get('taxableValue') or 0)
+                for s in all_sales
+                if s.get('billNo') in bucket['bills']
+                and _rule_matches_sale(rule, s)
+                and check_price_condition(rule, s)
+                and check_discount_disqualifier(rule, s)
+            )
+            incentive = tax_val * rate / 100
+
+        elif incentive_type == 'slab_sales_value':
+            # Slab driven by per-line salesValue — used by JBL / Havells /
+            # Eureka Forbes / Inverter rules where the per-unit payout
+            # depends on the bill's value bucket.
+            incentive = 0.0
+            slabs = rule.get('slabs') or []
+            for s in all_sales:
+                if s.get('billNo') not in bucket['bills']:
+                    continue
+                if not _rule_matches_sale(rule, s):
+                    continue
+                if not check_price_condition(rule, s):
+                    continue
+                if not check_discount_disqualifier(rule, s):
+                    continue
+                sv = float(s.get('salesValue') or 0)
+                sq = float(s.get('quantity') or 0)
+                # Find slab where salesValue ≥ minValue (use largest matching)
+                applied = 0.0
+                for slab in sorted(slabs, key=lambda x: float(x.get('minValue', 0) or 0)):
+                    if sv >= float(slab.get('minValue', 0) or 0):
+                        applied = float(slab.get('payoutFlat', 0) or 0)
+                incentive += applied * sq
 
         else:  # per_unit (default)
             incentive = qty * rate

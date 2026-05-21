@@ -25,10 +25,13 @@ const PRIMARY_ROLES = [
   { key: 'storeManagerMobileRate', roleType: 'store_manager_mobile', label: 'SM Mobile',        icon: Smartphone,  color: 'bg-pink-50 border-pink-300 text-pink-900' },
 ];
 const SECONDARY_ROLES = [
-  { key: 'clusterManagerRate',   roleType: 'cluster_manager',   label: 'Cluster Manager' },
-  { key: 'headRate',             roleType: 'head',              label: 'Retail Head' },
-  { key: 'promoterInchargeRate', roleType: 'promoter_incharge', label: 'Promoter Incharge' },
-  { key: 'storeStaffRate',       roleType: 'store_staff',       label: 'Store Staff' },
+  { key: 'billingExecutiveRate',      roleType: 'billing_executive',  label: 'Billing Executive' },
+  { key: 'districtManagerRate',       roleType: 'district_manager',   label: 'District Manager (DM)' },
+  { key: 'mobileDistrictManagerRate', roleType: 'mobile_dm',          label: 'Mobile DM' },
+  { key: 'clusterManagerRate',        roleType: 'cluster_manager',    label: 'Cluster Manager' },
+  { key: 'headRate',                  roleType: 'head',               label: 'Retail Head' },
+  { key: 'promoterInchargeRate',      roleType: 'promoter_incharge',  label: 'Promoter Incharge' },
+  { key: 'storeStaffRate',            roleType: 'store_staff',        label: 'Store Staff' },
 ];
 
 const INCENTIVE_TYPES = [
