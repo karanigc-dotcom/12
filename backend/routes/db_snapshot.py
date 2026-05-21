@@ -50,6 +50,7 @@ MASTER_COLLECTIONS = [
     'stores',
     'users',
     'promoters',
+    'brands',             # Brand master
     'store_category_targets',
     'incentive_rules',
     'task_templates',
