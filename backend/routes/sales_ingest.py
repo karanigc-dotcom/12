@@ -683,6 +683,81 @@ async def ingest_snapshot(
     }
 
 
+@router.get('/admin/sales/data-gap-summary')
+async def data_gap_summary(
+    months: int = 2,
+    threshold_pct: float = 5.0,
+    current_user: User = Depends(get_current_user),
+):
+    """Surface 'ingested-with-unknown-promoter' counts per month.
+
+    Used by the Admin sidebar badge to ping the admin when too much of a
+    month's sales are attributed to placeholder promoter rows (graceful
+    Option-B ingest). Clicking the badge takes the admin to the Sales
+    Upload page where the Auto-create masters CTA fixes the gap.
+
+    Returns the latest `months` months. `hasGap=True` when any month
+    exceeds `threshold_pct`.
+    """
+    require_admin(current_user)
+
+    # Pull distinct months from sales_transactions, latest first.
+    recent = await db.sales_transactions.aggregate([
+        {'$group': {'_id': '$month'}},
+        {'$sort': {'_id': -1}},
+        {'$limit': max(1, min(months, 12))},
+    ]).to_list(length=12)
+    month_list = [m['_id'] for m in recent if m.get('_id')]
+
+    gap_months = []
+    all_unknown_codes: set = set()
+    has_gap = False
+    for m in month_list:
+        agg = await db.sales_transactions.aggregate([
+            {'$match': {'month': m}},
+            {'$group': {
+                '_id': None,
+                'totalRows': {'$sum': 1},
+                'unknownRows': {'$sum': {'$cond': [
+                    {'$eq': ['$promoterAssigned', False]}, 1, 0,
+                ]}},
+            }},
+        ]).to_list(length=1)
+        if not agg:
+            continue
+        a = agg[0]
+        total = a.get('totalRows', 0) or 0
+        unknown = a.get('unknownRows', 0) or 0
+        gap_pct = (100.0 * unknown / total) if total else 0.0
+
+        # Distinct unknown promoter codes for this month
+        codes = await db.sales_transactions.distinct(
+            'unknownPromoterCode',
+            {'month': m, 'promoterAssigned': False},
+        )
+        codes = [c for c in codes if c and c != '(empty/malformed)']
+        for c in codes:
+            all_unknown_codes.add(c)
+
+        gap_months.append({
+            'month': m,
+            'totalRows': total,
+            'ingestedWithUnknownPromoter': unknown,
+            'gapPct': round(gap_pct, 1),
+            'uniqueUnknownCodes': len(codes),
+            'overThreshold': gap_pct >= threshold_pct,
+        })
+        if gap_pct >= threshold_pct:
+            has_gap = True
+
+    return {
+        'hasGap': has_gap,
+        'thresholdPct': threshold_pct,
+        'months': gap_months,
+        'totalUnknownCodes': len(all_unknown_codes),
+    }
+
+
 @router.post('/sales/admin/purge-batch')
 async def purge_upload_batch(
     upload_batch_id: str,

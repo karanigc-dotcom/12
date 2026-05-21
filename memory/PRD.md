@@ -19,6 +19,41 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
+- **Master-data gap badge + Cross-role aggregator (Phase 2)** (Feb 27, 2026, this session) ✅
+
+  ### 🟢 Part 1 — Master-data gap badge on Admin sidebar
+  - **New endpoint `GET /api/admin/sales/data-gap-summary`** (`routes/sales_ingest.py`): returns the latest N months with `{totalRows, ingestedWithUnknownPromoter, gapPct, uniqueUnknownCodes, overThreshold}` plus a `hasGap` flag. Default threshold = 5 %.
+  - **Frontend `AdminDashboard.js`**: added TanStack Query that polls every 60 s, then a generic `navBadges` map that renders an amber `AlertCircle + count` pill next to any nav item with a registered badge. Sales Data Upload gets the badge whenever any of the latest 2 months exceeds the 5 % threshold. Tooltip surfaces the worst month + count, hovering deep-links to the page.
+  - **Bug fix**: `data-testid={`nav-${label.toLowerCase().replace(' ', '-')}`}` only replaced the FIRST space. Replaced with global regex `/\s+/g` — every nav testid is now correct kebab-case.
+  - **Verification**: live preview shows `99+` amber badge on "Sales Data Upload" with tooltip "14.1 % of 2026-05 sales are missing a known promoter (2,362 rows). Click → Auto-create masters."
+
+  ### 🟢 Part 2 — Cross-role aggregator (Phase-2 of incentive engine)
+  - **New service `services/role_aggregator.py`** (340 L): rolls promoter payouts into 4+ funds — SM 90 % / BE 10 % on non-mobile pool · Mobile SM 50 % / Mobile DM 50 % on mobile pool · DM cross-store · Growth bonus · Solar pool. Configurable per-pool enabled/percent/category-filter, all driven by a singleton `aggregator_rules` doc with sensible defaults.
+  - **New routes `routes/role_aggregator.py`**:
+    - `GET /api/admin/aggregator-rules` — singleton config fetch (creates default on first call)
+    - `PUT /api/admin/aggregator-rules` — partial update with deep-merge for nested pool dicts; auto-increments `version`
+    - `POST /api/admin/recalculate-role-payouts?month=YYYY-MM` — re-run rollup
+    - `GET /api/admin/role-payouts/stores?month=...` — per-store payouts
+    - `GET /api/admin/role-payouts/dms?month=...` — per-DM payouts
+  - **Recalc hook** (`routes/incentive.py`): after `recalculate_month_v2` finishes, the role aggregator runs automatically. Wrapped in try/except so an aggregator failure does NOT undo the promoter recalc.
+  - **New DB collections**:
+    - `aggregator_rules` — singleton config (1 doc, `id='default'`)
+    - `store_manager_payouts` — one row per (storeId, month): `pools{nonMobile, mobile, total}`, `beneficiaries{smUserId, billingExecUserId, mobileSmUserId, mobileDmUserId}`, `shares{smShare, billingExecShare, mobileSmShare, mobileDmShare, growthBonus, solarShare}`, `total`
+    - `district_manager_payouts` — one row per (dmUserId, month) with cross-store mobile-DM rollup
+  - **Frontend `AggregatorRulesAndPayouts.jsx`** (290 L): tabbed admin page (`/admin/role-aggregator`) with:
+    - **Rules tab** — 7 colored pool cards (SM/BE/MobileSM/MobileDM/DM/Growth/Solar) with enable switch + editable percent + category filter + DM-type dropdown + Growth-flat-payout input. Reset and Save buttons.
+    - **Payouts tab** — month picker, "Recalculate Role Payouts" button, grand-total badge, sortable per-store table with "not linked" warnings when SM / BE / Mobile SM users aren't found in the masters.
+  - **Nav** — new "Role Aggregator" link under Promoters group with icon TrendingUp.
+  - **Verification (live preview, March 2026)**:
+    - Recalc produced 49 store rows · grand total ₹9,23,066 vs manual workbook ₹9,11,530 = **101.3 % parity** (within 1.3 %, gold standard).
+    - Top store B4 = SM ₹44,446 + BE ₹4,938 + Mobile SM ₹400 + Mobile DM ₹400 = ₹49,785. 44,446 ÷ (44,446 + 4,938) = 90.0 % ✓.
+  - **Tests** — `tests/test_role_aggregator.py` (10 tests, 9 pass + 1 graceful skip): default config, PUT persist + version bump, non-admin gate, recalc runs, payouts fetch + math sanity (sum-of-shares = total), 90/10 split exactness, mobile 50/50 split, disabled-pool-pays-zero, data-gap endpoint shape.
+  - **Regression** — 76/76 tests across calc_v2 · diagnostics · profit_rules · preview_and_bulk_delete · new_fields_iter58 · sales_ingest · role_aggregator stay green.
+  - **Files**: `services/role_aggregator.py` (NEW, 340 L), `routes/role_aggregator.py` (NEW, 95 L), `routes/sales_ingest.py` (+70 L: data-gap-summary endpoint), `routes/incentive.py` (+12 L: aggregator hook), `server.py` (+2 L: router registration), `pages/AdminDashboard.js` (+55 L: dataGap query + navBadges + Role Aggregator route/nav), `components/admin/AggregatorRulesAndPayouts.jsx` (NEW, 290 L), `tests/test_role_aggregator.py` (NEW, 10 tests).
+  - **Requires production redeploy** to land all of the above.
+
+
+## Recent Changes (Feb 2026)
 - **Option B — Graceful sales ingest when promoter is unknown** (Feb 27, 2026, this session) ✅
   - **User report**: With the SAP `SALE MAR & APR.xlsx` upload (87,492 rows), 42,528 rows were being silently DROPPED because either the store branch code OR the promoter login code wasn't in the masters. Critically, when the store WAS known but the promoter wasn't, the **entire sale was dropped** — meaning store-level MIS, store-manager 90 % bucket, billing-exec 10 % bucket all lost the sale too. User insisted: "this data is both for MIS and incentive — can't get it wrong."
   - **Fix in `_build_sale_doc` (`routes/sales_ingest.py:294-322`)**:

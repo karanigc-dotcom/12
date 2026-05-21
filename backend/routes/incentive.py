@@ -16,6 +16,7 @@ from core.database import db
 from core.config import MAX_PAGE_SIZE, SAP_PUSH_API_KEY, IST_OFFSET
 from fastapi import Header
 from services.incentive_calc_v2 import recalculate_month_v2
+from services.role_aggregator import recalculate_role_payouts
 from services.incentive_payout_bridge import publish_incentives_to_payouts
 
 logger = logging.getLogger(__name__)
@@ -286,6 +287,19 @@ async def recalculate_month_incentives(month: str):
         f"Incentives recalculated for {month} — {result.get('promoters', 0)} promoter rows, "
         f"{result.get('storeManagers', 0)} manager rows"
     )
+
+    # Phase-2 cross-role aggregator: rolls up promoter_monthly_incentives
+    # into store_manager_payouts + district_manager_payouts using the
+    # admin-editable aggregator_rules config. Best-effort — failure here
+    # does NOT undo the promoter recalc above.
+    try:
+        agg = await recalculate_role_payouts(month)
+        logger.info(
+            f"[role-aggregator] {month} — stores={agg['storesProcessed']} "
+            f"dms={agg['dmsProcessed']} grand=₹{agg['grandTotal']:,.0f}"
+        )
+    except Exception as e:
+        logger.exception(f"[role-aggregator] FAILED for {month}: {e}")
 
 
 async def _calc_incentives_for_role(month, sales, role_rules, role_type):

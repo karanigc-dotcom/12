@@ -15,7 +15,7 @@ from services.background import start_background_tasks
 from routes import auth, admin, admin_bulk, manager, head, audit, push, power, location, store_visit, promoter, incentive
 from routes import ai_assistant, newsflash, pdf_routes, leads, brands, attendance, po, telegram_alerts
 from routes import bot_rules, bot_connection, bot_automation, bot_analytics
-from routes import promoter_payout, sales_ingest, sales_mis, incentive_targets, incentive_ai, db_snapshot, incentive_diagnostics
+from routes import promoter_payout, sales_ingest, sales_mis, incentive_targets, incentive_ai, db_snapshot, incentive_diagnostics, role_aggregator
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -119,6 +119,7 @@ app.include_router(incentive_targets.router, prefix="/api")
 app.include_router(incentive_ai.router, prefix="/api")
 app.include_router(db_snapshot.router, prefix="/api")
 app.include_router(incentive_diagnostics.router, prefix="/api")
+app.include_router(role_aggregator.router, prefix="/api")
 
 
 @app.get("/")

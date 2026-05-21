@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Users, ClipboardList, Store, LogOut, BarChart3, TrendingUp, Image, Smartphone,
-  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send, Upload, Sparkles, Database
+  MapPin, ClipboardCheck, Menu, X, UserCheck, Tag, Bot, Megaphone, Target, Mic, Send, Upload, Sparkles, Database, AlertCircle
 } from 'lucide-react';
 import UsersManagement from '@/components/admin/UsersManagement';
 import TasksManagement from '@/components/admin/TasksManagement';
@@ -26,6 +26,7 @@ import PromoterAuditLog from '@/components/admin/PromoterAuditLog';
 import BrandMaster from '@/components/admin/BrandMaster';
 import IncentiveManagement from '@/components/admin/IncentiveManagement';
 import AIRuleImport from '@/components/admin/AIRuleImport';
+import AggregatorRulesAndPayouts from '@/components/admin/AggregatorRulesAndPayouts';
 import TargetsManagement from '@/components/admin/TargetsManagement';
 import DbSnapshotManager from '@/components/admin/DbSnapshotManager';
 import SalesDataUpload from '@/components/sales/SalesDataUpload';
@@ -104,6 +105,7 @@ const navGroups = [
       { path: '/admin/promoter-dashboard', label: 'Attendance Analytics', icon: BarChart3 },
       { path: '/admin/promoter-log', label: 'Activity Log', icon: UserCheck },
       { path: '/admin/incentives', label: 'Incentives', icon: Store },
+      { path: '/admin/role-aggregator', label: 'Role Aggregator', icon: TrendingUp },
       { path: '/admin/ai-rule-import', label: 'AI Rule Import', icon: Sparkles },
       { path: '/admin/targets', label: 'Store Targets', icon: Target },
     ],
@@ -164,6 +166,35 @@ const AdminDashboard = () => {
     staleTime: 30_000,
   });
 
+  // Master data gap surveillance (refreshes every 60s). Only fetched for
+  // admins; powers the red-dot badge next to "Sales Data Upload".
+  const { data: dataGap } = useQuery({
+    queryKey: ['admin', 'data-gap'],
+    queryFn: async () => {
+      const { data } = await axios.get(`${API}/admin/sales/data-gap-summary?months=2`);
+      return data;
+    },
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    enabled: user?.role === 'admin',
+  });
+
+  // Build a per-path badge map. Currently only Sales Data Upload is wired,
+  // but the structure is intentionally generic so we can add more later
+  // (e.g. retry-needed batches, master-gap on Stores page).
+  const navBadges = {};
+  if (dataGap?.hasGap) {
+    const total = dataGap.totalUnknownCodes || 0;
+    const worst = (dataGap.months || []).find(m => m.overThreshold);
+    navBadges['/admin/sales-upload'] = {
+      label: total > 99 ? '99+' : String(total),
+      tone: 'amber',
+      tooltip: worst
+        ? `${worst.gapPct}% of ${worst.month} sales are missing a known promoter (${worst.ingestedWithUnknownPromoter.toLocaleString('en-IN')} rows). Click → Auto-create masters.`
+        : `${total} unknown promoter login(s) across the last 2 months. Click → Auto-create masters.`,
+    };
+  }
+
   return (
     <div className="min-h-screen bg-surface flex">
       {/* Sidebar - desktop always visible, mobile toggle */}
@@ -196,15 +227,30 @@ const AdminDashboard = () => {
                 {items.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.path;
+                  const badge = navBadges[item.path];
+                  const slug = item.label.toLowerCase().replace(/\s+/g, '-');
                   return (
                     <Link key={item.path} to={item.path} onClick={() => setSidebarOpen(false)}>
                       <div
                         className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors mb-0.5
                           ${isActive ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-                        data-testid={`nav-${item.label.toLowerCase().replace(' ', '-')}`}
+                        data-testid={`nav-${slug}`}
+                        title={badge?.tooltip}
                       >
                         <Icon className="w-4 h-4 flex-shrink-0" />
-                        <span>{item.label}</span>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {badge && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium leading-none whitespace-nowrap
+                              ${badge.tone === 'amber'
+                                ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-300'
+                                : 'bg-rose-100 text-rose-800 ring-1 ring-rose-300'}`}
+                            data-testid={`nav-badge-${slug}`}
+                          >
+                            <AlertCircle className="w-2.5 h-2.5" />
+                            {badge.label}
+                          </span>
+                        )}
                       </div>
                     </Link>
                   );
@@ -271,6 +317,7 @@ const AdminDashboard = () => {
             <Route path="/promoter-dashboard" element={<AttendanceAnalytics />} />
             <Route path="/promoter-log" element={<PromoterAuditLog />} />
             <Route path="/incentives" element={<IncentiveManagement />} />
+            <Route path="/role-aggregator" element={<AggregatorRulesAndPayouts />} />
             <Route path="/ai-rule-import" element={<AIRuleImport />} />
             <Route path="/targets" element={<TargetsManagement />} />
             <Route path="/sales-upload" element={<SalesDataUpload />} />
