@@ -8,8 +8,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import {
   Sparkles, FileSpreadsheet, Upload, Loader2, Save,
-  MessageSquare, X, FileText, CheckCircle2, AlertCircle, History,
+  MessageSquare, X, FileText, CheckCircle2, AlertCircle, History, Pencil,
 } from 'lucide-react';
+import AIRuleEditor from './AIRuleEditor';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -53,7 +54,9 @@ function RulePreview({ rule, onEdit, onRemove, idx }) {
             </div>
           </div>
           <div className="flex gap-1 shrink-0">
-            <Button size="sm" variant="ghost" onClick={onEdit} data-testid="ai-rule-edit-json"><FileText className="w-3.5 h-3.5" /></Button>
+            <Button size="sm" variant="outline" onClick={onEdit} data-testid="ai-rule-edit-json" className="text-blue-700 border-blue-300 hover:bg-blue-50">
+              <Pencil className="w-3.5 h-3.5 mr-1" /> Edit
+            </Button>
             <Button size="sm" variant="ghost" onClick={onRemove} className="text-red-600"><X className="w-3.5 h-3.5" /></Button>
           </div>
         </div>
@@ -71,7 +74,7 @@ export default function AIRuleImport() {
   const [textInput, setTextInput] = useState('');
   const [chatMsg, setChatMsg] = useState('');
   const [chatHistory, setChatHistory] = useState([]);
-  const [editJson, setEditJson] = useState(null);
+  const [editIdx, setEditIdx] = useState(null);
   const [recentSessions, setRecentSessions] = useState([]);
 
   const fetchRecent = useCallback(async () => {
@@ -234,7 +237,7 @@ export default function AIRuleImport() {
           <Sparkles className="w-6 h-6" /> AI Rule Import
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Upload a PPT / PDF or paste your incentive scheme — GPT-5.2 converts it to structured rules. Edit with natural language before saving.
+          Upload a PPT / PDF or paste your incentive scheme — Claude Sonnet 4.5 converts it to structured rules. Edit each rule with friendly buttons and dropdowns before saving.
         </p>
       </div>
 
@@ -312,40 +315,24 @@ export default function AIRuleImport() {
                     idx={i}
                     rule={r}
                     onRemove={() => removeRule(i)}
-                    onEdit={() => setEditJson({ idx: i, json: JSON.stringify(r, null, 2) })}
+                    onEdit={() => setEditIdx(i)}
                   />
                 ))}
               </div>
 
-              {/* JSON-edit modal */}
-              {editJson != null && (
-                <Card className="border-amber-200 bg-amber-50/30">
-                  <CardContent className="p-4 space-y-2">
-                    <p className="text-xs font-medium">Edit Rule #{editJson.idx + 1} JSON</p>
-                    <Textarea
-                      value={editJson.json}
-                      onChange={e => setEditJson({ ...editJson, json: e.target.value })}
-                      rows={14}
-                      className="font-mono text-xs"
-                      data-testid="ai-rule-edit-json-input"
-                    />
-                    <div className="flex gap-2">
-                      <Button size="sm" onClick={() => {
-                        try {
-                          const parsed = JSON.parse(editJson.json);
-                          const next = [...rules];
-                          next[editJson.idx] = parsed;
-                          setRules(next);
-                          setEditJson(null);
-                          toast.success('Rule updated');
-                        } catch (e) {
-                          toast.error('Invalid JSON');
-                        }
-                      }}>Apply</Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditJson(null)}>Cancel</Button>
-                    </div>
-                  </CardContent>
-                </Card>
+              {/* Friendly rule editor (replaces the old JSON textarea) */}
+              {editIdx != null && rules[editIdx] && (
+                <AIRuleEditor
+                  rule={rules[editIdx]}
+                  onSave={(updated) => {
+                    const next = [...rules];
+                    next[editIdx] = updated;
+                    setRules(next);
+                    setEditIdx(null);
+                    toast.success('Rule updated');
+                  }}
+                  onCancel={() => setEditIdx(null)}
+                />
               )}
             </CardContent>
           </Card>

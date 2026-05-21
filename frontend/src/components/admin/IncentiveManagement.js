@@ -53,6 +53,7 @@ const IncentiveManagement = () => {
     validFrom: '2026-01-01', validTo: '2027-12-31', active: true,
   });
   const [newSlab, setNewSlab] = useState({ minQty: '', amount: '' });
+  const [selectedIds, setSelectedIds] = useState(new Set());
 
   const { data: rules = [], refetch: refetchRules } = useFetch(['admin', 'incentive-rules'], '/admin/incentive-rules', { staleTime: 30_000 });
   const { data: overview } = useFetch(['admin', 'incentive-overview', month], `/admin/incentive-overview?month=${month}`, { staleTime: 30_000 });
@@ -81,6 +82,36 @@ const IncentiveManagement = () => {
     const ok = await confirm('Delete this incentive rule?', 'This will permanently remove the rule.');
     if (!ok) return;
     await axios.delete(`${API}/admin/incentive-rules/${id}`); toast.success('Deleted'); refetchRules();
+  };
+
+  const toggleSelect = (id) => {
+    const next = new Set(selectedIds);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setSelectedIds(next);
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === rules.length) setSelectedIds(new Set());
+    else setSelectedIds(new Set(rules.map(r => r.id)));
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    const ok = await confirm(
+      `Delete ${selectedIds.size} incentive rule${selectedIds.size > 1 ? 's' : ''}?`,
+      'This will permanently remove the selected rules. Existing promoter payouts that already used these rules are NOT affected.',
+    );
+    if (!ok) return;
+    try {
+      const r = await axios.post(`${API}/admin/incentive-rules/bulk-delete`, {
+        ruleIds: Array.from(selectedIds),
+      });
+      toast.success(`Deleted ${r.data.deleted} rules`);
+      setSelectedIds(new Set());
+      refetchRules();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Bulk delete failed');
+    }
   };
 
   const resetForm = () => {
@@ -168,8 +199,20 @@ const IncentiveManagement = () => {
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
-            <CardTitle className="text-base">Incentive Rules</CardTitle>
+            <CardTitle className="text-base">
+              Incentive Rules
+              {selectedIds.size > 0 && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  ({selectedIds.size} selected)
+                </span>
+              )}
+            </CardTitle>
             <div className="flex gap-2">
+              {selectedIds.size > 0 && (
+                <Button variant="destructive" size="sm" onClick={handleBulkDelete} data-testid="bulk-delete-rules-btn">
+                  <Trash2 className="w-3 h-3 mr-1" />Delete {selectedIds.size} selected
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={async () => {
                 const r = await axios.get(`${API}/admin/export-incentive-rules`, {responseType:'blob'});
                 const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.data]));
@@ -283,6 +326,7 @@ const IncentiveManagement = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b bg-muted/50">
+                <th className="w-8 px-2"><input type="checkbox" checked={rules.length > 0 && selectedIds.size === rules.length} onChange={toggleSelectAll} data-testid="select-all-rules" /></th>
                 <th className="text-left py-2 px-3">Name</th><th className="text-left py-2 px-3">For</th><th className="text-left py-2 px-3">Type</th>
                 <th className="text-left py-2 px-3">Match</th><th className="text-left py-2 px-3">Rate/Slabs</th>
                 <th className="text-left py-2 px-3">Price Rule</th>
@@ -290,7 +334,8 @@ const IncentiveManagement = () => {
               </tr></thead>
               <tbody>
                 {rules.map(r => (
-                  <tr key={r.id} className="border-b hover:bg-muted/30">
+                  <tr key={r.id} className={`border-b hover:bg-muted/30 ${selectedIds.has(r.id) ? 'bg-blue-50' : ''}`}>
+                    <td className="px-2"><input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} data-testid={`select-rule-${r.id}`} /></td>
                     <td className="py-2 px-3 font-medium">{r.name}</td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.applicableTo === 'store_manager' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>{r.applicableTo === 'store_manager' ? 'SM' : 'Promoter'}</span></td>
                     <td className="py-2 px-3"><span className={`px-2 py-0.5 text-xs rounded-full ${r.incentiveType === 'per_unit' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{r.incentiveType === 'per_unit' ? 'Per Unit' : 'Slab'}</span></td>

@@ -19,7 +19,36 @@ Comprehensive reporting application for retail chain "VALUE PLUS" tracking daily
 | `useOptimisticPromoterStatus` | Instant status toggle with rollback |
 
 ## Recent Changes (Feb 2026)
-- **Profit-based rules + 6-role rate model + Claude AI engine + power-user Fix dialog** (Feb 26, 2026, this session) ✅
+- **Live earnings preview per role + bulk-delete rules** (Feb 26, 2026, this session) ✅
+  - **Live earnings preview** (`POST /api/admin/incentive-rules/preview-earnings`):
+    - Backend: new `preview_rule_earnings(rule, month, role_type)` helper in `services/incentive_calc_v2.py` (130L). Dry-runs the calc engine against real sales without touching the DB. Returns `{totalAmount, affectedCount, matchedSales, qualifiedQty, qualifiedValue, qualifiedProfit, sampleTop}`.
+    - Frontend: each of the 3 primary role cards (Promoter / Store Manager / SM Mobile) in `AIRuleEditor.jsx` now shows live "₹X total for 2026-03 · Y people affected · Z sales matched" as the admin types a rate. Debounced 600 ms so it doesn't spam the backend on every keystroke. Spinner shows during fetch. Secondary roles get a compact "₹X · Y pax" badge when expanded.
+    - Effect dependency tracks all 13 form fields → typing any field (category, rate, capacity gate, profit baseline, slabs, dates) re-runs the preview for every role with a populated rate.
+  - **Bulk-delete on Admin → Incentive Management** (`POST /api/admin/incentive-rules/bulk-delete`):
+    - Per-row checkboxes + master "select all" checkbox in the header.
+    - Selected rows highlight blue. Header shows "(N selected)" count.
+    - Red **"Delete N selected"** button appears next to "Add Rule" when ≥ 1 selected. Confirm modal explains existing payouts that used these rules are NOT affected.
+    - One MongoDB `delete_many` call so deleting 20 rules takes the same time as deleting one.
+  - **Tests** (`tests/test_preview_and_bulk_delete.py`, 8 tests, all green):
+    - Preview: auth gate · response envelope shape · ₹100/unit AC produces > ₹1000 across > 100 sales · zero-rate produces zero · SM-Mobile role-type works.
+    - Bulk-delete: auth gate · empty array returns {deleted:0} · deletes 3 planted rules atomically · ignores unknown IDs.
+  - **Verified visually**: AIRuleEditor screenshot shows Promoter card lit blue with "₹1,58,100 total for 2026-03 · 177 promoters affected · 1,589 sales matched" + Store Manager card lit purple with "₹79,050 · 49 affected" while SM Mobile stays grey with no preview. Bulk-delete screenshot shows 3 rules highlighted blue + red "Delete 3 selected" button.
+  - **Files**: `services/incentive_calc_v2.py` (+95L preview helper) · `routes/incentive_diagnostics.py` (+45L preview + bulk-delete endpoints) · `components/admin/AIRuleEditor.jsx` (+80L live preview state + UI) · `components/admin/IncentiveManagement.js` (+55L bulk-select handlers + UI) · `tests/test_preview_and_bulk_delete.py` (NEW, 150L).
+
+- **Friendly button-based Rule Editor for AI Rule Import** (Feb 26, 2026, this session) ✅
+  - **Pain solved**: the AI Rule Import preview previously asked non-technical users to fix rules by editing raw JSON in a Textarea. Replaced with a section-based form editor (`/app/frontend/src/components/admin/AIRuleEditor.jsx`, 280L) that has:
+    - **👥 Who gets paid?** — 3 large, icon-rich, color-coded role cards (Promoter · Store Manager · SM Mobile) at the top with a ₹/% rate input on each. Card lights up in colour when a rate is filled, stays grey when blank. A "+ Show more roles" link expands to a row of 4 secondary roles (Cluster Manager · Retail Head · Promoter Incharge · Store Staff).
+    - **📦 Which sales does this apply to?** — Category dropdown auto-populated from real SAP taxonomy (with sub-type counts in parentheses), Product types input that lists actual values for the chosen category as a hint, Brand input (optional, comma-separated).
+    - **🧮 How is the amount calculated?** — 6 large radio buttons, each with a plain-English label AND a one-line hint (e.g. "Pays a % of (sales − cost). See Profit baseline below."). When user picks a `profit_*` type, an amber "Profit baseline" picker auto-appears below with the formula clearly shown.
+    - **Slabs editor** — inline "Add slab" button that grows a row of `When units ≥ [N] pay ₹[X]` with a trash icon to remove each.
+    - **🚦 Conditions** — 2 switches (Must sell at VSP · Exclude EOL) + 4 number inputs (capacity, min/max VSP, max discount %), with Info tooltips explaining each.
+    - **📅 Validity** — date pickers + Active toggle.
+    - **Show raw JSON** — collapsible read-only debug peek for power users.
+    - **Save / Cancel** — Save is disabled until at least Name + Category are set; clicking it returns the updated rule object to the parent so the rules array is mutated in-memory and the user clicks one final "Save N rules" to persist.
+  - Replaced the AI Rule Import page's "Edit" icon button (`<FileText>` ghost) with a clear "✏️ Edit" outlined button that's now far more discoverable on each rule card.
+  - Updated the page header from "GPT-5.2 converts it to structured rules" to "Claude Sonnet 4.5 converts it to structured rules" (matches the AI swap done earlier in this session).
+
+
   - **Calc engine v2 (`services/incentive_calc_v2.py`)**:
     - New incentive types: `profit_flat` (₹X per qualified unit, gated on positive profit), `profit_percent` (Y% of qualified profit), `slab_profit` (slabs driven by cumulative profit, not unit count).
     - New per-line profit math: `profit_per_line = salesValue − (rule.profitBaseline × qty)`. Baseline configurable per rule: `mop6` (default — only MOP 100% populated in VALUE PLUS SAP exports) / `mop4` / `mop3` / `mop2` / `vspPrice` / `taxableValue`. **MOP5 explicitly excluded** because it's 100% blank in the live SAP feed.

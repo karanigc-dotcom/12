@@ -402,6 +402,114 @@ def _eol_contribution_pct(sales: List[Dict[str, Any]], store_id: str) -> float:
 # Public entrypoint
 # ────────────────────────────────────────────────────────────────────────
 
+async def preview_rule_earnings(
+    rule: Dict[str, Any], month: str, role_type: str,
+) -> Dict[str, Any]:
+    """Dry-run: compute what `rule` would pay for `month` and `role_type`
+    WITHOUT writing anything to the DB. Used by the AIRuleEditor UI to show
+    live earnings as the admin types a rate.
+
+    Returns:
+        {
+            'totalAmount':    float,
+            'affectedCount':  int,        # distinct persons with > 0 earnings
+            'matchedSales':   int,
+            'qualifiedQty':   float,
+            'qualifiedValue': float,
+            'qualifiedProfit':float,
+            'sampleTop':      [ {personId, storeId, amount}, ... up to 5 ],
+        }
+    """
+    # If the rule has no id, give it a synthetic one so bucket keys work
+    rule = {**rule}
+    rule.setdefault('id', '__preview__')
+
+    sales = await db.sales_transactions.find(
+        {'billDate': {'$regex': f'^{month}'},
+         'billStatus': {'$ne': 'Cancelled'}},
+        {'_id': 0},
+    ).to_list(length=MAX_PAGE_SIZE)
+    if not sales:
+        return {'totalAmount': 0.0, 'affectedCount': 0, 'matchedSales': 0,
+                'qualifiedQty': 0.0, 'qualifiedValue': 0.0,
+                'qualifiedProfit': 0.0, 'sampleTop': []}
+
+    targets_map = await _fetch_targets_for_month(month)
+    store_actuals = _store_category_actuals(sales)
+
+    # Bucket sales for this rule only
+    buckets: Dict[str, Dict[str, Any]] = {}
+    matched = 0
+    for s in sales:
+        if not _rule_matches_sale(rule, s):
+            continue
+        matched += 1
+        if role_type == 'promoter':
+            person_id = s.get('promoterId', '')
+        else:
+            person_id = s.get('storeId', '')
+        if not person_id:
+            continue
+
+        qty = float(s.get('quantity') or 0)
+        val = float(s.get('salesValue') or 0)
+        price_ok = check_price_condition(rule, s)
+        disc_ok  = check_discount_disqualifier(rule, s)
+
+        key = person_id
+        if key not in buckets:
+            buckets[key] = {
+                'personId': person_id, 'storeId': s.get('storeId'),
+                'rule': rule, 'category': (s.get('category') or '').upper(),
+                'totalQty': 0.0, 'totalValue': 0.0,
+                'qualifiedQty': 0.0, 'qualifiedValue': 0.0,
+                'qualifiedProfit': 0.0, 'totalProfit': 0.0,
+                'profitBaseline': _resolve_profit_baseline(rule),
+                'bills': set(), 'disqualifiedBills': 0,
+            }
+        b = buckets[key]
+        b['totalQty']   += qty
+        b['totalValue'] += val
+        line_profit = _compute_line_profit(s, rule)
+        b['totalProfit'] += line_profit
+        b['bills'].add(s.get('billNo', ''))
+        if price_ok and disc_ok:
+            b['qualifiedQty']    += qty
+            b['qualifiedValue']  += val
+            b['qualifiedProfit'] += line_profit
+
+    total_amount = 0.0
+    affected = 0
+    qual_qty = qual_val = qual_profit = 0.0
+    top: List[Dict[str, Any]] = []
+    for person_id, bucket in buckets.items():
+        amount, _info = _calc_one_bucket(
+            rule, bucket, role_type, targets_map, store_actuals, sales,
+        )
+        if amount > 0:
+            affected += 1
+            total_amount += amount
+            top.append({
+                'personId': person_id,
+                'storeId': bucket.get('storeId'),
+                'amount':  round(amount, 2),
+            })
+        qual_qty    += bucket['qualifiedQty']
+        qual_val    += bucket['qualifiedValue']
+        qual_profit += bucket['qualifiedProfit']
+
+    top.sort(key=lambda x: -x['amount'])
+    return {
+        'totalAmount':    round(total_amount, 2),
+        'affectedCount':  affected,
+        'matchedSales':   matched,
+        'qualifiedQty':   round(qual_qty, 2),
+        'qualifiedValue': round(qual_val, 2),
+        'qualifiedProfit': round(qual_profit, 2),
+        'sampleTop':      top[:5],
+    }
+
+
 async def recalculate_month_v2(month: str) -> Dict[str, int]:
     """Recalculate ALL incentives for a given month using the v2 engine."""
     logger.info('[calc-v2] start month=%s', month)

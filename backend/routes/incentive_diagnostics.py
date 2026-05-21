@@ -34,7 +34,7 @@ from pydantic import BaseModel
 
 from core.database import db
 from core.security import User, get_current_user, require_admin
-from services.incentive_calc_v2 import _rule_matches_sale
+from services.incentive_calc_v2 import _rule_matches_sale, preview_rule_earnings
 from datetime import datetime, timezone
 
 router = APIRouter(prefix='/admin', tags=['incentive-diagnostics'])
@@ -527,3 +527,44 @@ async def auto_fix_all(
                                         if k not in ('updatedAt', 'updatedBy', 'lastDiagnosticFixAt')}})
     return {'success': True, 'fixed': fixed, 'totalRules': len(rules),
             'actions': actions}
+
+
+# ─────────────────── earnings preview (live, no-DB-write) ───────────────
+
+class PreviewBody(BaseModel):
+    rule: Dict[str, Any]
+    month: str
+    roleType: str = 'promoter'   # promoter | store_manager | store_manager_mobile | cluster_manager | head | promoter_incharge | store_staff
+
+
+@router.post('/incentive-rules/preview-earnings')
+async def preview_earnings(
+    body: PreviewBody,
+    current_user: User = Depends(get_current_user),
+):
+    """Dry-run a rule against last month's sales and return what it would pay,
+    without writing anything to the DB. Used by the AIRuleEditor's live
+    "₹X total · Y persons affected" badges per role card."""
+    require_admin(current_user)
+    return await preview_rule_earnings(body.rule, body.month, body.roleType)
+
+
+# ─────────────────── bulk delete ────────────────────────────────────────
+
+class BulkDeleteBody(BaseModel):
+    ruleIds: List[str]
+
+
+@router.post('/incentive-rules/bulk-delete')
+async def bulk_delete_rules(
+    body: BulkDeleteBody,
+    current_user: User = Depends(get_current_user),
+):
+    """Delete N rules in one call. Returns counts so the UI can show
+    "Deleted 8 rules" instead of a flood of toasts."""
+    require_admin(current_user)
+    if not body.ruleIds:
+        return {'success': True, 'deleted': 0}
+    r = await db.incentive_rules.delete_many({'id': {'$in': body.ruleIds}})
+    return {'success': True, 'deleted': r.deleted_count,
+            'requested': len(body.ruleIds)}
