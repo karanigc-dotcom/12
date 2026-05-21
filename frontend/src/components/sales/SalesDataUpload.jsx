@@ -166,13 +166,25 @@ export default function SalesDataUpload() {
               <span className="text-xs text-muted-foreground">batch {result.uploadBatchId.slice(0, 8)}</span>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
               <Stat label="Total rows" value={formatNum(result.totalRows)} color="slate" />
               <Stat label="Ingested" value={formatNum(result.ingested)} color="emerald" />
+              <Stat
+                label="…with unknown promoter"
+                value={formatNum(result.ingestedWithUnknownPromoter || 0)}
+                color={result.ingestedWithUnknownPromoter ? 'amber' : 'gray'}
+              />
               <Stat label="Returns" value={formatNum(result.skippedReturns)} color="blue" />
               <Stat label="Excluded" value={formatNum(result.skippedExcluded)} color="gray" />
               <Stat label="Errors" value={formatNum(result.errorRows)} color={result.errorRows ? 'amber' : 'gray'} />
             </div>
+
+            {result.ingestedWithUnknownPromoter > 0 && (
+              <div className="border border-amber-200 bg-amber-50/60 rounded-md px-3 py-2 text-xs text-amber-900" data-testid="ingested-unknown-promoter-hint">
+                <span className="font-medium">{formatNum(result.ingestedWithUnknownPromoter)} sales saved with an unrecognised promoter login.</span>
+                {' '}They're attributed to the store (so store MIS + manager incentive are accurate) — but per-promoter incentive is paused until you run <span className="font-medium">Auto-create masters</span> below. After that, all these rows are auto-linked to the new promoter user (no re-upload needed).
+              </div>
+            )}
 
             <div className="text-xs text-muted-foreground">
               Sheets processed: <span className="font-medium">{result.sheets.join(', ')}</span>{' '}
@@ -215,6 +227,11 @@ export default function SalesDataUpload() {
                     {(autoCreateResult.totals.storesSkipped + autoCreateResult.totals.promotersSkipped > 0) && (
                       <p className="text-xs text-emerald-800 mt-0.5">
                         Skipped {autoCreateResult.totals.storesSkipped} existing store(s) and {autoCreateResult.totals.promotersSkipped} existing promoter(s).
+                      </p>
+                    )}
+                    {autoCreateResult.totals.backfilledSalesRows > 0 && (
+                      <p className="text-xs text-emerald-800 mt-0.5" data-testid="backfilled-sales-rows">
+                        Auto-linked <span className="font-medium">{formatNum(autoCreateResult.totals.backfilledSalesRows)}</span> existing sales rows to the new promoter accounts — per-promoter incentive will now compute for these in the next recalculation.
                       </p>
                     )}
                     <p className="text-xs text-red-700 mt-2 font-medium">

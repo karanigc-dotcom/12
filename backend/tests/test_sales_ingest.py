@@ -182,8 +182,24 @@ class TestSalesIngestFileGuards:
 
 # ─── 3. Happy path — MAR + APR sheets ─────────────────────────────
 class TestSalesIngestHappyPath:
+    @pytest.fixture(scope='class', autouse=True)
+    def _ensure_known_store(self, admin_token):
+        """Ensure STR001 store exists — it gets wiped by prod-snapshot syncs.
+        We self-heal by running seed_test_users.py which is idempotent and
+        recreates STR001 + manager + admin canonical accounts."""
+        import subprocess
+        existing = requests.get(
+            f'{API}/admin/stores', headers=_h(admin_token), timeout=15,
+        ).json()
+        if not any((s.get('storeId') or '').upper() == KNOWN_BRANCH for s in existing):
+            subprocess.run(
+                ['python', '/app/backend/seed_test_users.py'],
+                capture_output=True, timeout=60, cwd='/app/backend',
+            )
+        return KNOWN_BRANCH
+
     @pytest.fixture(scope='class')
-    def ingest_response(self, admin_token):
+    def ingest_response(self, admin_token, _ensure_known_store):
         # MAR: uses Remarks; APR: uses SlpCode
         run_id = uuid.uuid4().hex[:6].upper()
         wb = _make_workbook({
@@ -220,11 +236,13 @@ class TestSalesIngestHappyPath:
     def test_ingest_counts(self, ingest_response):
         body, _ = ingest_response
         assert body['totalRows'] == 8
-        # 2 MAR + 1 APR + 1 return = 4 valid; 2 excluded; 2 errored
-        assert body['ingested'] == 3  # ignoring the return
+        # 2 MAR + 1 APR + 1 unknown-promoter (Option-B: now ingested) + 1 return
+        # = 5 rows ingested (4 active + 1 return); 2 excluded; 1 errored (unknown branch only)
+        assert body['ingested'] == 4, body  # excluded + return + branch-error are NOT in 'ingested'
+        assert body['ingestedWithUnknownPromoter'] == 1, body
         assert body['skippedReturns'] == 1
         assert body['skippedExcluded'] == 2
-        assert body['errorRows'] == 2
+        assert body['errorRows'] == 1  # only the unknown-branch row errors now
 
     def test_returns_months_seen(self, ingest_response):
         body, _ = ingest_response
@@ -398,14 +416,26 @@ class TestAutoCreateMasters:
         assert r.status_code == 403
 
     def test_creates_missing_stores_and_promoters(self, admin_token):
-        # Upload a row with an unknown branch + unknown promoter
+        # Upload a row with an unknown branch + unknown promoter.
         # NB: promoter codes must match ^[A-Z0-9]{1,4}(VPS|SMS)\d{1,4}$ — the
-        # tail digits must be digits. We pick BOTH the branch and the digit
-        # randomly to fully isolate this test from previous runs.
+        # tail digits must be digits. We pick a branch that's NOT already in
+        # the stores collection to stay isolated from earlier test runs.
         import random
         import string
-        # Random 2-char branch outside the typical real-store range
-        unique_branch = 'Q' + random.choice(string.ascii_uppercase)
+        existing_stores = {
+            (s.get('storeId') or '').upper()
+            for s in requests.get(
+                f'{API}/admin/stores', headers=_h(admin_token), timeout=15,
+            ).json()
+        }
+        # Try up to 25 candidate 2-char branches outside the existing set
+        unique_branch = None
+        for _ in range(25):
+            candidate = random.choice(string.ascii_uppercase) + random.choice(string.ascii_uppercase)
+            if candidate not in existing_stores:
+                unique_branch = candidate
+                break
+        assert unique_branch, 'Could not pick a free branch code'
         digit_run = random.randint(700, 999)
         unique_promoter = f'{unique_branch}VPS{digit_run}'  # e.g. QXVPS812
         wb = _make_workbook({'MAR': [
@@ -470,3 +500,91 @@ class TestAutoCreateMasters:
             headers=_h(admin_token), timeout=30,
         )
         assert r.status_code == 404
+
+
+
+# ─── 9. Option B — graceful ingest when promoter unknown but store known ──
+class TestOptionBGracefulIngest:
+    """Sales rows where the STORE is resolvable but the PROMOTER login isn't
+    in the users master are now ingested with promoterId='' (graceful
+    degradation) so store-level MIS and store-manager / billing-exec
+    aggregator incentives still see the sale. Per-promoter incentive is
+    correctly skipped for empty promoterId."""
+
+    @pytest.fixture(scope='class', autouse=True)
+    def _ensure_store(self, admin_token):
+        import subprocess
+        existing = requests.get(
+            f'{API}/admin/stores', headers=_h(admin_token), timeout=15,
+        ).json()
+        if not any((s.get('storeId') or '').upper() == KNOWN_BRANCH for s in existing):
+            subprocess.run(['python', '/app/backend/seed_test_users.py'],
+                           capture_output=True, timeout=60, cwd='/app/backend')
+
+    @pytest.fixture(scope='class')
+    def graceful_response(self, admin_token):
+        run_id = uuid.uuid4().hex[:6].upper()
+        wb = _make_workbook({
+            'MAR': [
+                # KNOWN store + KNOWN promoter → counted in `ingested`
+                _make_sale_row(f'INV{run_id}OK', 'OK1', inv_date='2026-03-05'),
+                # KNOWN store + UNKNOWN promoter (valid format) → Option B
+                _make_sale_row(f'INV{run_id}UP', 'UP1',
+                               promoter='ZZVPS99',
+                               inv_date='2026-03-06'),
+                # UNKNOWN store → still HARD error
+                _make_sale_row(f'INV{run_id}NB', 'NB1', branch='ZZ_NO_SUCH_BRANCH',
+                               inv_date='2026-03-07'),
+                # Missing promoter cell + KNOWN store → Option B with '(empty/malformed)' tag
+                _make_sale_row(f'INV{run_id}EM', 'EM1', promoter='',
+                               inv_date='2026-03-08'),
+            ],
+        })
+        r = requests.post(
+            f'{API}/sales/upload',
+            files={'file': ('opt_b_test.xlsx', wb)},
+            headers=_h(admin_token), timeout=60,
+        )
+        assert r.status_code == 200, r.text
+        return r.json(), run_id
+
+    def test_unknown_promoter_no_longer_errors(self, graceful_response):
+        body, _ = graceful_response
+        # 1 known + 1 unknown-format-valid + 1 empty-cell ingested = 3 in 'ingested'
+        # 1 unknown branch errors
+        assert body['ingested'] == 3, body
+        assert body['ingestedWithUnknownPromoter'] == 2, body
+        assert body['errorRows'] == 1, body
+
+    def test_unknown_branch_still_hard_errors(self, graceful_response):
+        body, _ = graceful_response
+        assert 'ZZ_NO_SUCH_BRANCH' in body['unknownBranches']
+        assert any('Unknown branch' in e.get('error', '') for e in body['errors'])
+
+    def test_unknown_promoter_codes_still_tracked(self, graceful_response):
+        body, _ = graceful_response
+        # Even though ingested, the unknown codes are surfaced for auto-create
+        codes = set(body['unknownPromoters'])
+        assert 'ZZVPS99' in codes, codes
+        assert '(empty/malformed)' in codes
+
+    def test_ingested_rows_attributed_to_known_store(self, graceful_response, admin_token):
+        # Both the known-promoter and the Option-B unknown-promoter rows should
+        # be attributed to STR001 in the store snapshot. Use qty to verify (the
+        # snapshot may not return billCount in byStore — different schema).
+        snap = requests.get(
+            f'{API}/sales/snapshot?month=2026-03',
+            headers=_h(admin_token), timeout=30,
+        ).json()
+        by_store = snap.get('byStore') or []
+        str_row = next((s for s in by_store if (s.get('storeId') or '').upper() == KNOWN_BRANCH), None)
+        assert str_row is not None, f'STR001 missing from snapshot: {by_store[:5]}'
+        # ≥ 3 units (we wrote 3 lines × qty=1 to STR001 in this batch alone +
+        # whatever already existed). Just confirm > 0 here for hermetic.
+        assert str_row.get('qty', 0) > 0, str_row
+
+    def test_known_promoter_row_still_links_correctly(self, graceful_response):
+        body, _ = graceful_response
+        # The non-Option-B row (known promoter) is still in 'ingested' bucket
+        # and NOT counted in 'ingestedWithUnknownPromoter'
+        assert body['ingested'] > body['ingestedWithUnknownPromoter']

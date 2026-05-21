@@ -116,6 +116,7 @@ class IngestResponse(BaseModel):
     uploadBatchId: str
     totalRows: int
     ingested: int
+    ingestedWithUnknownPromoter: int = 0
     skippedExcluded: int
     skippedReturns: int
     errorRows: int
@@ -295,13 +296,20 @@ def _build_sale_doc(
     promoter_code = _resolve_promoter_code(row)
     promoter = promoter_lookup.get(promoter_code) if promoter_code else None
 
-    # Hard requirements
+    # Hard requirement — without a store we can't attribute anywhere.
     if not store:
         return None, f'Unknown branch code: {branch_raw}'
-    if not promoter_code:
-        return None, 'Unrecognised promoter code in Remarks/SlpCode'
-    if not promoter:
-        return None, f'Promoter login not found in DB: {promoter_code}'
+
+    # Promoter resolution is SOFT (Option B — graceful degradation):
+    # the row is still ingested with promoterId='' so store-level MIS and the
+    # store-manager / billing-executive aggregator buckets see the sale. Only
+    # per-promoter incentive is skipped (no person to pay). The audit log
+    # still records the unknown promoter code so admin can auto-create the
+    # user later via the existing "Auto-create masters" CTA.
+    promoter_assigned = promoter is not None
+    unknown_promoter_code = ''
+    if not promoter_assigned:
+        unknown_promoter_code = promoter_code or '(empty/malformed)'
 
     bill_date = _to_date_str(row.get('invDate'))
     if not bill_date:
@@ -335,9 +343,15 @@ def _build_sale_doc(
 
         # Promoter resolution (may be unlinked — userId can be empty)
         'promoterId': promoter['userId'] if promoter else '',
-        'promoterLoginCode': promoter_code,
+        'promoterLoginCode': promoter_code or '',
         'promoterEmail': promoter['email'] if promoter else '',
         'promoterRole': promoter['role'] if promoter else '',
+        'promoterAssigned': promoter_assigned,
+        # When promoter is unknown we keep the raw login code so the admin
+        # can run /sales/admin/auto-create-masters to back-fill the user
+        # later — every persisted row is then auto-linked because lineId
+        # already encodes branch+sku+invoice (deterministic upsert).
+        'unknownPromoterCode': unknown_promoter_code,
 
         # Item
         'sku': item_code,
@@ -415,6 +429,7 @@ async def upload_sales(
     totals = {
         'totalRows': 0,
         'ingested': 0,
+        'ingestedWithUnknownPromoter': 0,
         'skippedExcluded': 0,
         'skippedReturns': 0,
         'errorRows': 0,
@@ -511,6 +526,26 @@ async def upload_sales(
                 # Returns still get persisted so calc engine can net them out
             else:
                 totals['ingested'] += 1
+
+            # Track rows ingested-with-unknown-promoter (Option B graceful
+            # degradation). Store-level MIS + manager/billing-exec aggregation
+            # will include these; per-promoter incentive is correctly skipped
+            # for empty promoterId.
+            if not doc.get('promoterAssigned'):
+                totals['ingestedWithUnknownPromoter'] += 1
+                unknown_code = (doc.get('unknownPromoterCode') or '').strip()
+                if unknown_code:
+                    unknown_promoters.add(unknown_code)
+                    # Record salesperson name so auto-create-masters can fix it
+                    sp_raw = str(row.get('slpName') or '').strip()
+                    sp_name = sp_raw.rsplit('-', 1)[0].strip() if '-' in sp_raw else sp_raw
+                    branch_raw = doc.get('branchCode') or ''
+                    if unknown_code != '(empty/malformed)':
+                        promoter_name_map.setdefault(unknown_code, {
+                            'salespersonName': sp_name,
+                            'branchCode': branch_raw,
+                        })
+
             months.add(doc['month'])
 
             bulk_ops.append(
@@ -550,6 +585,7 @@ async def upload_sales(
         uploadBatchId=upload_batch_id,
         totalRows=totals['totalRows'],
         ingested=totals['ingested'],
+        ingestedWithUnknownPromoter=totals['ingestedWithUnknownPromoter'],
         skippedExcluded=totals['skippedExcluded'],
         skippedReturns=totals['skippedReturns'],
         errorRows=totals['errorRows'],
@@ -932,17 +968,39 @@ async def auto_create_masters(
             'subRole': c['subRole'],
         })
 
+    # 4. Back-fill — re-link existing sales_transactions rows that were
+    # ingested with `promoterAssigned=False` to the newly created promoters.
+    # Without this, Option-B-graceful-ingest rows would stay forever
+    # without per-promoter incentive even after admin runs auto-create.
+    backfilled_rows = 0
+    if candidates:
+        for c in candidates:
+            res = await db.sales_transactions.update_many(
+                {'unknownPromoterCode': c['code'], 'promoterAssigned': False},
+                {'$set': {
+                    'promoterId': c['promoterUserId'],
+                    'promoterEmail': c['email'],
+                    'promoterRole': 'promoter',
+                    'promoterAssigned': True,
+                    'unknownPromoterCode': '',
+                    'autoLinkedAt': now,
+                }},
+            )
+            backfilled_rows += res.modified_count
+
     return {
         'uploadBatchId': audit.get('uploadBatchId'),
         'createdStores': [{'storeId': s['storeId'], 'name': s['name']} for s in created_stores],
         'skippedStoresExisting': skipped_stores,
         'createdPromoters': created_promoters,
         'skippedPromotersExisting': skipped_promoters,
+        'backfilledSalesRows': backfilled_rows,
         'totals': {
             'storesCreated': len(created_stores),
             'storesSkipped': len(skipped_stores),
             'promotersCreated': len(created_promoters),
             'promotersSkipped': len(skipped_promoters),
+            'backfilledSalesRows': backfilled_rows,
         },
         'warning': (
             'These passwords are shown ONCE only. Save the createdPromoters '
